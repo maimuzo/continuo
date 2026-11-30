@@ -928,7 +928,7 @@ func gitRemoteRefContainsHead(ctx context.Context, worktreePath string) (bool, e
 // （3-9 の段2b の upstream が無い側）。
 //
 // **commit の有無で判定してはならない。**commit していなくても編集したファイルが
-// 残っていれば成果はあるので、その判定は段2（gitStatusPorcelain）が担う。
+// 残っていれば成果はあるので、その判定は段2（gitStatusEntries）が担う。
 //
 // ctx: 実行に適用するコンテキスト。
 // worktreePath: 検査する worktree のパス。

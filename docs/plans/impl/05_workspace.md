@@ -34,9 +34,10 @@ type CleanupResult struct {
     Deferred bool     // 消さずに見送ったか
     Reasons  []string // 見送った理由（"コミットされていない変更が残っている" など。人間が読む文）
 
-    // ShouldComment は、この見送りを issue へコメントすべきかである。
-    // 身元ファイルの CleanupDeferredAt がゼロ値のときだけ true になる（設計 3-9 の手順2c）。
-    ShouldComment bool
+    // Kinds は見送った理由の種類、Undeletable は中を消せないディレクトリである（設計 3-9 の手順2e）。
+    // 知らせるかどうかは orchestrator が、続いた回数で決める（同じ 3-9 の手順2c）。
+    Kinds       []DeferKind
+    Undeletable []Undeletable
 }
 
 // MarkCleanupDeferred は身元ファイルの cleanup_deferred_at に時刻を書く。
@@ -50,10 +51,10 @@ func MarkCleanupDeferred(worktreePath string, at time.Time) error
 | 順 | 誰が | 何をするか |
 | --- | --- | --- |
 | 1 | `internal/workspace` | 片付けを試み、`CleanupResult` を返す（`cleanup_deferred_at` は書かない） |
-| 2 | orchestrator | `ShouldComment` が true なら issue へコメントする |
-| 3 | orchestrator | **コメントに成功したときだけ** `MarkCleanupDeferred` を呼ぶ |
+| 2 | orchestrator | 巡回が続いた回数を数え、3回続いたら issue へ知らせて Status を動かす（動かさない側は、身元ファイルの時刻が無いときだけコメントする） |
+| 3 | orchestrator | 動かさない側で、**コメントに成功したときだけ** `MarkCleanupDeferred` を呼ぶ |
 
-**投稿に失敗したら書かない。**次の巡回でもう一度試みる。
+**投稿に失敗したら書かない。**同じ process ではやり直さない（設計 3-85）。
 
 **身元ファイルの型。**
 

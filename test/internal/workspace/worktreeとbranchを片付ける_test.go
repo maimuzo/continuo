@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "19048981682d3ebebb77fa39d23f101bf5f05b5903bff40a2bcea23aed96edac", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
+// {"RUCM-CFG-SHA256": "0cc466dbb68e0f7ac96c4355b6a17ba872fda157ffe37b094b5bd4a2cb2a88b5", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
 //
 // **ユースケース記述「worktreeとbranchを片付ける」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
@@ -32,7 +31,7 @@ import (
 // （設計 3-9 の手順2。エージェントが作った成果物が消えるのを防ぐ）。
 // 与える情報: worktree の中に置いた、commit も add もしていないファイル。
 // 成功条件: Deferred が真、Removed が偽、worktree が残り、herdr に worktree.remove を
-// 送っていないこと。ShouldComment が真であること（1回目の見送り）。
+// 送っていないこと。種類が「未コミット」であること。
 func Test_worktreeとbranchを片付ける_P007_未コミットの変更があれば消さない(t *testing.T) {
 	cf := newCleanupFixture(t, nil)
 
@@ -47,8 +46,8 @@ func Test_worktreeとbranchを片付ける_P007_未コミットの変更があ�
 	if result.Removed || !result.Deferred {
 		t.Fatalf("未コミットの変更があるのに片付けを見送っていない: %+v", *result)
 	}
-	if !result.ShouldComment {
-		t.Fatal("1回目の見送りなのに ShouldComment が偽になっている")
+	if !slices.Contains(result.Kinds, workspace.DeferDirty) {
+		t.Fatalf("見送った種類が未コミットになっていない: %v", result.Kinds)
 	}
 	if len(result.Reasons) == 0 {
 		t.Fatal("見送った理由が返っていない")
@@ -257,7 +256,7 @@ func Test_worktreeとbranchを片付ける_P009_置き場所の外側は消さ�
 // 目的: cleanup.enabled が偽なら何も消さず、かつ「見送った」と分かる戻り値になることを
 // 確認する（設計 3-9 の手順5。デバッグ時に中身を見たい場合がある）。
 // 与える情報: cleanup.enabled を偽にした設定。
-// 成功条件: Removed が偽・Deferred が真・理由が入り・ShouldComment が偽で、
+// 成功条件: Removed が偽・Deferred が真・理由が入り、
 // worktree が残り、herdr へ何も送っていないこと
 // （理由だけが入って Deferred が偽だと、呼び出し側が「消した」「見送った」「無効」を
 // 区別できない）。
@@ -276,9 +275,6 @@ func Test_worktreeとbranchを片付ける_P010_無効なら何もしない(t *t
 	}
 	if len(result.Reasons) == 0 {
 		t.Fatalf("見送った理由が入っていない: %+v", *result)
-	}
-	if result.ShouldComment {
-		t.Fatalf("設定で無効にしただけなのに issue へコメントしようとしている: %+v", *result)
 	}
 	if _, statErr := os.Stat(cf.Prepared.Path); statErr != nil {
 		t.Fatalf("worktree が消えている: %v", statErr)
@@ -411,43 +407,6 @@ func Test_worktreeとbranchを片付ける_P018_置き場所を読めなけれ�
 	}
 	if _, statErr := os.Stat(filepath.Join(worktree, ".continuo.json")); statErr != nil {
 		t.Fatalf("走査に失敗しただけで worktree が消えている: %v", statErr)
-	}
-}
-
-// {"RUCM-PATH": "P007"}
-//
-// 目的: 消さなかった worktree について、issue へのコメントが1回だけになることを確認する
-// （設計 3-9 の手順2c。「1回だけ」の記録は身元ファイルに持つ）。
-// 与える情報: 1回目の見送りのあとに MarkCleanupDeferred を呼んでから、もう一度片付けを試みる。
-// 成功条件: 2回目の ShouldComment が偽になること。
-func Test_worktreeとbranchを片付ける_P007_見送りのコメントは1回だけになる(t *testing.T) {
-	cf := newCleanupFixture(t, nil)
-
-	if err := os.WriteFile(filepath.Join(cf.Prepared.Path, "作りかけ.md"), []byte("途中\n"), 0o600); err != nil {
-		t.Fatalf("未追跡のファイルを書けない: %v", err)
-	}
-
-	first, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
-	if err != nil {
-		t.Fatalf("1回目の Cleanup に失敗した: %v", err)
-	}
-	if !first.ShouldComment {
-		t.Fatal("1回目の ShouldComment が偽になっている")
-	}
-	// orchestrator が issue へのコメントに成功したあとに呼ぶ経路。
-	if err := cf.Manager.MarkCleanupDeferred(cf.Prepared.Path, time.Now()); err != nil {
-		t.Fatalf("MarkCleanupDeferred に失敗した: %v", err)
-	}
-
-	second, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
-	if err != nil {
-		t.Fatalf("2回目の Cleanup に失敗した: %v", err)
-	}
-	if !second.Deferred {
-		t.Fatal("2回目も見送るはずなのに見送っていない")
-	}
-	if second.ShouldComment {
-		t.Fatal("2回目なのに ShouldComment が真になっている（コメントが積み上がる）")
 	}
 }
 

@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "19048981682d3ebebb77fa39d23f101bf5f05b5903bff40a2bcea23aed96edac", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
+// {"RUCM-CFG-SHA256": "0cc466dbb68e0f7ac96c4355b6a17ba872fda157ffe37b094b5bd4a2cb2a88b5", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
 //
 // **ユースケース記述「worktreeとbranchを片付ける」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

@@ -32,6 +32,8 @@ type DirAccess struct {
 	Mode fs.FileMode
 	// Writable は、書けて中へ入れるかどうかである（access(2) の答え）。
 	Writable bool
+	// Sticky は、sticky の印が付いているかどうかである（他人の項目は、書けても消せない）。
+	Sticky bool
 }
 
 // DirAccessFunc は、ディレクトリを自分が扱えるかを答える関数の型である。
@@ -49,7 +51,11 @@ func dirAccess(path string) (DirAccess, error) {
 	if err != nil {
 		return DirAccess{}, err
 	}
-	out := DirAccess{Mode: info.Mode().Perm(), Writable: syscall.Access(path, accessWriteExec) == nil}
+	out := DirAccess{
+		Mode:     info.Mode().Perm(),
+		Writable: syscall.Access(path, accessWriteExec) == nil,
+		Sticky:   info.Mode()&fs.ModeSticky != 0,
+	}
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		out.OwnerUID = st.Uid
 	}
@@ -66,6 +72,10 @@ type Undeletable struct {
 	Root bool
 	// Mode は権限のビットである。
 	Mode fs.FileMode
+	// Unreadable は、中身を読めなかったことを表す（空かもしれない）。
+	Unreadable bool
+	// Unknown は、持ち主も権限も調べられなかったことを表す。
+	Unknown bool
 }
 
 // owner は、持ち主を公開してよい粒度の語で返す。
@@ -106,7 +116,7 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
-			scan.undeletable = append(scan.undeletable, Undeletable{Rel: rel})
+			scan.undeletable = append(scan.undeletable, Undeletable{Rel: rel, Unknown: true})
 			return nil
 		}
 		found := Undeletable{
@@ -118,6 +128,7 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 				return nil
 			}
 			// **読めないものは、中の未コミットを git も見ていない。**自分の持ち物でも、見ないまま消さない。
+			found.Unreadable = true
 			scan.undeletable = append(scan.undeletable, found)
 			return nil
 		}
@@ -132,6 +143,11 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 			}
 			scan.fixable = append(scan.fixable, rel)
 		}
+		if access.Sticky && !found.Own && self != 0 && hasForeignEntry(path, entries, self) {
+			// sticky のディレクトリでは、他人の項目は書ける権限があっても消せない。
+			scan.undeletable = append(scan.undeletable, found)
+			return nil
+		}
 		for _, entry := range entries {
 			if !entry.IsDir() {
 				continue
@@ -144,6 +160,42 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 	}
 	err := walk(".")
 	return scan, err
+}
+
+// hasForeignEntry は、ディレクトリの中に自分の持ち物でない項目があるかを返す。
+func hasForeignEntry(dir string, entries []os.DirEntry, self uint32) bool {
+	for _, entry := range entries {
+		info, err := os.Lstat(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != self {
+			return true
+		}
+	}
+	return false
+}
+
+// dropEmptyUnreadable は、読めないディレクトリだけが残っているとき、空のものを取り除く。
+//
+// **空なら、読めなくても rmdir で消せる。**中身があれば rmdir は失敗するので、成果は失われない。
+// **ほかに消し切れないものがあるときは、1つも触らない。**
+//
+// root: worktree の絶対パス。
+// scan: 調べた結果（取り除けたものを外す）。
+func (m *Manager) dropEmptyUnreadable(root string, scan *deletableScan) {
+	for _, u := range scan.undeletable {
+		if !u.Unreadable {
+			return
+		}
+	}
+	var rest []Undeletable
+	for _, u := range scan.undeletable {
+		if u.Rel == "." || syscall.Rmdir(filepath.Join(root, u.Rel)) != nil {
+			rest = append(rest, u)
+		}
+	}
+	scan.undeletable = rest
 }
 
 // FindUndeletable は、消し切れないディレクトリを返す（知らせる側が理由と手順を組むのに使う）。
@@ -223,6 +275,9 @@ func (m *Manager) removeTree(path string) error {
 // worktreePath: worktree の絶対パス。
 // identity: 消す前に読んだ身元ファイル。
 func (m *Manager) restoreIdentity(worktreePath string, identity *Identity) {
+	// **読んで書き戻すほかの経路と重ねない。**
+	unlock := m.identityMu.lock(identityLockKey(worktreePath))
+	defer unlock()
 	path := m.IdentityPath(worktreePath)
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return
@@ -238,6 +293,8 @@ func (m *Manager) restoreIdentity(worktreePath string, identity *Identity) {
 
 // 概要に出す項目の上限と、大きさを測る時間の上限である。
 const (
+	// reasonLimit は、消し切れないディレクトリを理由に並べる件数の上限である。
+	reasonLimit      = 10
 	overviewLimit    = 20
 	overviewSizeTime = 2 * time.Second
 )

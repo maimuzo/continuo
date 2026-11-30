@@ -1418,6 +1418,10 @@ func (r *runner) printPlan(ctx context.Context, leftover *workspace.Leftover) {
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonUndeletable, workspace.UndeletableReason(u)))
 	}
 
+	if leftover.UndeletableUnknown {
+		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonUndeletable, i18n.T(i18n.KeyOrchestratorUncleanableScan)))
+	}
+
 	if r.parkDeferred {
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonPlanParkPending, r.parkTarget()))
 	}

@@ -2894,6 +2894,8 @@ const (
 	KeyWorkspaceGuidanceReturn Key = "workspace.guidance.return"
 	// KeyWorkspaceGuidanceDiscard は丸ごと捨てる道である。
 	KeyWorkspaceGuidanceDiscard Key = "workspace.guidance.discard"
+	// KeyWorkspaceGuidanceFixFirst は原因を先に直させる文である。
+	KeyWorkspaceGuidanceFixFirst Key = "workspace.guidance.fix_first"
 	// KeyWorkspaceGuidanceMismatch はリポジトリの取り違えの道である。
 	KeyWorkspaceGuidanceMismatch Key = "workspace.guidance.mismatch"
 	// KeyWorkspaceGuidanceKeep は残す道である。
@@ -2902,6 +2904,8 @@ const (
 	KeyWorkspaceErrRemoveFailed Key = "workspace.err.remove_failed"
 	// KeyWorkspaceUndeletableReason は消し切れないディレクトリの理由である。
 	KeyWorkspaceUndeletableReason Key = "workspace.undeletable.reason"
+	// KeyWorkspaceUndeletableUnknown は調べられなかったディレクトリの理由である。
+	KeyWorkspaceUndeletableUnknown Key = "workspace.undeletable.unknown"
 	// KeyWorkspaceOwnerSelf は持ち主が自分であることを表す語である。
 	KeyWorkspaceOwnerSelf Key = "workspace.owner.self"
 	// KeyWorkspaceOwnerOther は持ち主がほかの利用者であることを表す語である。
@@ -2946,6 +2950,8 @@ const (
 	KeyOrchestratorUncleanableQuestion Key = "orchestrator.uncleanable.question"
 	// KeyOrchestratorUncleanableBackup は選ぶ前の文である。
 	KeyOrchestratorUncleanableBackup Key = "orchestrator.uncleanable.backup"
+	// KeyOrchestratorUncleanableChoose は道を選ばせる文である。
+	KeyOrchestratorUncleanableChoose Key = "orchestrator.uncleanable.choose"
 	// KeyOrchestratorUncleanableMoveReason はStatus を動かした記録のなぜである。
 	KeyOrchestratorUncleanableMoveReason Key = "orchestrator.uncleanable.move_reason"
 	// KeyAbandonUndeletable はabandon の画面に出す消し切れないものである。
@@ -4051,10 +4057,12 @@ var allKeys = []Key{
 	KeyWorkspaceGuidanceBySelf,
 	KeyWorkspaceGuidanceReturn,
 	KeyWorkspaceGuidanceDiscard,
+	KeyWorkspaceGuidanceFixFirst,
 	KeyWorkspaceGuidanceMismatch,
 	KeyWorkspaceGuidanceKeep,
 	KeyWorkspaceErrRemoveFailed,
 	KeyWorkspaceUndeletableReason,
+	KeyWorkspaceUndeletableUnknown,
 	KeyWorkspaceOwnerSelf,
 	KeyWorkspaceOwnerOther,
 	KeyWorkspaceOverviewCounts,
@@ -4077,6 +4085,7 @@ var allKeys = []Key{
 	KeyOrchestratorUncleanableOverview,
 	KeyOrchestratorUncleanableQuestion,
 	KeyOrchestratorUncleanableBackup,
+	KeyOrchestratorUncleanableChoose,
 	KeyOrchestratorUncleanableMoveReason,
 	KeyAbandonUndeletable,
 	KeyAbandonRetryHint,

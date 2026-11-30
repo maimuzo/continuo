@@ -117,14 +117,14 @@ RFS BASIC FLOW 9
 1. システムは worktree を1つも消さない。
 2. システムは利用者に封じ込め検査の失敗をログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。
+POSTCONDITION: worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 
 SPECIFIC ALTERNATIVE FLOW リポジトリの食い違い:
 RFS BASIC FLOW 10
 1. システムは worktree を消さない。
 2. システムは利用者にリポジトリの食い違いをログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。
+POSTCONDITION: worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 
 SPECIFIC ALTERNATIVE FLOW 失うものが残っている:
 RFS BASIC FLOW 13
@@ -147,7 +147,7 @@ RFS BASIC FLOW 17
 1. システムは worktree を消さない。
 2. システムは利用者に宛先が定まらない理由をログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。
+POSTCONDITION: worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 
 SPECIFIC ALTERNATIVE FLOW 消し切れないworktree:
 RFS BASIC FLOW 19
@@ -165,7 +165,7 @@ RFS BASIC FLOW 23
 2. システムは issue ごとの Claude Code の設定ファイルを消さない。
 3. システムは利用者に worktree を消せない理由をログで応答する。
 4. ABORT
-POSTCONDITION: worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。
+POSTCONDITION: worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 ```
 
 ## 片付けを起こす契機は5つある
@@ -368,16 +368,17 @@ flowchart TD
     BS16["16 システムは herdr に worktree を開いている workspace の ID を要求する"]
     BS17{"17 herdr が別のパスの worktree を応答していない"}
     BS18["18 システムは workspace_hooks の before_remove を実行する"]
-    BS19["19 システムは herdr に workspace の ID を渡して worktree の削除を要求する"]
-    BS20{"20 IF worktree の実体が herdr への要求で消えていない THEN"}
-    BS21["21 システムは worktree のディレクトリを消す"]
-    BS22{"22 worktree のディレクトリの削除が成功している"}
-    BS23["23 システムは git の worktree の登録の掃除を試みる"]
-    BS24["24 システムは herdr に残っている worktree の workspace の close を要求する"]
-    BS26[["26 INCLUDE USE CASE リポジトリの親workspaceを閉じる"]]
-    BS27[["27 INCLUDE USE CASE branchを始末する"]]
-    BS28["28 システムは issue ごとの Claude Code の設定ファイルを消す"]
-    BS29["29 システムは利用者に片付けの完了をログで応答する"]
+    BS19{"19 worktree の中に continuo の利用者では消せないディレクトリが無い"}
+    BS20["20 システムは herdr に workspace の ID を渡して worktree の削除を要求する"]
+    BS21{"21 IF worktree の実体が herdr への要求で消えていない THEN"}
+    BS22["22 システムは worktree のディレクトリを消す"]
+    BS23{"23 worktree のディレクトリの削除が成功している"}
+    BS24["24 システムは git の worktree の登録の掃除を試みる"]
+    BS25["25 システムは herdr に残っている worktree の workspace の close を要求する"]
+    BS27[["27 INCLUDE USE CASE リポジトリの親workspaceを閉じる"]]
+    BS28[["28 INCLUDE USE CASE branchを始末する"]]
+    BS29["29 システムは issue ごとの Claude Code の設定ファイルを消す"]
+    BS30["30 システムは利用者に片付けの完了をログで応答する"]
     A1S1["材料を取れない 1 システムは worktree を1つも消さない"]
     A1S2["材料を取れない 2 システムは利用者に材料を取れない理由をログで応答する"]
     A1S3(["材料を取れない 3 ABORT"])
@@ -412,10 +413,16 @@ flowchart TD
     A10S1["宛先が定まらない 1 システムは worktree を消さない"]
     A10S2["宛先が定まらない 2 システムは利用者に宛先が定まらない理由をログで応答する"]
     A10S3(["宛先が定まらない 3 ABORT"])
-    A11S1["消せないworktree 1 システムは branch の削除を要求しない"]
-    A11S2["消せないworktree 2 システムは issue ごとの Claude Code の設定ファイルを消さない"]
-    A11S3["消せないworktree 3 システムは利用者に worktree を消せない理由をログで応答する"]
-    A11S4(["消せないworktree 4 ABORT"])
+    A11S1["消し切れないworktree 1 システムは worktree を消さない"]
+    A11S2["消し切れないworktree 2 システムは検算のために開いた worktree の workspace を閉じる"]
+    A11S3["消し切れないworktree 3 システムは利用者に消せないディレクトリをログで応答する"]
+    A11S4["消し切れないworktree 4 システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする"]
+    A11S5["消し切れないworktree 5 システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす"]
+    A11S6(["消し切れないworktree 6 ABORT"])
+    A12S1["消せないworktree 1 システムは branch の削除を要求しない"]
+    A12S2["消せないworktree 2 システムは issue ごとの Claude Code の設定ファイルを消さない"]
+    A12S3["消せないworktree 3 システムは利用者に worktree を消せない理由をログで応答する"]
+    A12S4(["消せないworktree 4 ABORT"])
     BS1 --> BS2
     BS2 -- はい --> BS3
     BS2 -- いいえ --> A1S1
@@ -445,17 +452,24 @@ flowchart TD
     BS17 -- はい --> BS18
     BS17 -- いいえ --> A10S1
     BS18 --> BS19
-    BS19 --> BS20
-    BS20 -- はい --> BS21
-    BS20 -- いいえ --> BS26
-    BS21 --> BS22
-    BS22 -- はい --> BS23
-    BS22 -- いいえ --> A11S1
-    BS23 --> BS24
-    BS24 --> BS26
-    BS26 --> BS27
+    BS19 -- はい --> BS20
+    BS19 -- いいえ --> A11S1
+    A11S1 --> A11S2
+    A11S2 --> A11S3
+    A11S3 --> A11S4
+    A11S4 --> A11S5
+    A11S5 --> A11S6
+    BS20 --> BS21
+    BS21 -- はい --> BS22
+    BS21 -- いいえ --> BS27
+    BS22 --> BS23
+    BS23 -- はい --> BS24
+    BS23 -- いいえ --> A12S1
+    BS24 --> BS25
+    BS25 --> BS27
     BS27 --> BS28
     BS28 --> BS29
+    BS29 --> BS30
     A1S1 --> A1S2
     A1S2 --> A1S3
     A2S1 --> A2S2
@@ -483,10 +497,10 @@ flowchart TD
     A9S2 --> A9S3
     A10S1 --> A10S2
     A10S2 --> A10S3
-    A11S1 --> A11S2
-    A11S2 --> A11S3
-    A11S3 --> A11S4
-    BS29 --> END(["終了"])
+    A12S1 --> A12S2
+    A12S2 --> A12S3
+    A12S3 --> A12S4
+    BS30 --> END(["終了"])
 ```
 
 ## シーケンス図
@@ -546,6 +560,8 @@ sequenceDiagram
                         Note over S: ABORT before_remove も実行しない
                     else 宛先を確定できた
                         S->>S: workspace_hooks の before_remove を実行する
+                        S->>S: 消せないディレクトリが無いかを調べる
+                        Note over S: 在れば ABORT 何も消さず、検算のために開いた workspace を閉じる
                         S->>H: workspace の ID を渡して worktree の削除を要求する
                         opt worktree の実体が消えていない
                             S->>S: worktree のディレクトリを消す

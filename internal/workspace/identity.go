@@ -265,7 +265,7 @@ func readIdentityFile(path string) ([]byte, error) {
 // 戻り値: 書き込みに失敗した場合のエラー。**exclude への登録に失敗してもエラーにはせず
 // 警告としてログに出す。**登録は「利用者の `git status` を汚さないための親切」であって、
 // **片付けの正しさはこの成否に依存しない**（片付けの手順2 は身元ファイルとその一時ファイルを
-// pathspec で数から外す。cleanup.go の leftoverReasons と git.go の gitStatusPorcelain）。
+// pathspec で数から外す。cleanup.go の leftoverReasons と git.go の gitStatusEntries）。
 //
 // **同じ worktree に対する身元ファイルの更新は直列化する**（読んで書き戻すため）。
 func (m *Manager) WriteIdentity(ctx context.Context, worktreePath string, identity Identity) error {

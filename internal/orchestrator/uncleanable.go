@@ -53,6 +53,12 @@ type cleanupError struct {
 	started bool
 }
 
+// transientCleanupError は、worktree の状態ではないエラー（数えも控えもしないもの）かを返す。
+func transientCleanupError(err error) bool {
+	return errors.Is(err, workspace.ErrCloneBusy) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
 // noteCleanupError は片付けのエラーを控える。
 //
 // **消し始めてから落ちたエラーは、その最初の1件を残す。**あとの巡回は「git が答えない」としか言えず、
@@ -61,8 +67,7 @@ type cleanupError struct {
 // path: worktree の絶対パス。
 // err: エラー。
 func (o *Orchestrator) noteCleanupError(path string, err error) {
-	if errors.Is(err, workspace.ErrCloneBusy) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if transientCleanupError(err) {
 		return
 	}
 	o.mu.Lock()
@@ -95,14 +100,11 @@ func (o *Orchestrator) forgetUncleanable(path string) {
 	delete(o.cleanupErrors, path)
 }
 
-// resetCleanupStreak は、続きを 0 に戻す。**続いていたときだけ、控えたエラーも捨てる**
-// （run が握っている間に控えたエラーを、続きが 0 のまま消さない）。
+// resetCleanupStreak は、片付ける Status でなくなった worktree の、続きと控えたエラーを捨てる
+// （残すと、人間が手で作業したあとに「途中で落ちた残り」と誤って案内する）。
 func (o *Orchestrator) resetCleanupStreak(path string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if _, ok := o.cleanupStreaks[path]; !ok {
-		return
-	}
 	delete(o.cleanupStreaks, path)
 	delete(o.cleanupErrors, path)
 }
@@ -143,6 +145,10 @@ func (o *Orchestrator) noteUncleaned(
 	ctx context.Context, path string, identity *workspace.Identity, issue tracker.Issue,
 	result *workspace.CleanupResult, cleanErr error, budget *int,
 ) {
+	if ctx.Err() != nil || (cleanErr != nil && transientCleanupError(cleanErr)) {
+		// 止める途中か、次の巡回で変わる失敗である。数えない。
+		return
+	}
 	if cleanErr != nil {
 		o.noteCleanupError(path, cleanErr)
 	} else {
@@ -166,7 +172,7 @@ func (o *Orchestrator) noteUncleaned(
 	if !repoOK {
 		if !o.deferNoticeWasTried(path) {
 			owner, repo, err := o.ws.OwnerRepoOf(path)
-			o.logger.Warn("取り直した issue が worktree の置き場所と違うリポジトリなので、片付けを見送った通知は書きません",
+			o.logger.Warn("取り直した issue が worktree の置き場所と違うリポジトリなので、片付けを見送った通知は書きません（Status も動かしません）",
 				"path", path, "置き場所", owner+"/"+repo,
 				"取り直した issue", issue.Identifier, "project_item_id", identity.ProjectItemID, "error", err)
 			o.markDeferNoticeTried(path)
@@ -214,8 +220,8 @@ func (o *Orchestrator) noteUncleaned(
 	summary := uncleanableSummary(result, noted, hasErr)
 	if !notified {
 		body, plain := o.uncleanableBody(ctx, path, issue, result, cleanErr, noted, hasErr, slugOK,
-			i18n.T(i18n.KeyOrchestratorUncleanableMoving, o.cfg.Tracker.FailureState), true)
-		o.postUncleanable(ctx, issue, path, body, plain)
+			i18n.T(i18n.KeyOrchestratorUncleanableMoving, workspace.SafeText(o.cfg.Tracker.FailureState, 80)), true)
+		o.postUncleanable(ctx, issue, path, body, summary, plain)
 	}
 	o.mu.Lock()
 	streak.notified = true
@@ -254,7 +260,7 @@ func (o *Orchestrator) mayMoveForAssignees(ctx context.Context, issue tracker.Is
 //
 // **書けなくても Status は動かす。**動かした記録に理由が、WARN に手順まで残る。
 func (o *Orchestrator) postUncleanable(
-	ctx context.Context, issue tracker.Issue, path, body string, plain []string,
+	ctx context.Context, issue tracker.Issue, path, body, summary string, plain []string,
 ) {
 	nodeID := issueNodeID(issue)
 	if nodeID == "" {
@@ -265,7 +271,7 @@ func (o *Orchestrator) postUncleanable(
 	if err := o.postComment(writeCtx, nodeID, body); err != nil {
 		o.logger.Warn("片付けられない worktree を issue へ知らせられませんでした（やり直しません）",
 			"identifier", issue.Identifier, "path", path, "error", err,
-			"手順", strings.Join(plain, " / "))
+			"理由", summary, "手順", strings.Join(plain, " / "))
 	}
 }
 
@@ -301,6 +307,10 @@ func (o *Orchestrator) moveUncleanable(
 
 // uncleanableSummary は、動かした記録に入れる理由を1行で返す。
 func uncleanableSummary(result *workspace.CleanupResult, noted cleanupError, hasErr bool) string {
+	// **途中で落ちたときは、そのエラーが直接の原因である。**今回の見送りの理由は、その結果の症状になる。
+	if hasErr && noted.started {
+		return workspace.SafeText(workspace.ErrorText(noted.err), workspace.SafeReasonLimit)
+	}
 	if result != nil && len(result.Reasons) > 0 {
 		return workspace.SafeText(result.Reasons[0], workspace.SafeReasonLimit)
 	}
@@ -346,7 +356,10 @@ func (o *Orchestrator) uncleanableBody(
 		dirty, dirtyMore = result.DirtyEntries, result.DirtyMore
 	}
 	// **見送りの理由と、消し切れないものを合わせて出す。**片方だけ直しても、また片付かないためである。
-	for _, u := range undeletable {
+	for i, u := range undeletable {
+		if i >= uncleanableReasonLimit {
+			break
+		}
 		reason := workspace.UndeletableReason(u)
 		if !containsFold(reasons, reason) {
 			reasons = append(reasons, reason)
@@ -356,7 +369,7 @@ func (o *Orchestrator) uncleanableBody(
 		reasons = append(reasons, i18n.T(i18n.KeyOrchestratorUncleanableScan))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s%s\n", i18n.T(i18n.KeyOrchestratorUncleanableTitle, workspace.SafeText(path, 300)), moveLine)
+	fmt.Fprintf(&b, "%s\n\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableTitle, workspace.SafeText(path, 300)), moveLine)
 	if len(reasons) > 0 {
 		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableReasons))
 		for i, r := range reasons {
@@ -367,12 +380,24 @@ func (o *Orchestrator) uncleanableBody(
 			fmt.Fprintf(&b, "- %s\n", workspace.SafeText(r, workspace.SafeReasonLimit))
 		}
 	}
+	var errTexts []string
 	if hasErr {
-		fmt.Fprintf(&b, "\n%s\n- %s\n", i18n.T(i18n.KeyOrchestratorUncleanableError),
-			workspace.SafeText(workspace.ErrorText(noted.err), workspace.SafeReasonLimit))
-		if noted.started {
-			fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableHalf))
+		errTexts = append(errTexts, workspace.SafeText(workspace.ErrorText(noted.err), workspace.SafeReasonLimit))
+	}
+	if cleanErr != nil {
+		// **控えと今回が違えば、両方出す。**片方だけでは、直すものを取り違える。
+		if text := workspace.SafeText(workspace.ErrorText(cleanErr), workspace.SafeReasonLimit); !containsFold(errTexts, text) {
+			errTexts = append(errTexts, text)
 		}
+	}
+	if len(errTexts) > 0 {
+		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableError))
+		for _, text := range errTexts {
+			fmt.Fprintf(&b, "- %s\n", text)
+		}
+	}
+	if hasErr && noted.started {
+		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableHalf))
 	}
 	fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableOverview))
 	for _, line := range o.ws.Overview(ctx, path, undeletable, dirty, dirtyMore) {
@@ -382,12 +407,18 @@ func (o *Orchestrator) uncleanableBody(
 	if moving {
 		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableQuestion))
 	}
-	for _, step := range append(in.FirstSteps(), in.PermissionSteps()...) {
+	for _, step := range in.FirstSteps() {
 		plain = append(plain, step)
 		fmt.Fprintf(&b, "\n%s\n", step)
 	}
+	// **控える段は、権限を直す段より前に置く。**権限を直すと、次の巡回が片付けうる。
+	fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableBackup))
 	if moving {
-		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableBackup))
+		for _, step := range in.PermissionSteps() {
+			plain = append(plain, step)
+			fmt.Fprintf(&b, "\n%s\n", step)
+		}
+		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableChoose))
 		for _, choice := range in.Choices() {
 			plain = append(plain, choice)
 			fmt.Fprintf(&b, "- %s\n", choice)

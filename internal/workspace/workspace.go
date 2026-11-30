@@ -5,7 +5,7 @@
 // このパッケージが守る境界は次の3つである。
 //
 //   - **トラッカーを知らない。**issue へのコメントは投稿せず、
-//     「コメントすべきこと」を CleanupResult.ShouldComment で返して orchestrator に投げさせる。
+//     見送った理由を CleanupResult で返して、知らせるかどうかを orchestrator に決めさせる。
 //     トラッカーへの投稿口を注入すると、この層のテストのたびにテスト用トラッカー mockが要る
 //   - **git は自分で叩き、herdr には「開く」と「消す」だけを任せる**（3-22）。
 //     prune・worktree add・孤児 branch の始末・branch -D は herdr の API に無い

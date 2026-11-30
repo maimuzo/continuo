@@ -269,3 +269,96 @@ func TestGuidance_状態ごとに効く道だけを出す(t *testing.T) {
 		t.Errorf("取り違えのときに、断られる手順を出している:\n%s", s)
 	}
 }
+
+// 目的: 途中で落ちた worktree に、効く道を出すことを確認する（受け入れ目標3）。
+// 与える情報: 途中で落ちた控え。`.git` が在る・無い。
+// 成功条件: `.git` が在れば「原因を直して戻す」が出て、無ければ出ない。
+// 丸ごと捨てる道には、先に原因を直すことが添えてある。
+func TestGuidance_途中で落ちたときは原因を直す道を出す(t *testing.T) {
+	for _, withGit := range []bool{true, false} {
+		dir := t.TempDir()
+		if withGit {
+			if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		in := workspace.GuidanceInput{
+			WorktreePath: dir, PrevState: "Done", RemovalStarted: true,
+			Kinds:    []workspace.DeferKind{workspace.DeferGitUnavailable},
+			IssueURL: "https://github.com/octocat/hello-world/issues/1",
+		}
+		s := strings.Join(in.Choices(), "\n")
+		if got := strings.Contains(s, "上の原因を直してから、Status を"); got != withGit {
+			t.Errorf("withGit=%v: 原因を直して戻す道の有無が違う:\n%s", withGit, s)
+		}
+		if !strings.Contains(s, "残っていると同じ場所で止まります") || !strings.Contains(s, "abandon --force") {
+			t.Errorf("withGit=%v: 捨てる道に、先に直すことが無い:\n%s", withGit, s)
+		}
+	}
+}
+
+// 目的: 空の読めないディレクトリだけなら、いままでどおり片付くことを確認する。
+// 与える情報: 空の `0000` のディレクトリ。
+// 成功条件: worktree が片付くこと。
+func TestCleanup_空の読めないディレクトリは片付く(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root では権限が効かない")
+	}
+	cf := newCleanupFixture(t, nil)
+	dir := ignoredDir(t, cf.Prepared.Path, "empty")
+	if err := os.Remove(filepath.Join(dir, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil || !result.Removed {
+		t.Fatalf("片付いていない: %+v, %v", result, err)
+	}
+}
+
+// 目的: 1回きりの失敗なら、その場のやり直しで片付くことを確認する。
+// 与える情報: 1回目だけ失敗する、実体を消す関数。
+// 成功条件: worktree が片付くこと。
+func TestCleanup_1回きりの失敗はやり直しで片付く(t *testing.T) {
+	calls := 0
+	cf := newCleanupFixtureWith(t, fixtureOptions{RemoveAll: func(path string) error {
+		calls++
+		if calls == 1 {
+			return errors.New("テストが1回だけ失敗させる")
+		}
+		return os.RemoveAll(path)
+	}})
+	cf.Herdr.SetOnRequest(herdr.MethodWorktreeRemove, func(_ map[string]any) {})
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil || !result.Removed || calls != 2 {
+		t.Fatalf("やり直しで片付いていない: %+v, %v, %d 回", result, err, calls)
+	}
+}
+
+// 目的: 調べられないディレクトリの持ち主を作り話にしないことを確認する。
+// 与える情報: 特定のディレクトリだけ調べられない口。
+// 成功条件: 見送りになり、理由に「調べられませんでした」が入り、制御文字が無害化されること。
+func TestCleanup_調べられないディレクトリは持ち主を名乗らない(t *testing.T) {
+	cf := newCleanupFixtureWith(t, fixtureOptions{DirAccess: func(path string) (workspace.DirAccess, error) {
+		if strings.HasSuffix(path, "\x1b[2J") {
+			return workspace.DirAccess{}, errors.New("input/output error")
+		}
+		return workspace.DirAccess{OwnerUID: uint32(os.Geteuid()), Mode: 0o700, Writable: true}, nil
+	}})
+	// 名前に制御文字を含むディレクトリは exclude に書けないので、未コミットの検査を飛ばす。
+	if err := os.MkdirAll(filepath.Join(cf.Prepared.Path, "x\x1b[2J", "y"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	req := cleanupRequest(cf)
+	req.Force = true
+	result, err := cf.Manager.Cleanup(context.Background(), req)
+	if err != nil || !result.Deferred {
+		t.Fatalf("見送っていない: %+v, %v", result, err)
+	}
+	if r := result.Reasons[0]; !strings.Contains(r, "調べられませんでした") || strings.Contains(r, "\x1b") {
+		t.Errorf("理由が違う: %q", r)
+	}
+}

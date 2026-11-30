@@ -3,7 +3,7 @@
   "usecase_name": "worktreeとbranchを片付ける",
   "source": {
     "file": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.rucm.md",
-    "rucm_block_sha256": "854c43b2c289e0462d6dcca412f48e529bbdf79e60eea6ed8cd2a7e4ad2967ff"
+    "rucm_block_sha256": "cbace80d9bfe219e22e4ef6e3178389445316a6f94c902c082c28e3641a4ee5f"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -63,7 +63,7 @@
           9
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。"
+      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     },
     "リポジトリの食い違い": {
       "rfs": {
@@ -72,7 +72,7 @@
           10
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。"
+      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     },
     "失うものが残っている": {
       "rfs": {
@@ -99,7 +99,7 @@
           17
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。"
+      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     },
     "消し切れないworktree": {
       "rfs": {
@@ -117,7 +117,7 @@
           23
         ]
       },
-      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。"
+      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     }
   },
   "nodes": [
@@ -1129,7 +1129,7 @@
       "id": "P002",
       "terminal": "abort",
       "terminal_flow": "消せないworktree",
-      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。",
+      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1316,7 +1316,7 @@
       "id": "P005",
       "terminal": "abort",
       "terminal_flow": "宛先が定まらない",
-      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。",
+      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1461,7 +1461,7 @@
       "id": "P008",
       "terminal": "abort",
       "terminal_flow": "リポジトリの食い違い",
-      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。",
+      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1498,7 +1498,7 @@
       "id": "P009",
       "terminal": "abort",
       "terminal_flow": "置き場所の外",
-      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。",
+      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",

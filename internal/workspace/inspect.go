@@ -72,6 +72,8 @@ type Leftover struct {
 	//
 	// **失うものではない**（HasLoss には数えない）。**残っていれば、`--force` でも消さずに止まる。**
 	Undeletable []Undeletable
+	// UndeletableUnknown は、消し切れるかを調べ切れなかったことを表す。
+	UndeletableUnknown bool
 }
 
 // HasLoss は、消すと失われるものがあるかどうかを返す。
@@ -150,9 +152,10 @@ func (m *Manager) Inspect(ctx context.Context, req CleanupRequest) (*Leftover, e
 	}
 
 	// **消し切れないものは、git が答えなくても調べる。**消す前に人間へ見せるためである。
-	if scan, err := m.scanDeletable(ctx, resolvedPath); err == nil {
-		result.Undeletable = scan.undeletable
-	}
+	// **途中で止まっても、そこまでに見つけたものは見せる。**
+	scan, scanErr := m.scanDeletable(ctx, resolvedPath)
+	result.Undeletable = scan.undeletable
+	result.UndeletableUnknown = scanErr != nil
 
 	// **件数は設定に関係なく数える。**人間に見せるための数であり、
 	// 「検査を切ってあるから数えない」では、何を失うのかを判断できない。

@@ -38,8 +38,7 @@ type CleanupResult struct {
 	// **cleanup.enabled が false のときも真になる**（3-9 の手順5）。
 	// 「設定で無効にしてある」も見送りの一種であり、Reasons にその旨が入る。
 	// **Reasons が空でないのに Deferred が偽、という状態は作らない。**
-	// 呼び出し側は ShouldComment で「issue へ書くべき見送り」だけを選ぶ
-	// （設定で無効のときは偽になるので、コメントは出ない）。
+	// **知らせるかどうかは、巡回が続いた回数で決める**（設計 3-9 の手順2c。設定で無効のときは数えない）。
 	Deferred bool
 	// Reasons は見送った理由である（人間が読む文。issue のコメントとログに出す）。
 	Reasons []string
@@ -80,12 +79,6 @@ type CleanupResult struct {
 	// `continuo abandon` は Logger を渡さないので、**ログに書いても誰も読めない。**
 	// **continuo が `.git` の中のファイルを1つ消したことを、人間が知る手立てを残す。**
 	Notices []string
-	// ShouldComment は、この見送りを issue へコメントすべきかどうかである。
-	// **身元ファイルの CleanupDeferredAt がゼロ値のときだけ true になる**（3-9 の手順2c）。
-	// 真のときだけ orchestrator がコメントし、**投稿に成功したあとで**
-	// MarkCleanupDeferred を呼ぶ。投稿の前に書くと、投稿が失敗したときに
-	// コメントが永久に出なくなる。
-	ShouldComment bool
 	// Identity は読み取った身元ファイルである。コメント本文の組み立てに使う。
 	Identity *Identity
 	// Kinds は見送った理由の種類である（Reasons と対にはならない。手順を選ぶのに使う）。
@@ -172,7 +165,8 @@ func (m *Manager) ShouldCleanup(state string) bool {
 //
 // **worktree の workspace に対して workspace.close を呼ばない。**worktree.remove の
 // 応答に workspace が入り、workspace ごと閉じられる。
-// **閉じるのはリポジトリの親 workspace だけである**（段3b。issue #19）。
+// **閉じるのは、リポジトリの親 workspace（段3b。issue #19）と、見送ったときの、検算のために
+// いま開いた workspace だけである**（段2e。closeOpenedWorkspace）。
 //
 // **`req.Force` が真なら、手順2 と 2b と cleanup.enabled を飛ばす**
 // （`continuo abandon --force` だけが渡す。CleanupRequest.Force を見よ）。
@@ -190,9 +184,8 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 	if !m.cfg.Cleanup.Enabled && !req.Force {
 		// 「設定で無効」も見送りである。Reasons だけを埋めて Deferred を偽のままにすると、
 		// 呼び出し側が「消した」「見送った」「無効」を戻り値から区別できない。
-		// **issue へのコメントは出さない**（人間が自分で無効にしたのだから知っている）。
+		// **issue へは知らせない**（人間が自分で無効にしたのだから知っている）。
 		result.Deferred = true
-		result.ShouldComment = false
 		result.Reasons = append(result.Reasons, "cleanup.enabled が false なので片付けを行いません")
 		return result, nil
 	}
@@ -255,18 +248,22 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 		result.Kinds = check.kinds
 		result.DirtyEntries = check.dirty
 		result.DirtyMore = check.dirtyMore
-		result.ShouldComment = identity.CleanupDeferredAt.IsZero()
 		if check.has(DeferGitUnavailable) {
 			// **この worktree は壊れている。**continuo は二度と自分では片付けられないので、
 			// 見送りの理由だけでなく、**人間が次に何をすべきか**を必ず添える（設計 3-49）。
 			result.NextSteps = NextSteps(resolvedPath, identity.IssueURL)
+			// **消し切れないものが残っていれば、`abandon --force` も止まる。**先にすることを前へ置く（issue #359）。
+			if scan, scanErr := m.scanDeletable(ctx, resolvedPath); scanErr == nil && len(scan.undeletable) > 0 {
+				result.NextSteps = append(GuidanceInput{
+					WorktreePath: resolvedPath, Undeletable: scan.undeletable,
+				}.PermissionSteps(), result.NextSteps...)
+			}
 		}
 		m.logger.Warn("worktree を消さずに残しました",
 			"worktree", resolvedPath,
 			"issue", identity.IssueIdentifier,
 			"reasons", fmt.Sprint(check.reasons),
-			"next_steps", fmt.Sprint(result.NextSteps),
-			"should_comment", result.ShouldComment)
+			"next_steps", fmt.Sprint(result.NextSteps))
 		return result, nil
 	}
 
@@ -311,22 +308,26 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 	// 2e: 消し切れるかを確かめる。**before_remove のあとで調べる**（そこで片付ける人がいるため）。
 	scan, err := m.scanDeletable(ctx, resolvedPath)
 	if err != nil {
+		m.closeOpenedWorkspace(context.WithoutCancel(ctx), workspaceID, opened)
 		return nil, err
 	}
+	m.dropEmptyUnreadable(resolvedPath, &scan)
 	if len(scan.undeletable) > 0 {
 		m.closeOpenedWorkspace(ctx, workspaceID, opened)
 		result.Deferred = true
 		result.Kinds = []DeferKind{DeferUndeletable}
 		result.Undeletable = scan.undeletable
-		for _, u := range scan.undeletable {
+		for i, u := range scan.undeletable {
+			if i >= reasonLimit {
+				result.Reasons = append(result.Reasons, fmt.Sprintf("… (%d)", len(scan.undeletable)-i))
+				break
+			}
 			result.Reasons = append(result.Reasons, UndeletableReason(u))
 		}
-		result.ShouldComment = identity.CleanupDeferredAt.IsZero()
 		m.logger.Warn("worktree を消さずに残しました（continuo の利用者では中を消せないディレクトリがあります）",
 			"worktree", resolvedPath,
 			"issue", identity.IssueIdentifier,
-			"reasons", fmt.Sprint(result.Reasons),
-			"should_comment", result.ShouldComment)
+			"reasons", fmt.Sprint(result.Reasons))
 		return result, nil
 	}
 	m.addOwnerWrite(resolvedPath, scan.fixable)

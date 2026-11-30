@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/maimuzo/continuo/internal/config"
+	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
 
@@ -41,7 +42,11 @@ func TestUncleanable_動かしてはいけないissueは動かさない(t *testi
 		if got := fx.Tracker.StateOf(other.ID); got != "Done" {
 			t.Errorf("番号の違う issue を動かしている: %q", got)
 		}
-		for _, c := range deferredNoticesOf(fx, "I_node300") {
+		notices := deferredNoticesOf(fx, "I_node300")
+		if len(notices) != 1 || !strings.Contains(notices[0].Body, "branch_template") {
+			t.Fatalf("動かさない側の知らせが1件ではない: %+v", notices)
+		}
+		for _, c := range notices {
 			if strings.Contains(c.Body, "continuo abandon") {
 				t.Errorf("番号の違う issue に消す手順を出している:\n%s", c.Body)
 			}
@@ -112,5 +117,148 @@ func TestUncleanable_数え直しと自動の片付け(t *testing.T) {
 	tickTimes(fx, 1)
 	if got := fx.Tracker.StateOf(issue.ID); got != "Done" || fx.Tracker.CountCall("PostComment") != 0 {
 		t.Errorf("片付くようになったのに知らせている: %q", got)
+	}
+}
+
+// 目的: 担当者の人数ごとに、動かすかどうかが決めのとおりになることを確認する。
+// 与える情報: 自分を含む2人・自分を含まない2人・自分だけ。
+// 成功条件: 自分を含むときだけ動くこと。
+func TestUncleanable_担当者に自分を含むときだけ動かす(t *testing.T) {
+	self := tracker.Assignee{ID: "U_self", Login: testGHLogin}
+	other := tracker.Assignee{ID: "U_other", Login: "someone-else"}
+	third := tracker.Assignee{ID: "U_third", Login: "third"}
+	for name, c := range map[string]struct {
+		who  []tracker.Assignee
+		want string
+	}{
+		"自分だけ":      {[]tracker.Assignee{self}, "Blocked"},
+		"自分を含む2人":   {[]tracker.Assignee{other, self}, "Blocked"},
+		"自分を含まない2人": {[]tracker.Assignee{other, third}, "Done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t, fixtureOptions{})
+			issue, _ := leftoverOrphan(t, fx, 188)
+			fx.Tracker.SetViewer(self)
+			issue.Assignees, issue.AssigneeCount = c.who, len(c.who)
+			fx.Tracker.AddIssue(issue)
+			tickTimes(fx, 4)
+			if got := fx.Tracker.StateOf(issue.ID); got != c.want {
+				t.Errorf("Status が違う: got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// 目的: 一時的に分からないときは、動かしもコメントもせず、分かってから動かすことを確認する。
+// 与える情報: 選択肢の写しが空の巡回と、自分のログイン名が取れない巡回。
+// 成功条件: その間はコメントが無く、写しが入ると動くこと。
+func TestUncleanable_一時的に分からないときは待つ(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	issue, _ := leftoverOrphan(t, fx, 188)
+	fx.Tracker.SetStatusOptions()
+	tickTimes(fx, 5)
+	if fx.Tracker.CountCall("PostComment") != 0 || fx.Tracker.StateOf(issue.ID) != "Done" {
+		t.Fatalf("選択肢が分からないのに書いている: %q", fx.Tracker.StateOf(issue.ID))
+	}
+	fx.Tracker.SetStatusOptions("Ready", "In Progress", "Blocked", "In Review", "Done", "Direct Chat")
+	tickTimes(fx, 1)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Errorf("分かったあとに動かしていない: %q", got)
+	}
+
+	fx = newFixture(t, fixtureOptions{})
+	issue, _ = leftoverOrphan(t, fx, 188)
+	issue.Assignees, issue.AssigneeCount = []tracker.Assignee{{ID: "U_x", Login: "x"}}, 1
+	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetViewerError(errors.New("取れない"))
+	fx.AllowLog("gh の持ち主を GraphQL から取れません")
+	tickTimes(fx, 4)
+	if fx.Tracker.CountCall("PostComment") != 0 || fx.Tracker.StateOf(issue.ID) != "Done" {
+		t.Errorf("ログイン名が分からないのに書いている")
+	}
+}
+
+// 目的: 1回の巡回で動かすのが3件までで、残りが次の巡回で動くことを確認する。
+// 与える情報: 片付かない worktree が5件。
+// 成功条件: 3回目の巡回で3件、4回目で全部が `Blocked` になること。
+func TestUncleanable_1回の巡回で動かすのは3件まで(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	var ids []string
+	for n := 188; n < 193; n++ {
+		issue, _ := leftoverOrphan(t, fx, n)
+		ids = append(ids, issue.ID)
+	}
+	blocked := func() int {
+		n := 0
+		for _, id := range ids {
+			if fx.Tracker.StateOf(id) == "Blocked" {
+				n++
+			}
+		}
+		return n
+	}
+	tickTimes(fx, 3)
+	if got := blocked(); got != 3 {
+		t.Fatalf("3回目の巡回で動いた件数が違う: %d", got)
+	}
+	tickTimes(fx, 1)
+	if got := blocked(); got != 5 {
+		t.Errorf("4回目の巡回で残りが動いていない: %d", got)
+	}
+}
+
+// 目的: 消している途中で落ちた worktree の知らせに、**直接の原因**が入ることを確認する（受け入れ目標2）。
+// 控えないと、2回目からの「git が答えない」という結果の症状しか残らない。
+// 与える情報: `.git` を消してから失敗する、実体を消す関数。herdr の削除も失敗する。
+// 成功条件: 3回目の巡回で `Blocked` になり、知らせと動かした記録に最初のエラーがあり、`git status` を案内しないこと。
+func TestUncleanable_途中で落ちたら直接の原因を知らせる(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{RemoveAll: func(path string) error {
+		_ = os.Remove(filepath.Join(path, ".git"))
+		return &os.PathError{Op: "unlinkat", Path: filepath.Join(path, "container_backup"), Err: os.ErrPermission}
+	}})
+	issue := sampleIssue(188, "Done")
+	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetStatusOptions("Ready", "In Progress", "Blocked", "In Review", "Done", "Direct Chat")
+	prepareWorktree(t, fx, issue, identityOverride{})
+	fx.Herdr.Handle(herdr.MethodWorktreeRemove, func(map[string]any) (any, *rpcErr) {
+		return nil, &rpcErr{Code: "internal_error", Message: "テストが断る"}
+	})
+	for _, line := range []string{
+		"通常の経路で worktree を消せなかった", "worktree を消せなかったので、もう一度だけ試します",
+		"取り残された worktree を片付けられません", "worktree を消さずに残しました", "リポジトリを検算できない",
+		"worktree を片付けられません", "clone のほうからリポジトリを決めました",
+	} {
+		fx.AllowLog(line)
+	}
+	tickTimes(fx, 3)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Fatalf("動かしていない: %q\n%s", got, fx.Logs.String())
+	}
+	var all []string
+	for _, c := range fx.Tracker.CommentsOf("I_node188") {
+		if !strings.Contains(c.Body, "unlinkat") {
+			t.Errorf("直接の原因が無い:\n%s", c.Body)
+		}
+		all = append(all, c.Body)
+	}
+	if s := strings.Join(all, "\n"); len(all) != 2 || !strings.Contains(s, "途中で落ちた残り") || strings.Contains(s, "\ngit -C") {
+		t.Errorf("知らせが違う（%d 件）:\n%s", len(all), s)
+	}
+}
+
+// 目的: 動かさない側で知らせたあとでも、条件がそろえば動くことを確認する。
+// 与える情報: 他人が担当の issue。知らせたあとで担当を外す。
+// 成功条件: 担当が外れた次の巡回で `Blocked` になること。
+func TestUncleanable_条件がそろえばあとから動かす(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	issue, _ := leftoverOrphan(t, fx, 188)
+	issue.Assignees, issue.AssigneeCount = []tracker.Assignee{{ID: "U_other", Login: "someone-else"}}, 1
+	fx.Tracker.AddIssue(issue)
+	tickTimes(fx, 4)
+	issue.Assignees, issue.AssigneeCount = nil, 0
+	fx.Tracker.AddIssue(issue)
+	tickTimes(fx, 1)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Errorf("条件がそろっても動かない: %q", got)
 	}
 }

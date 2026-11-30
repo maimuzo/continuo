@@ -233,12 +233,18 @@ func (in GuidanceInput) Choices() []string {
 			i18n.T(i18n.KeyWorkspaceGuidanceAskAgent, SafeText(in.DispatchState, safeNameLimit)),
 			i18n.T(i18n.KeyWorkspaceGuidanceBySelf, prev))
 	}
-	if !work && !in.RemovalStarted && !noGit {
+	if !work && !noGit {
+		// **途中で落ちても、`.git` が残っていれば、原因を直して戻せば次の巡回が片付ける。**
 		out = append(out, i18n.T(i18n.KeyWorkspaceGuidanceReturn, prev))
 	}
 	if work || in.has(DeferGitUnavailable) || in.RemovalStarted {
 		if abandon := in.abandonCommand(); abandon != "" {
-			out = append(out, i18n.T(i18n.KeyWorkspaceGuidanceDiscard)+"\n"+indent(fence(abandon)))
+			label := i18n.T(i18n.KeyWorkspaceGuidanceDiscard)
+			if in.RemovalStarted || len(in.Undeletable) > 0 {
+				// **原因が残っていれば `abandon` も同じ場所で落ちる。**先に直させる。
+				label = i18n.T(i18n.KeyWorkspaceGuidanceFixFirst) + label
+			}
+			out = append(out, label+"\n"+indent(fence(abandon)))
 		}
 	}
 	return append(out, i18n.T(i18n.KeyWorkspaceGuidanceKeep))
@@ -265,7 +271,11 @@ func (in GuidanceInput) abandonCommand() string {
 
 // UndeletableReason は、消し切れないディレクトリ1件の理由の文を返す。
 func UndeletableReason(u Undeletable) string {
-	return i18n.T(i18n.KeyWorkspaceUndeletableReason, u.Rel, u.owner(), u.Mode.String())
+	name := SafeText(u.Rel, safeNameLimit)
+	if u.Unknown {
+		return i18n.T(i18n.KeyWorkspaceUndeletableUnknown, name)
+	}
+	return i18n.T(i18n.KeyWorkspaceUndeletableReason, name, u.owner(), u.Mode.String())
 }
 
 // ownerWord は持ち主を表す語を返す。
