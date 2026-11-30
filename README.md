@@ -103,7 +103,7 @@ A basso continuo is the bass part in Baroque music that keeps playing from the f
 
 ## How the kanban board drives it
 
-Put your task in an issue, move it to `Ready`, and continuo takes it from there. If it lands in `Blocked`, the agent needs something from you — answer in an issue comment. If it lands in `In Review`, the work is done and waiting for you to look at it.
+Put your task in an issue, move it to `Ready`, and continuo takes it from there. If it lands in `Blocked`, the agent needs something from you, or the worktree of a finished issue could not be cleaned up — read the issue comment and do what it says. If it lands in `In Review`, the work is done and waiting for you to look at it.
 
 ![The kanban board continuo drives](docs/images/board.png)
 
@@ -300,7 +300,7 @@ not deleted.** You are told where the registration points and how to clean it up
 you are told there was nothing to delete. **Only when the repository cannot be named** — so existence
 cannot be checked — is it reported as a leftover, as before.
 
-**A broken worktree is still cleanable.** A worktree's `.git` is a one-line file, and if it is emptied, overwritten or removed, every `git` command inside that worktree fails. **`abandon` does not stop there** — that is exactly the state you wanted it for. It shows what it *can* see, lists what it could not work out and why, and **never claims there is nothing to lose**. Since it cannot see inside, **the real run asks for `--force`**, and with it the worktree directory, the branch and the herdr workspace all go away without git's help.
+**A broken worktree is still cleanable.** A worktree's `.git` is a one-line file, and if it is emptied, overwritten or removed, every `git` command inside that worktree fails. **`abandon` does not stop there** — that is exactly the state you wanted it for. It shows what it *can* see, lists what it could not work out and why, and **never claims there is nothing to lose**. Since it cannot see inside, **the real run asks for `--force`**, and with it the worktree directory, the branch and the herdr workspace all go away without git's help. If it contains something you cannot delete (for example, files owned by root), nothing is deleted and you are told how to fix it.
 
 **The same applies when herdr does not answer.** Without `--force` it still refuses to delete while it cannot check for a live pane; with `--force` it says out loud that it skipped the check. **The one thing it never degrades on is a worktree whose `.git` points at a *different* repository** — that is a sign of tampering, not of breakage, so it deletes nothing at all.
 

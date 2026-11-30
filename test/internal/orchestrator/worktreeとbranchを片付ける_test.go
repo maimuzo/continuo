@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "0de03e8ffe3e96d1ae2d91d14dc3e9f0c0d3b4d84bf13ba14e79e6282a6bf877", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
+// {"RUCM-CFG-SHA256": "19048981682d3ebebb77fa39d23f101bf5f05b5903bff40a2bcea23aed96edac", "SOURCE": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.cfg.json"}
 //
 // **ユースケース記述「worktreeとbranchを片付ける」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -40,6 +40,8 @@ func leftoverOrphan(t *testing.T, fx *fixture, number int) (tracker.Issue, prepa
 	t.Helper()
 	issue := sampleIssue(number, "Done")
 	fx.Tracker.AddIssue(issue)
+	// **Status は、取り直した値が cleanup.on_states のどれかのときだけ書く。**選択肢の写しが要る。
+	fx.Tracker.SetStatusOptions("Ice Box", "Ready", "In Progress", "Blocked", "In Review", "Done", "Direct Chat")
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	if err := os.WriteFile(filepath.Join(wt.Path, "作りかけ.md"), []byte("途中\n"), 0o600); err != nil {
 		t.Fatalf("未追跡のファイルを書けない: %v", err)
@@ -47,6 +49,13 @@ func leftoverOrphan(t *testing.T, fx *fixture, number int) (tracker.Issue, prepa
 	// **見送りは、巡回のたびに `Cleanup` が WARN を1行出す。**
 	fx.AllowLog("worktree を消さずに残しました")
 	return issue, wt
+}
+
+// tickTimes は巡回を n 回まわす。
+func tickTimes(fx *fixture, n int) {
+	for range n {
+		fx.Orc.Tick(context.Background())
+	}
 }
 
 // deferredNoticesOf は、issue に付いた「片付けを見送った通知」だけを返す。
@@ -64,85 +73,87 @@ func deferredNoticesOf(fx *fixture, nodeID string) []tracker.Comment {
 	return out
 }
 
-// {"RUCM-PATH": "P006"}
+// {"RUCM-PATH": "P007"}
 //
-// 目的: 巡回が片付けようとして worktree が消えなかったとき、**issue へ1回だけコメントする**ことを示す。
-// **コメントしないと、`Done` にした issue の worktree が残り続けていることが、ログを見ない人に伝わらない。**
+// 目的: 巡回が3回続けて片付けられなかった worktree を、**理由と手順を書いてから Blocked へ動かす**ことを示す
+// （issue #359）。閉じた issue のコメントは読まれないので、Status を動かさないと人間が気づかない。
 //
-// 与える情報: 印を持たない worktree（Status は `Done`。commit していないファイルが在る）。巡回を2回回す。
+// 与える情報: 印を持たない worktree（Status は `Done`。commit していないファイルが在る）。巡回を3回と、あと2回回す。
 // 成功条件:
-//   - 片付けを見送った通知がちょうど1件で、理由を含む
-//   - 身元ファイルに、見送った時刻が入っている
-//   - worktree は残っている
-func Test_worktreeとbranchを片付ける_P006_巡回が見送ったらissueへ1回だけコメントする(t *testing.T) {
+//   - 2回目までは、コメントも Status の変更も無い
+//   - 3回目に、理由・項目の名前・問い・選べる道を含む知らせが1件付き、Status が `Blocked` になる
+//   - 動かした記録に理由が入る
+//   - そのあとの巡回では増えない。worktree は残っている
+func Test_worktreeとbranchを片付ける_P007_3回続けて片付かなければBlockedへ動かす(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
-	_, wt := leftoverOrphan(t, fx, 188)
+	issue, wt := leftoverOrphan(t, fx, 188)
 
-	fx.Orc.Tick(context.Background())
-	fx.Orc.Tick(context.Background())
+	tickTimes(fx, 2)
+	if got := fx.Tracker.CountCall("PostComment"); got != 0 || fx.Tracker.StateOf(issue.ID) != "Done" {
+		t.Fatalf("2回目までに知らせている: 投稿 %d 回、Status %q", got, fx.Tracker.StateOf(issue.ID))
+	}
+	tickTimes(fx, 3)
 
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Fatalf("Status を動かしていない: %q", got)
+	}
 	notices := deferredNoticesOf(fx, "I_node188")
 	if len(notices) != 1 {
-		t.Fatalf("片付けを見送った通知が1件ではない: %d 件", len(notices))
+		t.Fatalf("知らせが1件ではない: %d 件", len(notices))
 	}
-	if !strings.Contains(notices[0].Body, "理由:") {
-		t.Errorf("通知に見送った理由が無い:\n%s", notices[0].Body)
+	for _, want := range []string{"理由:", "作りかけ.md", "消してよいですか", "Ready", "continuo abandon --force --to Done"} {
+		if !strings.Contains(notices[0].Body, want) {
+			t.Errorf("知らせに %q が無い:\n%s", want, notices[0].Body)
+		}
 	}
-	identity, err := fx.Workspace.ReadIdentity(wt.Path)
-	if err != nil {
-		t.Fatalf("身元ファイルを読めない: %v", err)
+	moved := false
+	for _, c := range fx.Tracker.CommentsOf("I_node188") {
+		if strings.Contains(c.Body, "Done → Blocked") && strings.Contains(c.Body, "コミットされていない変更") {
+			moved = true
+		}
 	}
-	if identity.CleanupDeferredAt.IsZero() {
-		t.Errorf("身元ファイルに、見送った時刻が入っていない")
+	if !moved {
+		t.Errorf("動かした記録に理由が無い")
 	}
 	if _, statErr := os.Stat(wt.Path); statErr != nil {
 		t.Errorf("見送ったのに worktree が消えている: %v", statErr)
 	}
 }
 
-// {"RUCM-PATH": "P006"}
+// {"RUCM-PATH": "P007"}
 //
-// 目的: 巡回からの投稿は**やり直さない**ことを示す（設計 3-85 の「`addComment` は同じものを
-// 2回書くことがあるので、やり直さない」）。**エラーが返っても、書かれなかったとは限らない。**
+// 目的: 知らせの投稿に失敗しても Status を動かし、**投稿はやり直さない**ことを示す
+// （設計 3-85。エラーが返っても、書かれなかったとは限らない）。
 //
-// 与える情報: 片付けを見送った通知の投稿だけが失敗するトラッカー。巡回を2回回し、
-// 投稿を通るように戻してからもう1回回す。
-// 成功条件:
-//   - 投稿を試みるのは1回だけである
-//   - 投稿が通るようになったあとの巡回でも、通知は付かない
-//   - 身元ファイルに、見送った時刻は入っていない（投稿に成功していないため）
-func Test_worktreeとbranchを片付ける_P006_巡回からの投稿は失敗してもやり直さない(t *testing.T) {
+// 与える情報: 知らせの投稿だけが失敗するトラッカー。巡回を3回回し、投稿を通るように戻してからもう2回回す。
+// 成功条件: Status が `Blocked` になり、動かした記録に理由が残り、知らせは付かないこと。WARN に手順が出ること。
+func Test_worktreeとbranchを片付ける_P007_知らせに失敗してもStatusを動かしやり直さない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
-	_, wt := leftoverOrphan(t, fx, 188)
-	fx.AllowLog("片付けを見送った通知を投稿できませんでした")
+	issue, _ := leftoverOrphan(t, fx, 188)
+	const warn = "片付けられない worktree を issue へ知らせられませんでした"
+	fx.AllowLog(warn)
 	fx.Tracker.SetPostErrorForMarker(deferredNoticePrefix, errors.New("テストが投稿を失敗させる"))
 
-	fx.Orc.Tick(context.Background())
-	fx.Orc.Tick(context.Background())
-
-	if got := fx.Tracker.CountCall("PostComment"); got != 1 {
-		t.Fatalf("投稿を試みた回数が1回ではない: %d 回", got)
-	}
-
+	tickTimes(fx, 3)
 	fx.Tracker.SetPostErrorForMarker("", nil)
-	fx.Orc.Tick(context.Background())
+	tickTimes(fx, 2)
 
-	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 0 {
-		t.Errorf("投稿に失敗したあとの巡回で、やり直している: %d 件", len(notices))
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Fatalf("Status を動かしていない: %q", got)
 	}
-	if got := strings.Count(fx.Logs.String(), "片付けを見送った通知を投稿できませんでした"); got != 1 {
+	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 0 {
+		t.Errorf("投稿をやり直している: %d 件", len(notices))
+	}
+	if got := strings.Count(fx.Logs.String(), warn); got != 1 {
 		t.Errorf("知らせられなかったことの WARN が1行ではない: %d 行", got)
 	}
-	identity, err := fx.Workspace.ReadIdentity(wt.Path)
-	if err != nil {
-		t.Fatalf("身元ファイルを読めない: %v", err)
-	}
-	if !identity.CleanupDeferredAt.IsZero() {
-		t.Errorf("投稿に成功していないのに、身元ファイルに見送った時刻が入っている")
+	if comments := fx.Tracker.CommentsOf("I_node188"); len(comments) != 1 ||
+		!strings.Contains(comments[0].Body, "コミットされていない変更") {
+		t.Errorf("動かした記録に理由が残っていない: %+v", comments)
 	}
 }
 
-// {"RUCM-PATH": "P006"}
+// {"RUCM-PATH": "P007"}
 //
 // 目的: 身元ファイルの `project_item_id` が、worktree の置き場所と違うリポジトリの issue を指しているとき、
 // **その issue へは投稿しない**ことを示す。**身元ファイルはエージェントが書き換えられる。**
@@ -153,7 +164,7 @@ func Test_worktreeとbranchを片付ける_P006_巡回からの投稿は失敗�
 // 成功条件:
 //   - その issue に、片付けを見送った通知が1件も付かない
 //   - 投稿しなかったことの WARN は1行だけである（巡回のたびに繰り返さない）
-func Test_worktreeとbranchを片付ける_P006_リポジトリが食い違うissueへは投稿しない(t *testing.T) {
+func Test_worktreeとbranchを片付ける_P007_リポジトリが食い違うissueへは投稿しない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	_, wt := leftoverOrphan(t, fx, 188)
 	other := sampleIssue(300, "Done")
@@ -165,8 +176,7 @@ func Test_worktreeとbranchを片付ける_P006_リポジトリが食い違うis
 	const warn = "片付けを見送った通知は書きません"
 	fx.AllowLog(warn)
 
-	fx.Orc.Tick(context.Background())
-	fx.Orc.Tick(context.Background())
+	tickTimes(fx, 5)
 
 	if notices := deferredNoticesOf(fx, "I_node300"); len(notices) != 0 {
 		t.Errorf("置き場所と違うリポジトリの issue へ投稿している: %d 件", len(notices))
@@ -174,31 +184,28 @@ func Test_worktreeとbranchを片付ける_P006_リポジトリが食い違うis
 	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 0 {
 		t.Errorf("身元ファイルが指していない issue へ投稿している: %d 件", len(notices))
 	}
+	if got := fx.Tracker.StateOf(other.ID); got != "Done" {
+		t.Errorf("置き場所と違うリポジトリの issue の Status を動かしている: %q", got)
+	}
 	if got := strings.Count(fx.Logs.String(), warn); got != 1 {
 		t.Errorf("投稿しなかったことの WARN が1行ではない: %d 行", got)
 	}
 }
 
-// {"RUCM-PATH": "P006"}
+// {"RUCM-PATH": "P007"}
 //
-// 目的: 投稿を試みた worktree に**再着手したら、次の見送りではもう一度投稿する**ことを示す。
-// **再着手は新しい run である。**やり直した issue の2度目の見送りが黙ったままだと、
-// 人間は worktree が残っていることを知る手立てを失う。
+// 目的: 知らせて動かした worktree に**再着手したら、次の見送りではもう一度知らせる**ことを示す。
+// **再着手は新しい run である。**
 //
-// 与える情報: 1度目の見送りでは、通知の投稿が失敗する。そのあと Status を `Ready` へ戻して着手させ、
-// エージェントが成果を書いて `review` を表明して終わる。Status を `Done` にして、もう一度巡回を回す。
-// 成功条件: 2度目の見送りで、片付けを見送った通知がちょうど1件付くこと。
-func Test_worktreeとbranchを片付ける_P006_再着手のあとの見送りではもう一度投稿する(t *testing.T) {
+// 与える情報: 3回の巡回で `Blocked` になった worktree。Status を `Ready` へ戻して着手させ、
+// エージェントが成果を書いて `review` を表明して終わる。Status を `Done` にして、巡回を2回と、あと1回回す。
+// 成功条件: 2回では動かず、3回目に知らせがもう1件付いて `Blocked` になること。
+func Test_worktreeとbranchを片付ける_P007_再着手のあとの見送りではもう一度投稿する(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	issue, _ := leftoverOrphan(t, fx, 188)
-	fx.AllowLog("片付けを見送った通知を投稿できませんでした")
-	fx.Tracker.SetPostErrorForMarker(deferredNoticePrefix, errors.New("テストが投稿を失敗させる"))
-
-	fx.Orc.Tick(context.Background())
-	fx.Tracker.SetPostErrorForMarker("", nil)
-	fx.Orc.Tick(context.Background())
-	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 0 {
-		t.Fatalf("再着手の前に、やり直している: %d 件", len(notices))
+	tickTimes(fx, 3)
+	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 1 {
+		t.Fatalf("再着手の前の知らせが1件ではない: %d 件", len(notices))
 	}
 
 	// **再着手する。**エージェントは成果を書いて `review` を表明する。
@@ -222,9 +229,16 @@ func Test_worktreeとbranchを片付ける_P006_再着手のあとの見送り�
 	fx.WaitRunsDrained(t, 20*time.Second)
 
 	fx.Tracker.SetState(issue.ID, "Done")
-	fx.Orc.Tick(context.Background())
+	tickTimes(fx, 2)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Done" {
+		t.Fatalf("再着手のあとに数え直していない: %q", got)
+	}
+	tickTimes(fx, 1)
 
-	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 1 {
-		t.Fatalf("再着手のあとの見送りで、通知が1件ではない: %d 件", len(notices))
+	if notices := deferredNoticesOf(fx, "I_node188"); len(notices) != 2 {
+		t.Fatalf("再着手のあとの知らせがもう1件付いていない: %d 件", len(notices))
+	}
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Fatalf("再着手のあとに動かしていない: %q", got)
 	}
 }

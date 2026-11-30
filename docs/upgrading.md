@@ -132,6 +132,30 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 
 ---
 
+## v0.3.2 から次の版へ
+
+**`WORKFLOW.md` に足さなければならないものも、消すものもありません。**
+
+### 片付けられない worktree の issue が、`Blocked` へ動くようになりました — **既定の動きが変わります**
+
+終わった issue（`cleanup.on_states`）の worktree を巡回で3回続けて片付けられないと、continuo は理由と手順を issue に1件書き、Status を `tracker.failure_state`（既定 `Blocked`）へ動かします。未コミットや未 push で見送ったときも同じです。いままでは、閉じた issue にコメントが1回付くだけでした。
+
+- **版を上げた直後に、`Done` に残っている片付け残りが、1巡回に3件ずつ `Blocked` へ動きます。**コメントの手順どおりに直して `Done` へ戻すと、次の巡回が片付けます
+- 担当者が別のアカウントの issue は動かしません（コメントだけです）
+- 未コミットで見送ったときは、そのファイルの名前が issue に載ります。公開リポジトリで使っている人は知っておいてください。片付けの途中で落ちたときは、エラーの文も載ります
+- git が起動できないなど、機械全体の故障が3回の巡回のあいだ続くと、片付け残りが動きます。直してから `Done` へ戻してください
+- 片付けそのものを止めたいときは、いままでどおり `cleanup.enabled: false` です
+
+### 消し切れない worktree は、何も消さずに残します
+
+コンテナの root が作ったディレクトリのように、continuo の利用者では消せないものが中にあると、1つも消さずに見送ります（`continuo abandon --force` でも同じです）。いままでは、消せるものだけが消えて `.git` の無い worktree が残っていました。自分の持ち物で書き込めないだけのディレクトリ（`0555` など）は、continuo が権限を足して消します。
+
+`workspace_hooks.before_remove` は、消し切れるかを調べる前に走ります。ここで片付けている人は、いままでどおり片付きます。**消し切れないものが残る worktree では、何度も走ります。**
+
+### エージェントが、要らないファイルを worktree に残さないようになります
+
+plugin `continuo-agent-procedures` のスキル `implementing-and-pushing` に、`review` か `blocked` の前に毎回 `git status` を確かめる段と、一時ファイルを worktree の外へ置く指示が入りました。
+
 ## v0.3.1 から v0.3.2 へ
 
 **要点だけを読みたいときは、[FAQ.md](FAQ.md) の「v0.3.1 から v0.3.2 へ上げるとき」を先に読んでください。**

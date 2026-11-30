@@ -589,7 +589,16 @@ func (m *Manager) MarkCleanupDeferred(worktreePath string, at time.Time) error {
 	}
 	identity.CleanupDeferredAt = at
 
-	data, err := json.MarshalIndent(*identity, "", "  ")
+	return m.writeIdentityFile(worktreePath, *identity)
+}
+
+// writeIdentityFile は身元ファイルを書く。**git を呼ばない**（`info/exclude` へは登録しない）。
+//
+// worktreePath: worktree の絶対パス。
+// identity: 書き込む中身。
+// 戻り値: 書き込みに失敗した場合のエラー。
+func (m *Manager) writeIdentityFile(worktreePath string, identity Identity) error {
+	data, err := json.MarshalIndent(identity, "", "  ")
 	if err != nil {
 		return i18n.Errorf(i18n.KeyWorkspaceWriteIdentityMarshalFailed, err)
 	}

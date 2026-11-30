@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"strings"
 
 	"github.com/maimuzo/continuo/internal/i18n"
 )
@@ -69,6 +68,10 @@ type Leftover struct {
 	// 片付ける道具であり、git が答えられない worktree こそ片付けたい相手である
 	// （issue #23）。だから Inspect はエラーを返さず、ここへ理由を積んで返す。
 	Undetermined []string
+	// Undeletable は、continuo の利用者では中を消せないディレクトリである（設計 3-9 の手順2e）。
+	//
+	// **失うものではない**（HasLoss には数えない）。**残っていれば、`--force` でも消さずに止まる。**
+	Undeletable []Undeletable
 }
 
 // HasLoss は、消すと失われるものがあるかどうかを返す。
@@ -135,7 +138,7 @@ func (m *Manager) Inspect(ctx context.Context, req CleanupRequest) (*Leftover, e
 	}
 	req.Base = m.effectiveBase(req.Base, identity)
 
-	reasons, _ := m.leftoverReasons(ctx, req)
+	check := m.leftoverReasons(ctx, req)
 	result := &Leftover{
 		Identity:     identity,
 		WorktreePath: resolvedPath,
@@ -143,12 +146,17 @@ func (m *Manager) Inspect(ctx context.Context, req CleanupRequest) (*Leftover, e
 		// **見送りの理由は Cleanup と同じ関数に出させる。**
 		// **git が答えられたかどうかはここでは使わない**（Inspect は Undetermined で
 		// 「調べ切れなかった」を別に持っている）。
-		Reasons: reasons,
+		Reasons: check.reasons,
+	}
+
+	// **消し切れないものは、git が答えなくても調べる。**消す前に人間へ見せるためである。
+	if scan, err := m.scanDeletable(ctx, resolvedPath); err == nil {
+		result.Undeletable = scan.undeletable
 	}
 
 	// **件数は設定に関係なく数える。**人間に見せるための数であり、
 	// 「検査を切ってあるから数えない」では、何を失うのかを判断できない。
-	status, truncated, err := gitStatusPorcelain(ctx, resolvedPath, m.identityStatusExcludes()...)
+	entries, truncated, err := gitStatusEntries(ctx, resolvedPath, m.identityStatusExcludes()...)
 	if err != nil {
 		// **0 ファイルに丸めない。**丸めると、成果の残った worktree が
 		// 「コミットされていない変更: 0 ファイル」と表示されたまま消える。
@@ -159,7 +167,7 @@ func (m *Manager) Inspect(ctx context.Context, req CleanupRequest) (*Leftover, e
 			i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err))
 		return result, nil
 	}
-	result.DirtyFiles = countPorcelainLines(status)
+	result.DirtyFiles = len(entries)
 	// **打ち切られたことを落とさない。**落とすと、数千ファイルを失う worktree が
 	// 「200 ファイル」に見える。**見せた数より多く失う**のが、いちばん困る誤りである。
 	result.DirtyFilesTruncated = truncated
@@ -204,17 +212,4 @@ func (m *Manager) Inspect(ctx context.Context, req CleanupRequest) (*Leftover, e
 	}
 	result.DiffFromBase = !noDiff
 	return result, nil
-}
-
-// countPorcelainLines は `git status --porcelain` の出力の行数を数える。
-//
-// **1行が1つの対象である**（変更されたファイル、または未追跡のファイル）。
-//
-// status: gitStatusPorcelain の出力（前後の空白は落としてある）。
-// 戻り値: 行数。空文字なら 0。
-func countPorcelainLines(status string) int {
-	if strings.TrimSpace(status) == "" {
-		return 0
-	}
-	return len(strings.Split(strings.TrimRight(status, "\n"), "\n"))
 }

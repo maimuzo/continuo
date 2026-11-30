@@ -26,7 +26,7 @@
 - `plugins/continuo-agent-procedures/skills/finishing-run/SKILL.md` の「runの終了を宣言する」と `plugins/continuo-agent-procedures/skills/writing-comments-for-humans/SKILL.md`（エージェントが成果の報告を issue に書く）
 - `internal/prompt/builtin.md`（システムプロンプトの雛形）と `internal/prompt/first_prompt.md`（最初のプロンプトの雛形）
 - 引いた記述: `docs/spec/usecases/particular_case/runを終えてworkerを止める.rucm.md`、`docs/spec/usecases/particular_case/worktreeとbranchを片付ける.rucm.md`
-- `internal/orchestrator/reconcile.go` の `reconcileWorktrees`（巡回の片付け。失うものが残っていて見送ったときは、issue へ1回だけコメントする）
+- `internal/orchestrator/reconcile.go` の `reconcileWorktrees`（巡回の片付け。3回続けて片付かなければ、issue へコメントして Status を動かす）
 - `internal/scaffold/template.go`（`tracker.status_signal_map` と `cleanup.on_states` の既定）
 
 ## RUCM
@@ -124,7 +124,7 @@ SPECIFIC ALTERNATIVE FLOW 片付けの見送り:
 RFS BASIC FLOW 31
 1. システムは次の巡回の開始を待つ。
 2. RESUME STEP 30
-POSTCONDITION: worktree は残っている。issue の branch は残っている。issue の Status は変わっていない。失うものが残っていて見送った場合は、issue に片付けを見送った理由のコメントが1件ある。次の巡回が片付けをやり直し、コメントは重ねて書かない。
+POSTCONDITION: worktree は残っている。issue の branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。3回に満たなければ Status は変わっておらず、次の巡回が片付けをやり直す。
 
 GLOBAL ALTERNATIVE FLOW 本家のPRを出せない:
 BRANCH FROM BASIC FLOW 17

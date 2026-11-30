@@ -88,6 +88,21 @@ func runGitLimited(
 	stdoutLimit int,
 	args ...string,
 ) (string, bool, error) {
+	out, truncated, err := runGitRaw(ctx, dir, stdoutLimit, args...)
+	return strings.TrimSpace(out), truncated, err
+}
+
+// runGitRaw は runGitLimited と同じだが、**標準出力の前後の空白を落とさない。**
+//
+// **`git status -z` の項目は、先頭が空白のことがある**（` M file`）。落とすと名前が1文字欠ける。
+//
+// 引数と戻り値は runGitLimited と同じである。
+func runGitRaw(
+	ctx context.Context,
+	dir string,
+	stdoutLimit int,
+	args ...string,
+) (string, bool, error) {
 	full := args
 	if dir != "" {
 		full = append([]string{"-C", dir}, args...)
@@ -99,11 +114,11 @@ func runGitLimited(
 	cmd.Stderr = stderr
 	cmd.WaitDelay = gitWaitDelay
 	if err := cmd.Run(); err != nil {
-		return strings.TrimSpace(stdout.String()), stdout.Truncated(), i18n.Errorf(
+		return stdout.String(), stdout.Truncated(), i18n.Errorf(
 			i18n.KeyWorkspaceRunGitRunFailed,
 			strings.Join(full, " "), stderr.text(), err)
 	}
-	return strings.TrimSpace(stdout.String()), stdout.Truncated(), nil
+	return stdout.String(), stdout.Truncated(), nil
 }
 
 // gitExitCode は `git -C <dir> <args...>` を実行し、終了コードを返す。
@@ -774,7 +789,9 @@ func confirmBranchGone(
 // 打ち切った出力の行数をそのまま見せると、**失う量を実際より少なく見せる。**
 const gitStatusPorcelainLimit = 8 * 1024
 
-// gitStatusPorcelain は `git status --porcelain -uall` の出力を返す（3-9 の段2）。
+// gitStatusEntries は `git status --porcelain -z -uall` の項目の名前を返す（3-9 の段2）。
+//
+// **`-z` で読む。**付けないと、日本語の名前が `"\346…"` の形になり、名前を人間に見せられない。
 //
 // **未追跡のファイルも数に入れる**（既定で出力される）。エージェントが作った成果物が
 // 消えるのを防ぐため、出力が空でなければ「残っている」とする。
@@ -796,13 +813,13 @@ const gitStatusPorcelainLimit = 8 * 1024
 // ctx: 実行に適用するコンテキスト。
 // worktreePath: 検査する worktree のパス。
 // excludePaths: 数に入れない、worktree の直下のファイル名（`.continuo.json` など）。
-// 戻り値の1つ目: 標準出力（前後の空白を落としたもの。gitStatusPorcelainLimit まで）。
+// 戻り値の1つ目: 変更された項目の、worktree からの相対パス（gitStatusPorcelainLimit まで）。
 // 戻り値の2つ目: 上限で打ち切ったかどうか（**真なら、この出力の先にまだファイルがある**）。
 // 戻り値の3つ目: 実行に失敗した場合のエラー。
-func gitStatusPorcelain(
+func gitStatusEntries(
 	ctx context.Context, worktreePath string, excludePaths ...string,
-) (string, bool, error) {
-	args := []string{"status", "--porcelain", "-uall"}
+) ([]string, bool, error) {
+	args := []string{"status", "--porcelain", "-z", "-uall"}
 	if len(excludePaths) > 0 {
 		// pathspec は cwd（= worktree の直下）からの相対である。
 		args = append(args, "--", ".")
@@ -810,8 +827,38 @@ func gitStatusPorcelain(
 			args = append(args, ":(exclude)"+name)
 		}
 	}
-	out, truncated, err := runGitLimited(ctx, worktreePath, gitStatusPorcelainLimit, args...)
-	return out, truncated, err
+	out, truncated, err := runGitRaw(ctx, worktreePath, gitStatusPorcelainLimit, args...)
+	if err != nil {
+		return nil, truncated, err
+	}
+	return parseStatusZ(out), truncated, nil
+}
+
+// parseStatusZ は `git status --porcelain -z` の出力から名前を取り出す。
+//
+// **1項目は `XY 名前` である。**名前の変更とコピーは、次の欄に元の名前が続くので読み飛ばす。
+// **終端の無い最後の欄は、上限で切れている。**名前の途中なので捨てる。
+//
+// out: 標準出力そのまま。
+// 戻り値: 名前の並び。
+func parseStatusZ(out string) []string {
+	var names []string
+	fields := strings.Split(out, "\x00")
+	if len(fields) > 0 {
+		// 最後は空（終端のあと）か、切れた欄である。
+		fields = fields[:len(fields)-1]
+	}
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if len(f) < 4 {
+			continue
+		}
+		names = append(names, f[3:])
+		if f[0] == 'R' || f[0] == 'C' || f[1] == 'R' || f[1] == 'C' {
+			i++
+		}
+	}
+	return names
 }
 
 // gitHasUpstream は現在の branch に upstream があるかを返す（3-9 の段2b）。

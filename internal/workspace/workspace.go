@@ -107,6 +107,12 @@ type Options struct {
 	// **空なら settings_path を消さない**（内側かどうかを確かめられないため。
 	// 消さなかったことは警告としてログに残す）。絶対パスでなければ New がエラーを返す。
 	SettingsRoot string
+	// DirAccess は、ディレクトリを自分が扱えるかを答える関数である。nil なら本物を見る。
+	// **他人の持ち物は特権の無いテストでは作れない**ので、差し替えられるようにしてある。
+	DirAccess DirAccessFunc
+	// RemoveAll は worktree の実体を消す関数である。nil なら os.RemoveAll を使う。
+	// **消している最中の失敗**をテストが作れるようにしてある。
+	RemoveAll func(path string) error
 }
 
 // Manager は worktree の用意・再利用・身元ファイルの読み書き・封じ込め検査・後始末を行う。
@@ -134,6 +140,9 @@ type Manager struct {
 	homeDir      string
 	ghqList      GhqListFunc
 	settingsRoot string
+	// dirAccess と removeAll は、消し切れるかの確かめ（deletable.go）が使う口である。
+	dirAccess DirAccessFunc
+	removeAll func(path string) error
 
 	// clonePaths は `ghq list -p -e <owner>/<repo>` の答えを短い間だけ覚える
 	// （clonePathCacheTTL）。信頼の判定と、破壊的な git コマンドの宛先の検算が
@@ -219,6 +228,15 @@ func New(opts Options) (*Manager, error) {
 		}
 	}
 
+	access := opts.DirAccess
+	if access == nil {
+		access = dirAccess
+	}
+	removeAll := opts.RemoveAll
+	if removeAll == nil {
+		removeAll = os.RemoveAll
+	}
+
 	settingsRoot := opts.SettingsRoot
 	if settingsRoot != "" {
 		settingsRoot = filepath.Clean(settingsRoot)
@@ -239,6 +257,8 @@ func New(opts Options) (*Manager, error) {
 		homeDir:      homeDir,
 		ghqList:      ghqList,
 		settingsRoot: settingsRoot,
+		dirAccess:    access,
+		removeAll:    removeAll,
 		clonePaths:   newTTLCache[string](clonePathCacheTTL, nowFunc),
 		trustResults: newTTLCache[bool](trustCacheTTL, nowFunc),
 		identityMu:   newKeyedMutex(),

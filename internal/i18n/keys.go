@@ -2874,6 +2874,84 @@ const (
 	KeyCLIPromptWarnNoPluginDir Key = "cli.prompt.warn_no_plugin_dir"
 	// KeyClaudeVersionNoVersion は`--version` の出力から版を読めなかったときの誤りである（issue #288）。
 	KeyClaudeVersionNoVersion Key = "claudeversion.no_version"
+	// KeyWorkspaceBrokenStepInspectNoGit は壊れた worktree の中を調べる手順の行（`.git` が無いとき）である。
+	KeyWorkspaceBrokenStepInspectNoGit Key = "workspace.broken.step_inspect_no_git"
+	// KeyWorkspaceGuidanceInspect は中を見る段の文である。
+	KeyWorkspaceGuidanceInspect Key = "workspace.guidance.inspect"
+	// KeyWorkspaceGuidanceByHand はコマンドへ入れられないパスのときの文である。
+	KeyWorkspaceGuidanceByHand Key = "workspace.guidance.by_hand"
+	// KeyWorkspaceGuidanceChown は持ち主を戻す段の文である。
+	KeyWorkspaceGuidanceChown Key = "workspace.guidance.chown"
+	// KeyWorkspaceGuidanceDocker はDocker で持ち主を戻す段の文である。
+	KeyWorkspaceGuidanceDocker Key = "workspace.guidance.docker"
+	// KeyWorkspaceGuidanceChmod は権限を足す段の文である。
+	KeyWorkspaceGuidanceChmod Key = "workspace.guidance.chmod"
+	// KeyWorkspaceGuidanceAskAgent はAI に任せる道である。
+	KeyWorkspaceGuidanceAskAgent Key = "workspace.guidance.ask_agent"
+	// KeyWorkspaceGuidanceBySelf は自分で片付ける道である。
+	KeyWorkspaceGuidanceBySelf Key = "workspace.guidance.by_self"
+	// KeyWorkspaceGuidanceReturn は原因を直して戻す道である。
+	KeyWorkspaceGuidanceReturn Key = "workspace.guidance.return"
+	// KeyWorkspaceGuidanceDiscard は丸ごと捨てる道である。
+	KeyWorkspaceGuidanceDiscard Key = "workspace.guidance.discard"
+	// KeyWorkspaceGuidanceMismatch はリポジトリの取り違えの道である。
+	KeyWorkspaceGuidanceMismatch Key = "workspace.guidance.mismatch"
+	// KeyWorkspaceGuidanceKeep は残す道である。
+	KeyWorkspaceGuidanceKeep Key = "workspace.guidance.keep"
+	// KeyWorkspaceErrRemoveFailed は、消し始めてから worktree を消し切れなかったことの文である。
+	KeyWorkspaceErrRemoveFailed Key = "workspace.err.remove_failed"
+	// KeyWorkspaceUndeletableReason は消し切れないディレクトリの理由である。
+	KeyWorkspaceUndeletableReason Key = "workspace.undeletable.reason"
+	// KeyWorkspaceOwnerSelf は持ち主が自分であることを表す語である。
+	KeyWorkspaceOwnerSelf Key = "workspace.owner.self"
+	// KeyWorkspaceOwnerOther は持ち主がほかの利用者であることを表す語である。
+	KeyWorkspaceOwnerOther Key = "workspace.owner.other"
+	// KeyWorkspaceOverviewCounts は件数だけの概要である。
+	KeyWorkspaceOverviewCounts Key = "workspace.overview.counts"
+	// KeyWorkspaceOverviewMore は概要の続きがあることの行である。
+	KeyWorkspaceOverviewMore Key = "workspace.overview.more"
+	// KeyWorkspaceOverviewUnknown は調べられなかった項目の行である。
+	KeyWorkspaceOverviewUnknown Key = "workspace.overview.unknown"
+	// KeyWorkspaceOverviewFile は項目がファイルであることを表す語である。
+	KeyWorkspaceOverviewFile Key = "workspace.overview.file"
+	// KeyWorkspaceOverviewDir は項目がディレクトリであることを表す語である。
+	KeyWorkspaceOverviewDir Key = "workspace.overview.dir"
+	// KeyWorkspaceOverviewSizeUnknown は大きさを測れなかったことを表す語である。
+	KeyWorkspaceOverviewSizeUnknown Key = "workspace.overview.size_unknown"
+	// KeyWorkspaceOverviewEntry は概要の1項目である。
+	KeyWorkspaceOverviewEntry Key = "workspace.overview.entry"
+	// KeyOrchestratorUncleanableTitle は片付けられない worktree の知らせの1行目である。
+	KeyOrchestratorUncleanableTitle Key = "orchestrator.uncleanable.title"
+	// KeyOrchestratorUncleanableMoving はStatus を動かす側の文である。
+	KeyOrchestratorUncleanableMoving Key = "orchestrator.uncleanable.moving"
+	// KeyOrchestratorUncleanableNotMoving はStatus を動かさない側の文である。
+	KeyOrchestratorUncleanableNotMoving Key = "orchestrator.uncleanable.not_moving"
+	// KeyOrchestratorUncleanableNotMovingOther は担当が他人であることの理由である。
+	KeyOrchestratorUncleanableNotMovingOther Key = "orchestrator.uncleanable.not_moving_other"
+	// KeyOrchestratorUncleanableNotMovingSlug は番号が合わないことの理由である。
+	KeyOrchestratorUncleanableNotMovingSlug Key = "orchestrator.uncleanable.not_moving_slug"
+	// KeyOrchestratorUncleanableNotMovingFailure はfailure_state が on_states にあることの理由である。
+	KeyOrchestratorUncleanableNotMovingFailure Key = "orchestrator.uncleanable.not_moving_failure"
+	// KeyOrchestratorUncleanableReasons は理由の見出しである。
+	KeyOrchestratorUncleanableReasons Key = "orchestrator.uncleanable.reasons"
+	// KeyOrchestratorUncleanableError は控えたエラーの見出しである。
+	KeyOrchestratorUncleanableError Key = "orchestrator.uncleanable.error"
+	// KeyOrchestratorUncleanableHalf は途中で落ちたことの文である。
+	KeyOrchestratorUncleanableHalf Key = "orchestrator.uncleanable.half"
+	// KeyOrchestratorUncleanableScan は調べ切れなかった理由である。
+	KeyOrchestratorUncleanableScan Key = "orchestrator.uncleanable.scan"
+	// KeyOrchestratorUncleanableOverview は概要の見出しである。
+	KeyOrchestratorUncleanableOverview Key = "orchestrator.uncleanable.overview"
+	// KeyOrchestratorUncleanableQuestion は消してよいかの問いである。
+	KeyOrchestratorUncleanableQuestion Key = "orchestrator.uncleanable.question"
+	// KeyOrchestratorUncleanableBackup は選ぶ前の文である。
+	KeyOrchestratorUncleanableBackup Key = "orchestrator.uncleanable.backup"
+	// KeyOrchestratorUncleanableMoveReason はStatus を動かした記録のなぜである。
+	KeyOrchestratorUncleanableMoveReason Key = "orchestrator.uncleanable.move_reason"
+	// KeyAbandonUndeletable はabandon の画面に出す消し切れないものである。
+	KeyAbandonUndeletable Key = "abandon.undeletable"
+	// KeyAbandonRetryHint はabandon が止まったときの次の手である。
+	KeyAbandonRetryHint Key = "abandon.retry_hint"
 )
 
 // allKeys は宣言済みのキーを全部並べたものである。
@@ -3963,6 +4041,45 @@ var allKeys = []Key{
 	KeyCLIPromptBreakdownPluginPlaceholder,
 	KeyCLIPromptWarnNoPluginDir,
 	KeyClaudeVersionNoVersion,
+	KeyWorkspaceBrokenStepInspectNoGit,
+	KeyWorkspaceGuidanceInspect,
+	KeyWorkspaceGuidanceByHand,
+	KeyWorkspaceGuidanceChown,
+	KeyWorkspaceGuidanceDocker,
+	KeyWorkspaceGuidanceChmod,
+	KeyWorkspaceGuidanceAskAgent,
+	KeyWorkspaceGuidanceBySelf,
+	KeyWorkspaceGuidanceReturn,
+	KeyWorkspaceGuidanceDiscard,
+	KeyWorkspaceGuidanceMismatch,
+	KeyWorkspaceGuidanceKeep,
+	KeyWorkspaceErrRemoveFailed,
+	KeyWorkspaceUndeletableReason,
+	KeyWorkspaceOwnerSelf,
+	KeyWorkspaceOwnerOther,
+	KeyWorkspaceOverviewCounts,
+	KeyWorkspaceOverviewMore,
+	KeyWorkspaceOverviewUnknown,
+	KeyWorkspaceOverviewFile,
+	KeyWorkspaceOverviewDir,
+	KeyWorkspaceOverviewSizeUnknown,
+	KeyWorkspaceOverviewEntry,
+	KeyOrchestratorUncleanableTitle,
+	KeyOrchestratorUncleanableMoving,
+	KeyOrchestratorUncleanableNotMoving,
+	KeyOrchestratorUncleanableNotMovingOther,
+	KeyOrchestratorUncleanableNotMovingSlug,
+	KeyOrchestratorUncleanableNotMovingFailure,
+	KeyOrchestratorUncleanableReasons,
+	KeyOrchestratorUncleanableError,
+	KeyOrchestratorUncleanableHalf,
+	KeyOrchestratorUncleanableScan,
+	KeyOrchestratorUncleanableOverview,
+	KeyOrchestratorUncleanableQuestion,
+	KeyOrchestratorUncleanableBackup,
+	KeyOrchestratorUncleanableMoveReason,
+	KeyAbandonUndeletable,
+	KeyAbandonRetryHint,
 }
 
 // AllKeys は宣言済みのキーを全部返す。

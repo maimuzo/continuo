@@ -76,7 +76,7 @@ SPECIFIC ALTERNATIVE FLOW 片付けの見送り:
 RFS BASIC FLOW 10
 1. システムは次の巡回の開始を待つ。
 2. RESUME STEP 9
-POSTCONDITION: worktree は残っている。branch は残っている。issue の Status は cleanup.on_states の選択肢のままである。次の巡回が片付けをやり直す。
+POSTCONDITION: worktree は残っている。branch は残っている。次の巡回が片付けをやり直す。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。
 
 GLOBAL ALTERNATIVE FLOW 判断の依頼:
 BRANCH FROM BASIC FLOW 5

@@ -93,7 +93,7 @@ func (o *Orchestrator) sweepFinishedWorktrees(ctx context.Context, worktrees []s
 		}
 		o.logger.Info("起動時の掃除で終わっている worktree を片付けます",
 			"identifier", issue.Identifier, "path", path, "状態", issue.State)
-		if !o.cleanupPath(ctx, issue.Identifier, path, "", issueNodeID(issue)) {
+		if !o.cleanupPath(ctx, issue.Identifier, path, "") {
 			remaining = append(remaining, path)
 		}
 	}

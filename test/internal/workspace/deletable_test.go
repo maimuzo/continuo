@@ -1,0 +1,271 @@
+package workspace_test
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/maimuzo/continuo/internal/config"
+	"github.com/maimuzo/continuo/internal/herdr"
+	"github.com/maimuzo/continuo/internal/workspace"
+)
+
+// foreignDir は、名前が一致するディレクトリだけを「他人の持ち物」と答える DirAccessFunc を返す。
+//
+// **他人の持ち物は、特権の無いテストでは作れない。**
+//
+// name: 他人の持ち物にするディレクトリの名前。
+// 戻り値: 差し替えの関数。
+func foreignDir(name string) workspace.DirAccessFunc {
+	return func(path string) (workspace.DirAccess, error) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return workspace.DirAccess{}, err
+		}
+		if filepath.Base(path) == name {
+			return workspace.DirAccess{OwnerUID: 0, Mode: 0o755, Writable: false}, nil
+		}
+		return workspace.DirAccess{
+			OwnerUID: uint32(os.Geteuid()), Mode: info.Mode().Perm(), Writable: info.Mode().Perm()&0o300 == 0o300,
+		}, nil
+	}
+}
+
+// ignoredDir は、ignore された、中身のあるディレクトリを worktree に作る（未コミットに数えられない）。
+func ignoredDir(t *testing.T, worktree, name string) string {
+	t.Helper()
+	dir := filepath.Join(worktree, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("ディレクトリを作れない: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("ファイルを書けない: %v", err)
+	}
+	out, err := exec.Command("git", "-C", worktree, "rev-parse", "--git-path", "info/exclude").Output()
+	if err != nil {
+		t.Fatalf("exclude の場所を引けない: %v", err)
+	}
+	path := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(worktree, path)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("exclude を開けない: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.WriteString("/" + name + "/\n"); err != nil {
+		t.Fatalf("exclude へ書けない: %v", err)
+	}
+	return dir
+}
+
+// 目的: `before_remove` が消し切れないものを片付けたら、そのまま片付くことを確認する。
+// 与える情報: 他人の持ち物のディレクトリと、それを消す `before_remove`。
+// 成功条件: worktree が片付くこと。
+func TestCleanup_before_removeが片付けたら消す(t *testing.T) {
+	cf := newCleanupFixtureWith(t, fixtureOptions{
+		DirAccess: foreignDir("container_backup"),
+		Mutate: func(cfg *config.Config) {
+			hook := "rm -r container_backup"
+			cfg.WorkspaceHooks.BeforeRemove = &hook
+		},
+	})
+	ignoredDir(t, cf.Prepared.Path, "container_backup")
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil || !result.Removed {
+		t.Fatalf("片付いていない: %+v, %v", result, err)
+	}
+}
+
+// 目的: 自分の持ち物で、読めて書けないだけのディレクトリは、権限を足して消すことを確認する。
+// 与える情報: `0555` のディレクトリ（中に symlink。先は worktree の外の `0555` のディレクトリ）。
+// 成功条件: worktree が片付き、symlink の先の権限が変わっていないこと。
+func TestCleanup_自分の書けないディレクトリは権限を足して消す(t *testing.T) {
+	cf := newCleanupFixture(t, nil)
+	outside := t.TempDir()
+	if err := os.Chmod(outside, 0o555); err != nil {
+		t.Fatalf("権限を落とせない: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(outside, 0o700) })
+	dir := ignoredDir(t, cf.Prepared.Path, "cache")
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Fatalf("symlink を作れない: %v", err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatalf("権限を落とせない: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil || !result.Removed {
+		t.Fatalf("片付いていない: %+v, %v", result, err)
+	}
+	if info, statErr := os.Stat(outside); statErr != nil || info.Mode().Perm() != 0o555 {
+		t.Fatalf("symlink の先の権限が変わっている: %v %v", info, statErr)
+	}
+}
+
+// 目的: 自分の持ち物でも読めないディレクトリは、見ないまま消さないことを確認する。
+// 与える情報: 中身のある `0000` と `0600` のディレクトリ。
+// 成功条件: 見送りになり、自分の持ち物として返ること。
+func TestCleanup_読めない自分のディレクトリは消さない(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root では権限が効かない")
+	}
+	for _, mode := range []fs.FileMode{0o000, 0o600} {
+		cf := newCleanupFixture(t, nil)
+		dir := ignoredDir(t, cf.Prepared.Path, "secret")
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatalf("権限を落とせない: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+		if err != nil {
+			t.Fatalf("mode=%v: %v", mode, err)
+		}
+		if !result.Deferred || len(result.Undeletable) != 1 || !result.Undeletable[0].Own {
+			t.Fatalf("mode=%v: 見送っていない: %+v", mode, result)
+		}
+	}
+}
+
+// 目的: 消している途中で落ちたら、消えた身元ファイルを書き戻すことを確認する。
+// 書き戻さないと、巡回がその worktree を二度と見つけられない。
+// 与える情報: `.git` と身元ファイルを消してから失敗する関数。
+// 成功条件: ErrRemoveFailed が返り、身元ファイルが元の issue を指して在ること。
+func TestCleanup_途中で落ちたら身元ファイルを書き戻す(t *testing.T) {
+	var cf *cleanupFixture
+	cf = newCleanupFixtureWith(t, fixtureOptions{RemoveAll: func(path string) error {
+		_ = os.Remove(filepath.Join(path, ".git"))
+		_ = os.Remove(cf.Manager.IdentityPath(path))
+		return &fs.PathError{Op: "unlinkat", Path: path, Err: fs.ErrPermission}
+	}})
+	cf.Herdr.SetOnRequest(herdr.MethodWorktreeRemove, func(_ map[string]any) {})
+	_, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if !errors.Is(err, workspace.ErrRemoveFailed) {
+		t.Fatalf("消し始めてから落ちたと分からない: %v", err)
+	}
+	if text := workspace.ErrorText(err); !strings.HasPrefix(text, "unlinkat ") {
+		t.Errorf("直接の原因が先頭に無い: %q", text)
+	}
+	identity, readErr := cf.Manager.ReadIdentity(cf.Prepared.Path)
+	if readErr != nil || identity.ProjectItemID != "PVTI_test" {
+		t.Fatalf("身元ファイルを書き戻していない: %+v %v", identity, readErr)
+	}
+}
+
+// 目的: 未コミットの項目の名前を、日本語でも先頭が ` M` でも、名前の変更でも正しく返すことを確認する。
+// 与える情報: 追跡済みの変更・日本語の未追跡・名前の変更。
+// 成功条件: 名前が欠けず、変更前の名前が混ざらないこと。
+func TestCleanup_未コミットの項目の名前を返す(t *testing.T) {
+	cf := newCleanupFixture(t, nil)
+	wt := cf.Prepared.Path
+	for _, n := range []string{"a.md", "old.md"} {
+		if err := os.WriteFile(filepath.Join(wt, n), []byte("中身 "+n+"\n"), 0o600); err != nil {
+			t.Fatalf("書けない: %v", err)
+		}
+	}
+	runGit(t, wt, "add", ".")
+	runGit(t, wt, "commit", "--quiet", "-m", "用意")
+	if err := os.WriteFile(filepath.Join(wt, "a.md"), []byte("変えた\n"), 0o600); err != nil {
+		t.Fatalf("書けない: %v", err)
+	}
+	runGit(t, wt, "mv", "old.md", "new.md")
+	if err := os.WriteFile(filepath.Join(wt, "日本語.md"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("書けない: %v", err)
+	}
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil {
+		t.Fatalf("Cleanup に失敗した: %v", err)
+	}
+	if got := strings.Join(result.DirtyEntries, "|"); got != "a.md|new.md|日本語.md" {
+		t.Fatalf("名前が違う: %q", got)
+	}
+}
+
+// 目的: コメントへ入れる文字列が、囲みから抜け出さず、home の途中で切れないことを確認する。
+// 与える情報: 改行・バッククォート・`@`・HTML コメントを含む名前と、上限の境で home が切れる長さの文。
+// 成功条件: 1行のコードの囲みになり、home の綴りが残らないこと。
+func TestSafeText_囲みから抜け出さずhomeが残らない(t *testing.T) {
+	home := "/home/taro-yamada"
+	t.Setenv("HOME", home)
+	got := workspace.SafeText("a`\n<!-- continuo:agent -->@octocat", 80)
+	if strings.Count(got, "`") != 2 || strings.ContainsAny(got, "\n") {
+		t.Errorf("囲みから抜け出す: %q", got)
+	}
+	for limit := 1; limit < 40; limit++ {
+		if out := workspace.SafeText("失敗 "+home+"/worktrees/x", limit); strings.Contains(out, "/home") {
+			t.Fatalf("limit=%d: home が残る: %q", limit, out)
+		}
+	}
+}
+
+// 目的: コメントのコマンドのパスが、シェルで元のパスを指すことを確認する。
+// 与える情報: 空白・引用符・`$`・日本語を含むパス（記号入りの home の下）。
+// 成功条件: sh が展開した結果が元のパスと同じこと。改行を含むパスはコマンドにしないこと。
+func TestShellPath_shで元のパスを指す(t *testing.T) {
+	home := "/tmp/ho me'x"
+	t.Setenv("HOME", home)
+	path := home + "/wt/a b'c$d`e(日本)"
+	shell, ok := workspace.ShellPath(path)
+	if !ok || !strings.HasPrefix(shell, "~/") {
+		t.Fatalf("home が縮まっていない: %q %v", shell, ok)
+	}
+	cmd := exec.Command("sh", "-c", "printf %s "+shell)
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	out, err := cmd.Output()
+	if err != nil || string(out) != path {
+		t.Fatalf("元のパスを指さない: %q, %v", out, err)
+	}
+	if _, ok := workspace.ShellPath("/tmp/a\nb"); ok {
+		t.Fatal("改行を含むパスをコマンドにしている")
+	}
+}
+
+// 目的: 手順が、その状態で効くものだけになることを確認する（受け入れ目標3）。
+// 与える情報: 消し切れない・未コミット・`.git` が無い・途中で落ちた・取り違え、の材料。
+// 成功条件: それぞれの状態で、出るべき道だけが出ること。
+func TestGuidance_状態ごとに効く道だけを出す(t *testing.T) {
+	withGit := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withGit, ".git"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := workspace.GuidanceInput{
+		WorktreePath: withGit, PrevState: "AI Done", DispatchState: "Ready",
+		IssueURL: "https://github.com/octocat/hello-world/issues/1", ConfigPath: "/tmp/c/WORKFLOW.md",
+	}
+	all := func(in workspace.GuidanceInput) string {
+		return strings.Join(append(append(in.FirstSteps(), in.PermissionSteps()...), in.Choices()...), "\n")
+	}
+	foreign := base
+	foreign.Kinds = []workspace.DeferKind{workspace.DeferUndeletable}
+	foreign.Undeletable = []workspace.Undeletable{{Rel: "x", Root: true}}
+	if s := all(foreign); !strings.Contains(s, "chown -hR") || !strings.Contains(s, "docker run") ||
+		strings.Contains(s, "abandon") || strings.Contains(s, "chmod -R") {
+		t.Errorf("消し切れないときの手順が違う:\n%s", s)
+	}
+	dirty := base
+	dirty.Kinds = []workspace.DeferKind{workspace.DeferDirty}
+	if s := all(dirty); !strings.Contains(s, `--to AI\ Done https://github.com/octocat/hello-world/issues/1 /tmp/c/WORKFLOW.md`) ||
+		!strings.Contains(s, "Ready") || strings.Contains(s, "chown") {
+		t.Errorf("未コミットのときの手順が違う:\n%s", s)
+	}
+	noGit := base
+	noGit.WorktreePath = t.TempDir()
+	noGit.Kinds = []workspace.DeferKind{workspace.DeferGitUnavailable}
+	if s := all(noGit); strings.Contains(s, "git -C") || !strings.Contains(s, "abandon --force") ||
+		strings.Contains(s, "次の巡回が片付けます") {
+		t.Errorf("`.git` が無いときの手順が違う:\n%s", s)
+	}
+	mismatch := base
+	mismatch.Err = workspace.ErrRepoMismatch
+	mismatch.RemovalStarted = true
+	if s := all(mismatch); strings.Contains(s, "git -C") || strings.Contains(s, "abandon") {
+		t.Errorf("取り違えのときに、断られる手順を出している:\n%s", s)
+	}
+}

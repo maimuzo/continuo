@@ -1028,7 +1028,8 @@ func Test_着手を取り消す_P013_片付けに失敗したらStatusを動か�
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
 	fx.Herdr.SetWorktreeRemoveError("internal_error", "worktree を消せません")
-	freezeDir(t, prepared.Path)
+	// **worktree 自身ではなく、置き場所の親を落とす。**worktree 自身なら continuo が権限を足して消す（issue #359）。
+	freezeDir(t, filepath.Dir(prepared.Path))
 
 	code := fx.Run(t, 188, func(opts *abandon.Options) { opts.ToState = "Ice Box" })
 
@@ -1061,7 +1062,8 @@ func Test_着手を取り消す_P013_park後に片付けへ失敗したらStatus
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
 	fx.Herdr.SetWorktreeRemoveError("internal_error", "worktree を消せません")
-	freezeDir(t, prepared.Path)
+	// **worktree 自身ではなく、置き場所の親を落とす。**worktree 自身なら continuo が権限を足して消す（issue #359）。
+	freezeDir(t, filepath.Dir(prepared.Path))
 
 	holdLock(t, fx)
 

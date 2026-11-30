@@ -473,6 +473,11 @@ type Orchestrator struct {
 	// 書かれなかったとは限らない（設計 3-85）。成否に関わらず、試みた時点で入れる。
 	// **外すのは2つのときだけである。**その worktree に着手したとき・走査に出てこなくなったとき。
 	deferNoticeTried map[string]struct{}
+	// cleanupStreaks は、worktree が巡回で続けて片付かなかった記録である（設計 3-9 の手順2c。issue #359）。
+	// **キーは worktree の絶対パス。mu が守る。メモリだけに持つ。**
+	cleanupStreaks map[string]*cleanupStreak
+	// cleanupErrors は、片付けのエラーの控えである（キーと守り方は同じ）。
+	cleanupErrors map[string]cleanupError
 	// directChatSetupFailures は、direct chat の用意（設計 3-83d の用意の段2）が落ちた記録である
 	// （キーは project item の ID。**mu が守る。メモリだけに持つ**）。
 	//
@@ -638,6 +643,9 @@ func New(opts Options) (*Orchestrator, error) {
 		closeSet:     map[string]string{},
 		// **片付けを見送った通知を試みた worktree**（設計 3-9 の手順2c）。
 		deferNoticeTried: map[string]struct{}{},
+		// **片付かなかった続きと、そのエラーの控え**（設計 3-9 の手順2c）。
+		cleanupStreaks: map[string]*cleanupStreak{},
+		cleanupErrors:  map[string]cleanupError{},
 		// **用意の失敗の記録は、通常の着手の失敗（`failures`）と別に持つ**（設計 3-83d）。
 		directChatSetupFailures: map[string]*directChatSetupFailure{},
 		// **担当者の人数による書き込みの番**（設計 3-83h）。
