@@ -89,22 +89,24 @@ type HookEvent struct {
 }
 
 // BackgroundTask は Stop / SubagentStop の background_tasks の要素である。
-// 項目は docs/evidence/hooks_probe_20260817.jsonl の実測に合わせる。
-// 実測で出た形は2種類:
+// 項目は docs/evidence/hooks_probe_20260817.jsonl と docs/evidence/artifact_watch_20261126.md の実測に合わせる。
+// 実測で出た形:
 //   {"id":"a1f9f743842d397e1","type":"subagent","status":"running","description":"ディレクトリ調査","agent_type":"Explore"}
 //   {"id":"bmr1ksf9i","type":"shell","status":"running","description":"45秒スリープをバックグラウンド実行","command":"sleep 45"}
+//   {"id":"bn06jr7p0","type":"monitor","status":"running","description":"240秒待機後に done を出力","command":"sleep 240; echo done"}
+//   {"id":"ssrj9og7a","type":"monitor","status":"running","description":"live updates for artifact https://claude.ai/artifact/… (auto-armed on publish)"}
 type BackgroundTask struct {
     ID          string `json:"id"`
-    Type        string `json:"type"`        // "subagent" / "shell"
+    Type        string `json:"type"`        // "subagent" / "shell" / "monitor"
     Status      string `json:"status"`      // "running" など
     Description string `json:"description"`
     AgentType   string `json:"agent_type"`  // type == "subagent" のときだけ入る
-    Command     string `json:"command"`     // type == "shell" のときだけ入る
+    Command     string `json:"command"`     // type == "shell" と、コマンドを見張る Monitor ツールの監視のときだけ入る
 }
 ```
 
-> **判断に使うのは「空かどうか」だけである**（設計 1-3）。
-> **項目を全部持つのは、記録とダッシュボード表示のためである。**
+> **判断に使うのは「待つ処理が残っているか」だけである**（設計 3-2。Artifact の監視は待つ処理に数えない）。
+> **残りの項目を持つのは、記録とダッシュボード表示のためである。**
 > 知らない項目が増えても落ちないよう、**未知のキーは無視する**（`encoding/json` の既定の挙動）。
 
 ## 受け入れの基準

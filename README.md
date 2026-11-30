@@ -362,7 +362,7 @@ continuo asks herdr to send a prompt and wait; herdr watches the pane and return
 1. continuo starts an issue and sets its Status to `In Progress`
 2. It creates a worktree, starts Claude Code in a herdr pane, and sends the prompt
 3. **herdr reports that the agent has settled**
-4. **Claude Code's `Stop` hook confirms it.** The turn is over once `background_tasks` is empty and nothing new starts for a few seconds
+4. **Claude Code's `Stop` hook confirms it.** The turn is over once `background_tasks` has nothing left to wait for (a watch on a published Artifact, which never ends on its own, does not count) and nothing new starts for a few seconds
 5. continuo reads the transcript; a `CONTINUO-STATUS:` line moves the Status
 6. If the issue is still in a working state, it sends the next turn (up to `agent.max_dispatch_turns`, 20 by default)
 

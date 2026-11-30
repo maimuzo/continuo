@@ -20,7 +20,7 @@ description: continuo が起動した run で、止まる・終えると決め�
 
 ### 段1. バックグラウンドの処理を終わらせる
 
-`blocked` か `review` を書く前に、バックグラウンドで動かしたコマンドと subagent を全部終わらせてください（待てないものは止めます）。この1行を書いたあとに、新しくコマンドも subagent も起動しないでください。continuo は処理が1つでも残っているあいだ turn が終わったとみなさず、Status がいつまでも動きません。
+`blocked` か `review` を書く前に、バックグラウンドで動かしたコマンドと subagent を全部終わらせてください（待てないものは止めます）。この1行を書いたあとに、新しくコマンドも subagent も起動しないでください。continuo は処理が1つでも残っているあいだ turn が終わったとみなさず、Status がいつまでも動きません。Artifact の監視（publish したときや `ArtifactComments` で watch を張ったときに Claude Code が張るもの）は、この処理に数えません。
 
 ### 段2. まとめて直したときは、先に issue ごとに書く
 

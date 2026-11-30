@@ -1217,14 +1217,18 @@ func (o *Orchestrator) quotaResetAtOf(quotaSnap *ratelimit.Snapshot) (time.Time,
 
 // confirmTurnEnd は turn の終わりを確定させる（設計 3-2 の hook 側の規則）。
 //
-//	background_tasks が空でない        … まだ動いている。turn の終わりとして扱わない。
+//	待つ処理が残っている              … まだ動いている。turn の終わりとして扱わない。
 //	                                    **待ち時間を仕切り直して待ち直す**
 //	background_tasks の項目が欠けている  … 判定不能。turn の終わりとみなさない
-//	background_tasks が空配列          … settle_ms のあいだ待ち、
-//	                                    `<task-notification>` も「空でない Stop」も
+//	待つ処理が残っていない            … settle_ms のあいだ待ち、
+//	                                    `<task-notification>` も「待つ処理が残る Stop」も
 //	                                    来なければ turn の終わりとする
 //
-// **空でない `Stop` を捨ててはならない。**捨てると、待ち時間が尽きた時点で
+// **「待つ処理」は `waitsForTurnEnd` が決める**（設計 3-2。issue #357）。`background_tasks` の
+// 要素のうち、Claude Code が自分で張り、自分からは終わらない Artifact の監視だけを除いたものである。
+// **除かないと、Artifact を publish した run は表明しても永久に終わらない。**
+//
+// **待つ処理が残る `Stop` を捨ててはならない。**捨てると、待ち時間が尽きた時点で
 // 「Stop hook が届かなかった」として pane を閉じる。**「まだ動いています」と
 // 名乗ってきた相手を、その2秒後に殺すことになる。**
 //
@@ -1255,7 +1259,7 @@ func (o *Orchestrator) confirmTurnEnd(
 	// rewriteWait が真の間は「空の `Stop` を受けたが herdr がまだ `working` を返したので
 	// 待ち直している」最中である（設計 3-79）。
 	//
-	// **これは推測である。**`background_tasks` が空でない `Stop` は Claude Code 自身の
+	// **これは推測である。**待つ処理が残る `Stop` は Claude Code 自身の
 	// 申告だが、こちらは herdr の見え方から「差し戻されて書き直している」と当てているだけで、
 	// **書き直し以外の理由で `working` に見えることがありうる**（遅い `Stop` hook が
 	// まだ走っている、など）。**当たっているうちは新しい `Stop` が必ず来る。**
@@ -1298,11 +1302,12 @@ func (o *Orchestrator) confirmTurnEnd(
 				// 「Stop hook が届かなかった」として pane を閉じることになり、
 				// **「まだ動いています」と名乗った2秒後に殺す。**
 				//
-				// **待ち直す。**待っていれば `background_tasks` が空の `Stop` が来る
-				// （設計 1-7）。**総時間では打ち切らない。**打ち切るかどうかは
+				// **待ち直す。**待っていれば待つ処理が残っていない `Stop` が来る
+				// （設計 1-7。Artifact の監視は待つ処理に数えない。issue #357）。**総時間では打ち切らない。**打ち切るかどうかは
 				// 巡回の stall 検知（checkStalls）だけが決める。
 				o.logger.Info("バックグラウンド処理が残っていると名乗る Stop を受けたので、turn の終わりとせずに待ち直します",
-					"identifier", rs.issue().Identifier)
+					"identifier", rs.issue().Identifier,
+					"待つ処理", rs.waitingBackgroundTaskList())
 				firstWait = false
 				rewriteWait = false
 				continue
@@ -1346,7 +1351,7 @@ func (o *Orchestrator) confirmTurnEnd(
 		//
 		// **この窓でも「まだ動いている」と名乗る `Stop` を捨ててはならない**（設計 3-2）。
 		// `<task-notification>` だけを待つと、空の `Stop` の直後に届いた
-		// 「`background_tasks` が空でない `Stop`」が読み捨てられ、settle_ms の経過で
+		// 「待つ処理が残る `Stop`」が読み捨てられ、settle_ms の経過で
 		// turn の終わりとして pane を閉じる。**issue #77 が塞いだのと同じ形である。**
 		remaining := settle - o.now().Sub(stopAt)
 		ev, got := o.awaitHook(ctx, rs, remaining, turnContinues)
@@ -1367,7 +1372,8 @@ func (o *Orchestrator) confirmTurnEnd(
 		// 来た。turn は続いている。待ち直す。
 		if isRunningStop(ev) {
 			o.logger.Info("空の Stop のあとにバックグラウンド処理が残ると名乗る Stop を受けたので、turn の終わりとせずに待ち直します",
-				"identifier", rs.issue().Identifier)
+				"identifier", rs.issue().Identifier,
+				"待つ処理", formatWaitingTasks(*ev.BackgroundTasks))
 		}
 		rs.clearStopSeen()
 		firstWait = false
@@ -1386,11 +1392,11 @@ const (
 	// stopWaitUnreadable は `Stop` は届いたが `background_tasks` の項目が欠けていたことを
 	// 表す（判定不能）。**届いてはいる。**
 	stopWaitUnreadable
-	// stopWaitRunning は `background_tasks` が空でない `Stop` が届いたことを表す
+	// stopWaitRunning は待つ処理が残る `Stop` が届いたことを表す
 	// （まだ動いている。設計 3-2 / 1-7）。
 	stopWaitRunning
-	// stopWaitEmpty は `background_tasks` が空配列の `Stop` が届いたことを表す
-	// （turn の終わりの判定の起点）。
+	// stopWaitEmpty は待つ処理が残っていない `Stop`（空配列、または Artifact の監視だけ）が
+	// 届いたことを表す（turn の終わりの判定の起点）。
 	stopWaitEmpty
 )
 
@@ -1476,7 +1482,7 @@ func (o *Orchestrator) awaitHook(
 // **2つある。**どちらも「空の `Stop` を受けたあとの settle_ms の窓」で捨ててはならない。
 //
 //	<task-notification> の UserPromptSubmit … 次の turn が始まっている（1-3）
-//	background_tasks が空でない Stop        … まだ動いていると名乗っている（1-7）
+//	待つ処理が残る Stop                     … まだ動いていると名乗っている（1-7）
 //
 // ev: 判定する hook。
 // 戻り値: どちらかに当たれば true。
@@ -1484,17 +1490,21 @@ func turnContinues(ev hookserver.HookEvent) bool {
 	return isTaskNotification(ev) || isRunningStop(ev)
 }
 
-// isEmptyStop は「background_tasks が空配列の Stop」かを判定する（設計 3-2）。
+// isEmptyStop は「待つ処理が残っていない Stop」かを判定する（設計 3-2。issue #357）。
+//
+// **`background_tasks` が空配列か、Artifact の監視だけが残るときに真である**
+// （`waitsForTurnEnd`）。Artifact の監視は自分からは終わらないので、待っても空の `Stop` は来ない。
 //
 // **項目が欠けている（nil）ときは偽である。**「判定不能」なので turn の終わりとみなさない。
 //
 // ev: 判定する hook。
-// 戻り値: 空配列の Stop なら true。
+// 戻り値: 待つ処理が残っていない Stop なら true。
 func isEmptyStop(ev hookserver.HookEvent) bool {
-	return ev.HookEventName == hookStop && ev.BackgroundTasks != nil && len(*ev.BackgroundTasks) == 0
+	return ev.HookEventName == hookStop && ev.BackgroundTasks != nil &&
+		waitingBackgroundTasks(*ev.BackgroundTasks) == 0
 }
 
-// isRunningStop は「background_tasks が空でない Stop」かを判定する（設計 3-2 / 1-7）。
+// isRunningStop は「待つ処理が残る Stop」かを判定する（設計 3-2 / 1-7。issue #357）。
 //
 // **これは Claude Code 自身の「まだ動いています」という申告である。**
 // turn の終わりとして扱わず、待ち直す材料にする。
@@ -1502,9 +1512,10 @@ func isEmptyStop(ev hookserver.HookEvent) bool {
 // **項目が欠けている（nil）ときは偽である。**申告が無いだけで、動いているとは限らない。
 //
 // ev: 判定する hook。
-// 戻り値: 空でない配列を持つ Stop なら true。
+// 戻り値: 待つ処理が1件でも残る Stop なら true。
 func isRunningStop(ev hookserver.HookEvent) bool {
-	return ev.HookEventName == hookStop && ev.BackgroundTasks != nil && len(*ev.BackgroundTasks) > 0
+	return ev.HookEventName == hookStop && ev.BackgroundTasks != nil &&
+		waitingBackgroundTasks(*ev.BackgroundTasks) > 0
 }
 
 // isTaskNotification は `<task-notification>` で始まる UserPromptSubmit かを判定する
