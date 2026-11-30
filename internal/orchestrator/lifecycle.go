@@ -992,16 +992,16 @@ func (o *Orchestrator) stopAndReleaseAsync(ctx context.Context, rs *runState) {
 // waitForBackgroundTasks は run を終える前に、バックグラウンド処理の申告を1度見る
 // （設計 3-81）。
 //
-// **turn の終わりでは同じ判定をしている**（設計 3-2。`background_tasks` が空でない `Stop` を
-// 受けたら turn の終わりとせずに待ち直す）。**run の終わりでは1度も見ずに pane を閉じていた。**
+// **turn の終わりでは同じ判定をしている**（設計 3-2。待つ処理が残る `Stop` を受けたら
+// turn の終わりとせずに待ち直す。`waitsForTurnEnd`）。**run の終わりでは1度も見ずに pane を閉じていた。**
 // 走っていたものは道連れになり、次に同じセッションへ復帰したときに
 // 「前のバックグラウンドコマンドに完了の記録が無い」という通知が発火する。
 //
 // **待つのは「まだ何かが動いていると分かるとき」だけである。**
 //
-//	申告が空                  … 何もしない
+//	待つ処理が無い            … 何もしない（Artifact の監視だけが残るときも。issue #357）
 //	確認の画面で止まっている   … **待たない**（新しい `Stop` は二度と来ない）
-//	それ以外                  … 申告が空になるまで poll_wait_ms を上限に待つ
+//	それ以外                  … 待つ処理が無くなるまで poll_wait_ms を上限に待つ
 //
 // **待たない条件を1つだけ置く理由。**申告が入れ替わるのは新しい `Stop` を受けたときだけである
 // （`noteHook`）。**`blocked` で止まった Claude Code は `Stop` を二度と出さない。**
@@ -1031,10 +1031,10 @@ func (o *Orchestrator) stopAndReleaseAsync(ctx context.Context, rs *runState) {
 // ctx: 待ちを打ち切るコンテキスト。
 // rs: 対象の run。
 func (o *Orchestrator) waitForBackgroundTasks(ctx context.Context, rs *runState) {
-	running := rs.runningBackgroundTasks()
-	if len(running) == 0 {
+	if rs.waitingBackgroundTaskCount() == 0 {
 		return
 	}
+	running := rs.runningBackgroundTasks()
 	identifier := rs.issue().Identifier
 	grace := time.Duration(o.cfg.Claude.PollWaitMs) * time.Millisecond
 	switch {
@@ -1051,7 +1051,8 @@ func (o *Orchestrator) waitForBackgroundTasks(ctx context.Context, rs *runState)
 	}
 }
 
-// awaitBackgroundTasksDone は申告が空になるのを猶予いっぱいまで待つ（設計 3-81）。
+// awaitBackgroundTasksDone は待つ処理が無くなるのを猶予いっぱいまで待つ（設計 3-81）。
+// **Artifact の監視は数えない**（`waitsForTurnEnd`。issue #357）。
 //
 // **覗くだけにする。**受け口（`hookCh`）から読むと、turn の終わりの判定に使う hook を
 // 横取りしてしまう（設計 3-2 の `isTurnBoundaryHook`）。**この時点では turn ループが
@@ -1072,7 +1073,7 @@ func (o *Orchestrator) awaitBackgroundTasksDone(ctx context.Context, rs *runStat
 		case <-deadline.C:
 			return
 		case <-tick.C:
-			if len(rs.runningBackgroundTasks()) == 0 {
+			if rs.waitingBackgroundTaskCount() == 0 {
 				o.logger.Info("バックグラウンド処理が終わったので pane を閉じます",
 					"identifier", rs.issue().Identifier)
 				return
@@ -1165,9 +1166,16 @@ func (o *Orchestrator) stopWorker(ctx context.Context, rs *runState, mode closed
 	// **direct chat の用意に失敗した道は、ここを通らない**（`closeDirectChatSetupPane` が
 	// pane ID を直接閉じる。設計 3-83）。
 	// **待つのは1つだけだが、道連れにするのは全部だからである。**
+	// **Artifact の監視だけが残るときは WARN にしない**（issue #357）。Artifact を publish した
+	// run が正常に終わるたびに出て、本当に道連れが起きた WARN を埋もれさせるためである。
 	if left := rs.runningBackgroundTasks(); len(left) > 0 {
-		o.logger.Warn("バックグラウンド処理が残ったまま pane を閉じます（走っていたものは途中で終わります）",
-			"identifier", rs.issue().Identifier, "バックグラウンド処理", left)
+		if rs.waitingBackgroundTaskCount() > 0 {
+			o.logger.Warn("バックグラウンド処理が残ったまま pane を閉じます（走っていたものは途中で終わります）",
+				"identifier", rs.issue().Identifier, "バックグラウンド処理", left)
+		} else {
+			o.logger.Info("Artifact の監視を止めて pane を閉じます",
+				"identifier", rs.issue().Identifier, "バックグラウンド処理", left)
+		}
 	}
 	// **止められていても pane は閉じる。**
 	//

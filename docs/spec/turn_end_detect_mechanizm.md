@@ -280,7 +280,7 @@ sequenceDiagram
             T->>T: tracker.failure_state へ動かして run を終える
         else それ以外
             T->>T: claude.settle_ms のあいだ Stop を待つ
-            alt バックグラウンド処理が残っていると名乗る Stop が来た
+            alt 待つ処理が残っていると名乗る Stop が来た（Artifact の監視は数えない）
                 Note over T: 待ち直す
             else Stop が来ない
                 rect rgba(255, 0, 0, 0.1)
@@ -775,8 +775,8 @@ done
 | --- | --- |
 | 次の turn を始める | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go)（`beginTurn`） |
 | **`SubagentStop` を受ける** | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go) の `noteSubagentStop`（2つの map から `delete` する）。**`background_tasks` を受け直す `noteHook` ではない。**あちらは `SubagentStop` に限っては印を**残す**側で、`noteHook` のコメントがその理由を書いている（5-2 の1件目） |
-| **`Stop` が `background_tasks` を空で載せて届く** | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go)（`resetSubagentsLocked`） |
-| **`background_tasks` が空で届く**（`Stop` に限らない） | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go)（`backgroundSubagents` だけを nil にする） |
+| **待つ処理が残っていない `Stop`（`background_tasks` が空、または Artifact の監視だけ。設計 3-2）が届く** | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go)（`noteHook`。走行中の subagent の2つの控えを nil にする） |
+| **`type` が `subagent` の申告が1件も無い `background_tasks` が届く**（`Stop` に限らない） | [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go)（`backgroundSubagents` だけを nil にする） |
 
 **枠待ちの最中は、4つとも起きない。**次の turn は枠が明けるまで送られず、hook も来ないためである
 （[internal/orchestrator/reconcile.go](../../internal/orchestrator/reconcile.go) の `paneStopped` の「`runningSubagentList()` は使えない」の注 が
@@ -1504,7 +1504,7 @@ goroutine がすぐ戻った巡回では、同じ巡回の打ち切りが拾う�
 | **読めなかったことを「止まっている」と読んだ** | 5-1 の1件目 |
 
 **とくに1つ目である。**`agent_not_found` は「herdr が登録していない」であって「起動していない」ではない。
-hook の無音は「ツールが長い」と区別できない。`background_tasks` が空の `Stop` は
+hook の無音は「ツールが長い」と区別できない。待つ処理が残っていない `Stop` は
 「止まってよいか hook に尋ねた」であって「終わった」ではない。`agent_status` が `idle` なのは
 「枠を待っている」でも同じになる。
 

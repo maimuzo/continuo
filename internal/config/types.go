@@ -553,8 +553,9 @@ type ClaudeConfig struct {
 	// turn の待ち受けを短く切り、経過時間を continuo 側で数えるためのもの。
 	// herdr に「待ちの時計を止める」手段が無いので、枠待ちの間を数えないためにこの形にする。
 	PollWaitMs int `yaml:"poll_wait_ms"`
-	// SettleMs は、background_tasks が空の Stop を受けてから turn の終わりと確定するまでの
-	// 猶予（ミリ秒）である（1-3 / 3-2）。空配列の Stop は turn の途中にも発火するため、
+	// SettleMs は、待つ処理が残っていない Stop（background_tasks が空、または Artifact の監視だけ。
+	// 3-2）を受けてから turn の終わりと確定するまでの猶予（ミリ秒）である（1-3 / 3-2）。
+	// その Stop は turn の途中にも発火するため、
 	// この時間のあいだ <task-notification> で始まる UserPromptSubmit が来ないことを確かめる。
 	// 観測できた4件はいずれも 0.035 秒以内だったが上限は測れていない。運用のログで決め直す。
 	SettleMs int `yaml:"settle_ms"`

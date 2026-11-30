@@ -217,9 +217,28 @@ cd ~/continuo-work && continuo prompt --show --url https://github.com/octocat/he
 
 | どこへ書くか | 何を書くか | なぜそこか |
 | --- | --- | --- |
-| **`CLAUDE.md`** | **進め方の決まり。**設計のレビューを実装の前に置く、レビュー結果を貼ってからマージ可能にする、など | **continuo を使わないときにも効かせたい決まりです。**人間が自分で Claude Code を動かすときにも読まれます |
-| **`WORKFLOW.md` の本文** | **continuo が起動したエージェントにだけ効く決まり。**テストの走らせ方、pull request の作り方、まとめて直してよい範囲 | 本文は、continuo が送るシステムプロンプトの最後と、最初のプロンプトの最後に入ります。**`continuo prompt --show` で読めます**（人間のコメントを付ける節と、スキルの本文は出ません） |
+| **`CLAUDE.md`** | **進め方の決まり。**設計のレビューを実装の前に置く、レビュー結果を貼ってからマージ可能にする、など。**リポジトリごとに違う決まりもここです。**テストを走らせるコマンド、base にする branch、付けるラベル、レビューを頼む subagent の名前（差分を読む役・関連処理まで見る役に分けて）、など | **continuo を使わないときにも効かせたい決まりです。**人間が自分で Claude Code を動かすときにも読まれます |
+| **`WORKFLOW.md` の本文** | **continuo が起動したエージェントにだけ効く、カンバンに載る全部のリポジトリに共通の決まり。**何をする作業か、書く言語、まとめて直してよい範囲、draft のまま人間へ渡すかどうか、など | 本文は、continuo が送るシステムプロンプトの最後と、最初のプロンプトの最後に入ります。**`continuo prompt --show` で読めます**（人間のコメントを付ける節と、スキルの本文は出ません） |
 | **`.github/workflows/`** | **その決まりを機械で止める検査**（`continuo-ci.yaml` を移したもの） | 文書に書くだけでは守られません |
+
+**`WORKFLOW.md` の本文は、カンバンに1枚です。**カンバンに載るどのリポジトリの issue の run にも、同じ本文が送られます。
+リポジトリごとに違う決まりを本文に書くと、ほかのリポジトリの run にも届きます（base は develop と書くと、develop の無いリポジトリの pull request も develop へ向けようとします）。
+**リポジトリごとに違う決まりは、そのリポジトリの `CLAUDE.md`（または `AGENTS.md`・`CONTRIBUTING.md`）に書いてください。**`CLAUDE.md` は、worktree を切る branch に commit しておきます。`.gitignore` に入れたものや、まだ commit していないものは、worktree に入りません。
+
+雛形の「テストの走らせ方」「pull request の決まり」「レビューを頼む subagent」の3つの節には、これらの文書を見るように書いた1文があります（`WORKFLOW.md` に書いた値があれば、そちらが優先されます）。
+**v0.3.2 までの `continuo init` で作った `WORKFLOW.md` には、この1文がありません。**continuo は書き換えないので、使うなら [upgrading.md](upgrading.md) の「v0.3.2 から次の版へ」の見本を貼ります。
+base は、pull request を向ける先です。worktree の分岐元（`herdr.worktree.base`。カンバンに1つ）とは別です。
+また、向け先を既定の branch 以外にすると、カンバンの自動化との組み合わせで run が止まることがあります（下の「エージェントが PR を作った直後に止まる（automated_state_rewrite）」）。
+
+**`CLAUDE.md` を直せないリポジトリと、draft の扱いをリポジトリごとに変えたいときは、本文の `{{if}}` で書き分けられます。**節の1文の下へ、次のような行を足します（節や見出しごと囲まないでください。囲むと、ほかのリポジトリの run で1文が消えます）。
+
+```markdown
+{{if and (eq .issue.owner "octocat") (eq .issue.repo "hello-world")}}
+base は develop にしてください。
+{{end}}
+```
+
+**枝の中の書き間違いは、起動時の検査に掛かりません。**そのリポジトリの issue で文面を組み立てて、初めて分かります。
 
 **`CLAUDE.md` に continuo の仕組みを書き写さないでください。**
 仕組みの説明は continuo の実行ファイルの中にあり、**版を上げれば自動で新しくなります。**
@@ -4011,9 +4030,9 @@ continuo prompt --show <WORKFLOW.md のあるディレクトリ> | grep '<あな
 
 **節ごと消えることもあります。**見出しの下がコメントだけだった場合、
 **コメントを取り除いた時点でその節は見出しだけになるので、見出しごと落とします。**
-`continuo init` の直後の `WORKFLOW.md` では、8つの節のうち3つがこの形です
-（テストの走らせ方 / pull request の決まり / レビューを頼む subagent）。
-**あなたが書き込めば出ます。**
+v0.3.2 までの `continuo init` が置いた `WORKFLOW.md` では、8つの節のうち3つがこの形です
+（テストの走らせ方 / pull request の決まり / レビューを頼む subagent）。**あなたが書き込めば出ます。**
+3つの1文が入った雛形では、`continuo init` の直後に落ちる節はありません（消えるのは、あなたが中身を消した節だけです）。
 
 #### `continuo prompt --show` の内訳に「WORKFLOW.md に本文はありません」と出る
 

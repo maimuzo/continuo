@@ -862,8 +862,8 @@ func (o *Orchestrator) releaseQuotaWaitExceeded(
 //
 //  1. 次の turn を始める（`runState.beginTurn`）
 //  2. `SubagentStop` を受ける（`runState.noteSubagentStop`）
-//  3. `Stop` が `background_tasks` を空で載せて届く（`runstate.go` の `noteHook`）
-//  4. `background_tasks` が空で届く（`Stop` に限らない。同じく `noteHook`）
+//  3. 待つ処理が残っていない `Stop`（`isEmptyStop`）が届く（`runstate.go` の `noteHook`）
+//  4. `type` が `subagent` の申告が1件も無い `background_tasks` が届く（`Stop` に限らない。同じく `noteHook`）
 //
 // **枠待ちの最中は、4つとも起きない。**次の turn は枠が明けるまで送られず、hook も来ない。
 // **つまり、枠が尽きた瞬間にサブエージェントが走っていた run は、一覧が永久に空にならず、

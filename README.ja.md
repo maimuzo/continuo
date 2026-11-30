@@ -352,7 +352,7 @@ claude:
 
 **「終わったら `CONTINUO-STATUS: review` と書け」「その前に commit して push しろ」といった依頼は、本文に書きません。**continuo が持っている組み込みの指示書に書いてあります。
 
-**プロジェクトの流儀を、front matter より下の本文に書いてください。**テストの走らせ方・レビューの手順・書く言語などの雛形が、はじめから入っています。要らない節は消してかまいません。**全部消しても continuo は動きます。**
+**プロジェクトの流儀を、front matter より下の本文に書いてください。**テストの走らせ方・レビューの手順・書く言語などの雛形が、はじめから入っています。要らない節は消してかまいません。**全部消しても continuo は動きます。**本文はカンバンに載る全部のリポジトリの issue に送られるので、ここにはカンバン全体に共通の決まりだけを書き、リポジトリごとに違う決まり（テストのコマンド・base の branch など）は、そのリポジトリの `CLAUDE.md` などに書きます。それを効かせる1文は雛形に入っています（v0.3.2 までに作った `WORKFLOW.md` には無いので、[docs/upgrading.md](docs/upgrading.md) の見本を貼ります）。
 
 ```bash
 continuo prompt --show            # 送られるシステムプロンプトと最初のプロンプト（組み込み + あなたが書いたぶん。人間のコメントを付ける節とスキルの本文は出ない）
@@ -368,7 +368,7 @@ continuo prompt --show --builtin  # 組み込みのぶんだけ
 1. continuo が issue に着手し、Status を `In Progress` にする
 2. worktree を作り、herdr の pane で Claude Code を起動して、指示を送る
 3. **herdr が「エージェントは止まった」と返す**
-4. **Claude Code の `Stop` hook で裏を取る。**`background_tasks` が空になり、そのあと数秒たっても新しい仕事が始まらなければ、turn が終わったと確定する
+4. **Claude Code の `Stop` hook で裏を取る。**`background_tasks` に待つ処理が残っていない状態（publish した Artifact の監視は、自分からは終わらないので数えない）になり、そのあと数秒たっても新しい仕事が始まらなければ、turn が終わったと確定する
 5. transcript を読み、`CONTINUO-STATUS:` の行があれば Status を動かす
 6. issue がまだ作業中の Status なら、続きの指示を送る（`agent.max_dispatch_turns` 回まで。既定20回）
 

@@ -346,7 +346,7 @@ claude:
 
 **Do not write things like "write `CONTINUO-STATUS: review` when you are done" or "commit and push before that" in the body.** They already live in the brief built into the continuo binary.
 
-**Write how your project works in the body, below the front matter.** The template already ships with sections for how to run tests, how you want reviews done, which language to write in (`continuo init` fills it in from the language it was using on screen — change or delete it), and so on. Delete any you do not need. **continuo still runs with an empty body.**
+**Write how your project works in the body, below the front matter.** The template already ships with sections for how to run tests, how you want reviews done, which language to write in (`continuo init` fills it in from the language it was using on screen — change or delete it), and so on. Delete any you do not need. **continuo still runs with an empty body.** The same body is sent for every repository on the kanban board, so keep only rules that hold across the kanban board here and put rules that differ per repository (test commands, the base branch, and so on) in that repository's `CLAUDE.md` or the like. The template ships with the sentences that point agents there (a `WORKFLOW.md` made with v0.3.2 or earlier does not have them; paste the samples from [docs/upgrading.md](docs/upgrading.md)).
 
 ```bash
 continuo prompt --show            # the system prompt and the first prompt that get sent (built-in + your body, minus the section that attaches people's comments; the skills are not printed)
@@ -362,7 +362,7 @@ continuo asks herdr to send a prompt and wait; herdr watches the pane and return
 1. continuo starts an issue and sets its Status to `In Progress`
 2. It creates a worktree, starts Claude Code in a herdr pane, and sends the prompt
 3. **herdr reports that the agent has settled**
-4. **Claude Code's `Stop` hook confirms it.** The turn is over once `background_tasks` is empty and nothing new starts for a few seconds
+4. **Claude Code's `Stop` hook confirms it.** The turn is over once `background_tasks` has nothing left to wait for (a watch on a published Artifact, which never ends on its own, does not count) and nothing new starts for a few seconds
 5. continuo reads the transcript; a `CONTINUO-STATUS:` line moves the Status
 6. If the issue is still in a working state, it sends the next turn (up to `agent.max_dispatch_turns`, 20 by default)
 

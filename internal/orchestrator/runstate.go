@@ -39,9 +39,119 @@ const maxSubagentLabelRunes = 48
 
 // backgroundTaskTypeSubagent は `background_tasks[].type` が subagent であることを表す値である。
 //
-// **実測で出ている値は `subagent` と `shell` の2つである**
-// （docs/evidence/hooks_probe_20260817.jsonl）。
+// **実測で出ている値は `subagent` と `shell` と `monitor` の3つである**
+// （docs/evidence/hooks_probe_20260817.jsonl と docs/evidence/artifact_watch_20261126.md）。
 const backgroundTaskTypeSubagent = "subagent"
+
+// backgroundTaskTypeMonitor は `background_tasks[].type` が monitor であることを表す値である。
+//
+// **Monitor ツールの監視と Artifact の監視の両方が、この値で届く**
+// （docs/evidence/artifact_watch_20261126.md の実測）。
+const backgroundTaskTypeMonitor = "monitor"
+
+// artifactWatchPrefix は、Artifact の監視の `description` の先頭である（issue #357。設計 3-2）。
+//
+// **Claude Code 自身が付ける文である。**publish が張った監視でも、`ArtifactComments` で
+// 張った監視でも、先頭は同じである（**末尾は違う**。`(auto-armed on publish)` と
+// `(watch requested)`）。Claude Code がこの文を変えると見分けが外れ、以前と同じ
+// 「待ち続ける」に戻る（今より悪くはならない）。
+const artifactWatchPrefix = "live updates for artifact "
+
+// artifactWatchLabel は、Artifact の監視をログと引き渡しの通知に載せるときの表示名である。
+//
+// **`description` は載せない。**中に非公開の Artifact の URL が入り、引き渡しの通知は
+// issue のコメントへ載る。
+const artifactWatchLabel = "artifact-watch"
+
+// waitsForTurnEnd は、その処理が終わるまで turn の終わりを待つかを返す
+// （設計 3-2 の「待つ処理」。issue #357）。
+//
+// **待たないのは Artifact の監視だけである。**Claude Code が publish のときに自動で張り、
+// **自分からは終わらない**ので、待つと `background_tasks` が空の `Stop` が二度と来ない。
+// Monitor ツールの監視・subagent・`run_in_background` の Bash は、終わればいずれ
+// 空の `Stop` が来るので待つ。
+//
+// **見分けは3つの条件が揃ったときだけである。**種類（`monitor`）だけでは
+// Monitor ツールの監視と区別できず、`command` の有無だけでも区別できない
+// （Monitor ツールの `ws` の監視は `command` を持たない）。
+//
+// t: 判定する処理。
+// 戻り値: 待つなら true。
+func waitsForTurnEnd(t hookserver.BackgroundTask) bool {
+	isArtifactWatch := t.Type == backgroundTaskTypeMonitor && t.Command == "" &&
+		strings.HasPrefix(t.Description, artifactWatchPrefix)
+	return !isArtifactWatch
+}
+
+// waitingBackgroundTasks は、待つ処理の件数を数える（設計 3-2）。
+//
+// tasks: 受け取った `background_tasks`。
+// 戻り値: 待つ処理の件数。
+func waitingBackgroundTasks(tasks []hookserver.BackgroundTask) int {
+	n := 0
+	for _, t := range tasks {
+		if waitsForTurnEnd(t) {
+			n++
+		}
+	}
+	return n
+}
+
+// backgroundTaskLabel は、ログと引き渡しの通知に載せる表示名を返す（設計 3-81b）。
+//
+// **`subagent` なら `agent_type`、`shell` と Monitor ツールの監視なら `command` である**
+// （docs/evidence/ の2つの記録）。**待たない処理（Artifact の監視）は固定の名前にする**
+// （`description` に非公開の Artifact の URL が入っているため）。
+//
+// t: 表示名を作る処理。
+// 戻り値: 表示名（均していない）。
+func backgroundTaskLabel(t hookserver.BackgroundTask) string {
+	if !waitsForTurnEnd(t) {
+		return artifactWatchLabel
+	}
+	if t.AgentType != "" {
+		return t.AgentType
+	}
+	return t.Command
+}
+
+// formatBackgroundTask は `<type>(<id>) <label>` の1行を作る（設計 3-81b / 3-23）。
+//
+// **均すのはここである。**`id` も `type` も `command` も hook から来る外部入力であり、
+// 戻り値はそのままログと issue のコメントへ載る。
+//
+// taskType: 種類。
+// id: 識別子。
+// label: 表示名。
+// 戻り値: 1行。
+func formatBackgroundTask(taskType, id, label string) string {
+	name := sanitizeSubagentField(taskType)
+	if name == "" {
+		name = "background"
+	}
+	line := name + "(" + sanitizeSubagentField(id) + ")"
+	if l := sanitizeSubagentField(label); l != "" {
+		line += " " + l
+	}
+	return line
+}
+
+// formatWaitingTasks は、届いた申告のうち待つ処理だけを、`formatBackgroundTask` の形で
+// 名前順に並べる（設計 3-2。待ち直しのログに載せる）。
+//
+// tasks: 届いた `background_tasks`。
+// 戻り値: 1行ずつの並び。待つ処理が無ければ nil。
+func formatWaitingTasks(tasks []hookserver.BackgroundTask) []string {
+	var out []string
+	for _, t := range tasks {
+		if !waitsForTurnEnd(t) {
+			continue
+		}
+		out = append(out, formatBackgroundTask(t.Type, t.ID, backgroundTaskLabel(t)))
+	}
+	slices.Sort(out)
+	return out
+}
 
 // backgroundTaskNote は「まだ走っている」と申告されたバックグラウンド処理1件である
 // （設計 3-81）。
@@ -49,15 +159,19 @@ const backgroundTaskTypeSubagent = "subagent"
 // **`backgroundSubagents` とは別に持つ。**あちらは設計 3-11 のもので、`type` が
 // `subagent` のものだけを取り、`agent_id` から subagent の記録のパスを組み立てるのに使う。
 // **`shell` を混ぜると、存在しないパスを人間へ案内することになる。**
-// **こちらは設計 3-2 の判定（`background_tasks` が空でなければ未完了）と同じものを
-// run の終わりでも通すために持つので、種類で絞らない。**
+// **こちらは設計 3-2 の判定（待つ処理が残っていれば未完了）と同じものを run の終わりでも
+// 通すために持つので、種類で絞らない。**Artifact の監視も入る。**待つかどうかは `Waits` で持ち、
+// 待たない処理も記録（pane を閉じる前のログ・引き渡しの通知）には載せる**（issue #357）。
 type backgroundTaskNote struct {
 	// ID は `background_tasks[].id` である。`SubagentStop` の `agent_id` と突き合わせる。
 	ID string
-	// Type は `background_tasks[].type` である（`subagent` / `shell`）。
+	// Type は `background_tasks[].type` である（`subagent` / `shell` / `monitor`）。
 	Type string
-	// Label は人間が見て何かが分かる文字列である（`agent_type` か `command`）。
+	// Label は人間が見て何かが分かる文字列である（`backgroundTaskLabel`。`agent_type` か
+	// `command`、Artifact の監視は `artifact-watch`）。
 	Label string
+	// Waits は、終わるまで turn の終わりを待つ処理かどうかである（`waitsForTurnEnd`）。
+	Waits bool
 }
 
 // runState は run ごとの実行時状態である（設計 3-25 の型定義）。
@@ -351,7 +465,7 @@ type runState struct {
 	// hookCh は turn の終わりの判定に使う hook の受け口である。
 	// **stall の時計とは独立している。**溢れたら捨てて警告を出す。
 	hookCh chan hookserver.HookEvent
-	// stopSeenAt は「background_tasks が空の Stop」を最後に受けた時刻である。
+	// stopSeenAt は「待つ処理が残っていない Stop」（`isEmptyStop`。設計 3-2）を最後に受けた時刻である。
 	// turn を送るたびにゼロ値へ戻す。
 	stopSeenAt time.Time
 	// hookSeenThisTurn は、この turn で hook を1件でも受けたかどうかである。
@@ -376,7 +490,7 @@ type runState struct {
 	// **turn の終わりの判定には使わない。**判定は `Stop` の `background_tasks` である（設計 3-2）。
 	//
 	// **`SubagentStart` で足し、`SubagentStop` で外す。**turn を送るたび（`beginTurn`）と、
-	// 「`background_tasks` が空の `Stop`」を受けたときに空へ戻す。
+	// 「待つ処理が残っていない `Stop`」（`isEmptyStop`）を受けたときに空へ戻す。
 	// **戻さないと、`SubagentStop` を1件取りこぼしただけで印が永久に残る。**
 	runningSubagents map[string]string
 	// backgroundSubagents は、直近の `Stop` / `SubagentStop` が申告した走行中の subagent である
@@ -396,19 +510,22 @@ type runState struct {
 	// **`SubagentStop` を受けたら、その `agent_id` をここからも外す**（`noteSubagentStop`）。
 	// **`SubagentStop` 自身が `background_tasks` を持ってきて、いま終わったその subagent を
 	// `status` が `running` のまま載せてくるためである**（実測記録1件で確認）。
-	// **turn を送るときと「`background_tasks` が空の `Stop`」でも空へ戻すが、
+	// **turn を送るときと「待つ処理が残っていない `Stop`」（`isEmptyStop`）でも空へ戻すが、
 	// `blocked` で終わる turn にはどちらも来ない。**
 	backgroundSubagents map[string]string
 	// backgroundTasks は、直近の `Stop` / `SubagentStop` が申告した走行中の処理である
-	// （設計 3-81）。**種類で絞らない。**`shell`（`run_in_background` の Bash）も入る。
+	// （設計 3-81）。**種類で絞らない。**`shell`（`run_in_background` の Bash）も
+	// Artifact の監視（`Waits` が偽）も入る。
 	//
 	// **`backgroundSubagents` とは目的が違う。**あちらは設計 3-11 のもので、
 	// esc を送る前に「走っている subagent があるか」を見るのと、記録のパスを組み立てるのに使う。
 	// **こちらは run を終える前に「turn の終わりと同じ判定」を1度通すために持つ。**
-	// 設計 3-2 の判定は「`background_tasks` が空でなければ未完了」であり、種類を見ていない。
+	// **待つかどうかは、件数ではなく `Waits` が真の件数で決める**（`waitingBackgroundTaskCount`。
+	// 設計 3-2。issue #357）。
 	//
-	// **空へ戻る契機は `backgroundSubagents` と同じである**（turn を送るとき、
-	// `background_tasks` が空の `Stop` を受けたとき）。`SubagentStop` の `agent_id` でも外す。
+	// **空へ戻るのは、turn を送るときと、本当に空の申告を受けたときである。**待つ処理が無くて
+	// Artifact の監視だけが残る `Stop` では、その申告で入れ替わったまま残る
+	// （待たないが、記録には載せるため）。`SubagentStop` の `agent_id` でも外す。
 	//
 	// **件数は `maxTrackedSubagents` で切る。**hook は外部入力である（設計 3-2 / 3-23）。
 	backgroundTasks []backgroundTaskNote
@@ -592,7 +709,7 @@ type runState struct {
 	handoffPosted bool
 }
 
-// clearStopSeen は「background_tasks が空の Stop」を受けた記録を消す。
+// clearStopSeen は「待つ処理が残っていない Stop」（`isEmptyStop`）を受けた記録を消す。
 //
 // **`<task-notification>` を受けて turn が続くと分かったときに呼ぶ**（設計 3-2）。
 // 消さないと、次の待ち直しで前の Stop をそのまま turn の終わりと取り違える。
@@ -795,12 +912,17 @@ func (rs *runState) noteHook(ev hookserver.HookEvent, now time.Time) {
 		// 載せていた。**だから `noteSubagentStop` が明示的に外す（`OnHook` はこちらを先に呼ぶ）。
 		rs.setBackgroundSubagentsLocked(*ev.BackgroundTasks)
 	}
-	if ev.HookEventName == hookStop && ev.BackgroundTasks != nil && len(*ev.BackgroundTasks) == 0 {
+	if isEmptyStop(ev) {
 		rs.stopSeenAt = now
-		// **`background_tasks` が空なのは「1つも走っていない」ことである**（設計 3-2）。
-		// **Claude Code 自身が数えたものなので、こちらの数え方より確かである。**
+		// **待つ処理が残っていないのは「走っている subagent が1つも無い」ことである**
+		// （設計 3-2）。**Claude Code 自身が数えたものなので、こちらの数え方より確かである。**
 		// `SubagentStop` を取りこぼしていても、ここで印が残り続けないようにする。
-		rs.resetSubagentsLocked()
+		//
+		// **`backgroundTasks` は空へ戻さない。**上の `setBackgroundSubagentsLocked` が、
+		// この `Stop` の申告（待たない処理＝ Artifact の監視だけ、または空）で入れ替えて
+		// いる。**戻すと、道連れの記録から Artifact の監視が消える**（issue #357）。
+		rs.runningSubagents = nil
+		rs.backgroundSubagents = nil
 	}
 }
 
@@ -839,7 +961,7 @@ func (rs *runState) noteSubagentStart(agentID, agentType string) {
 // `OnHook` は `noteHook`（= `background_tasks` を覚え直す）を先に呼ぶので、
 // **ここで外さないと、いま終わったものが走行中として残る。**
 // `backgroundSubagents` が空へ戻るのは「turn を送るとき」と
-// 「`background_tasks` が空の `Stop` を受けたとき」だけであり、
+// 「待つ処理が残っていない `Stop`」（`isEmptyStop`）を受けたときだけであり、
 // **`blocked` で終わる turn にはどちらも来ない。**
 //
 // agentID: `SubagentStop` の `agent_id`。空なら何もしない。
@@ -851,9 +973,9 @@ func (rs *runState) noteSubagentStop(agentID string) {
 	defer rs.mu.Unlock()
 	delete(rs.runningSubagents, agentID)
 	delete(rs.backgroundSubagents, agentID)
-	// **種類で絞らない控えからも外す**（設計 3-81）。**外さないと、片方が
+	// **`backgroundTasks` からも外す**（設計 3-81）。**外さないと、片方が
 	// 「1件も走っていない」と答えているのに、run を終える前の判定だけが
-	// 「走っている」と答え続ける。**
+	// 「走っている」と答え続ける。**件数を別に持たないのも同じ理由である（issue #357）。
 	rs.backgroundTasks = slices.DeleteFunc(rs.backgroundTasks, func(t backgroundTaskNote) bool {
 		return t.ID == agentID
 	})
@@ -866,8 +988,8 @@ func (rs *runState) noteSubagentStop(agentID string) {
 //
 // **`type` が `subagent` のものだけを入れる**（`shell` は扱わない。フィールドの実測値は
 // docs/evidence/hooks_probe_20260817.jsonl にある）。
-// **`status` では絞らない。**設計 3-2 が「`background_tasks` が空でなければ未完了」と
-// 決めており、**そこへ新しい判断を足さない。**
+// **`status` では絞らない。**設計 3-2 の判定は「待つ処理が残っていれば未完了」で、
+// `status` を見ない。
 //
 // **件数に上限を置く**（`maxTrackedSubagents`）。hook は外部入力である（設計 3-2 / 3-23）。
 //
@@ -899,8 +1021,9 @@ func (rs *runState) setBackgroundSubagentsLocked(tasks []hookserver.BackgroundTa
 
 // resetSubagentsLocked は走っている subagent の印を全部下ろす。
 //
-// **呼び出し側が `rs.mu` を持っていること。**turn を送るときと、
-// 「`background_tasks` が空の `Stop`」を受けたときに呼ぶ。
+// **呼び出し側が `rs.mu` を持っていること。**turn を送るとき（`beginTurn`）に呼ぶ。
+// **待つ処理が残っていない `Stop` では呼ばない**（`noteHook`）。呼ぶと、待たない処理
+// （Artifact の監視）が記録から消える（issue #357）。
 //
 // **`handoffSubagents` は下ろさない。**あちらは「esc を送った時点で走っていた」を
 // 凍結したものであり、**そのあと何が起きても変わってはならない。**
@@ -917,13 +1040,17 @@ func (rs *runState) resetSubagentsLocked() {
 // 一覧であり、載っていないものは走っていない（設計 1-7 / 3-2）。
 //
 // **`type` で絞らない。**run を終える前の判定は、turn の終わりの判定
-// （「`background_tasks` が空でなければ未完了」）と同じでなければならない。
+// （設計 3-2 の「待つ処理が残っていれば未完了」）と同じでなければならない。
+// **待つかどうかは `waitsForTurnEnd` の結果を `Waits` に入れて持つ。**待たないのは
+// Artifact の監視だけで、待たないものも記録のために残す（issue #357）。
 // **`shell`（`run_in_background` の Bash）も入れる。**
 //
-// **`status` でも絞らない。**設計 3-2 が「空かどうか」だけで決めており、
-// **そこへ新しい判断を足さない。**
+// **`status` では絞らない。**待つかどうかは `type` と `command` と `description` だけで決まり、
+// `status` は見ない（設計 3-2）。
 //
 // **件数に上限を置く**（`maxTrackedSubagents`）。hook は外部入力である（設計 3-2 / 3-23）。
+// **上限まで詰めるときは、待つ要素を先に詰める。**待たない要素（Artifact の監視）で上限が
+// 埋まって、待つ要素が押し出されると、turn の終わりの判定と食い違う。
 // **`id` が空のものは覚えない。**`SubagentStop` で外す手立てが無くなる。
 //
 // **呼び出し側が `rs.mu` を持っていること。**
@@ -936,33 +1063,31 @@ func (rs *runState) setBackgroundTasksLocked(tasks []hookserver.BackgroundTask) 
 	}
 	out := make([]backgroundTaskNote, 0, min(len(tasks), maxTrackedSubagents))
 	seen := make(map[string]struct{}, len(tasks))
-	for _, t := range tasks {
-		if t.ID == "" {
-			continue
+	// **待つ要素を先に、待たない要素をあとに詰める**（上の doc）。
+	for _, waits := range []bool{true, false} {
+		for _, t := range tasks {
+			if t.ID == "" || waitsForTurnEnd(t) != waits {
+				continue
+			}
+			if _, known := seen[t.ID]; known {
+				continue
+			}
+			if len(out) >= maxTrackedSubagents {
+				break
+			}
+			seen[t.ID] = struct{}{}
+			out = append(out, backgroundTaskNote{
+				// **`ID` は均さない。**`SubagentStop` の `agent_id` は均されずに届くので
+				// （`OnHook` は `cwd` と `transcript_path` しか検査しない）、**ここで均すと
+				// backtick や制御文字を含む `id`・48文字を超える `id` が二度と外れなくなる。**
+				// `backgroundSubagents` は「1件も走っていない」と答えているのに、
+				// こちらだけ「走っている」と答え続ける。**均すのは載せるときである。**
+				ID:    t.ID,
+				Type:  t.Type,
+				Label: backgroundTaskLabel(t),
+				Waits: waits,
+			})
 		}
-		if _, known := seen[t.ID]; known {
-			continue
-		}
-		if len(out) >= maxTrackedSubagents {
-			break
-		}
-		seen[t.ID] = struct{}{}
-		// **人間が見て何かが分かる文字列を1つだけ持つ。**`subagent` なら `agent_type`、
-		// `shell` なら `command` である（docs/evidence/hooks_probe_20260817.jsonl）。
-		label := t.AgentType
-		if label == "" {
-			label = t.Command
-		}
-		out = append(out, backgroundTaskNote{
-			// **`ID` は均さない。**`SubagentStop` の `agent_id` は均されずに届くので
-			// （`OnHook` は `cwd` と `transcript_path` しか検査しない）、**ここで均すと
-			// backtick や制御文字を含む `id`・48文字を超える `id` が二度と外れなくなる。**
-			// `backgroundSubagents` は「1件も走っていない」と答えているのに、
-			// こちらだけ「走っている」と答え続ける。**均すのは載せるときである。**
-			ID:    t.ID,
-			Type:  t.Type,
-			Label: label,
-		})
 	}
 	if len(out) == 0 {
 		rs.backgroundTasks = nil
@@ -974,8 +1099,10 @@ func (rs *runState) setBackgroundTasksLocked(tasks []hookserver.BackgroundTask) 
 // runningBackgroundTasks は、いま「走っている」と申告されている処理の名前を並べて返す
 // （設計 3-81）。
 //
-// **並びは名前順である。**同じ状態なら同じ文面が出るようにするためで、
-// そのままの順だと申告の順に引きずられる。
+// **待つ処理を先に並べ、待たない処理（Artifact の監視）をあとに並べる。**その中は名前順である。
+// 同じ状態なら同じ文面が出るようにするためで、そのままの順だと申告の順に引きずられる。
+// **待つ処理を先に置くのは、引き渡しの通知の上限（`handoffBackgroundTaskLimit`）で、
+// 道連れになった処理が Artifact の監視に席を取られないようにするためである**（issue #357）。
 //
 // **均すのはここである**（設計 3-23）。`id` も `type` も `command` も hook から来る
 // 外部入力であり、**この戻り値はそのままログと issue のコメントへ載る。**
@@ -983,22 +1110,47 @@ func (rs *runState) setBackgroundTasksLocked(tasks []hookserver.BackgroundTask) 
 //
 // 戻り値: `<type>(<id>) <label>` の形の並び。1件も無ければ nil。
 func (rs *runState) runningBackgroundTasks() []string {
+	return append(rs.backgroundTaskLines(true), rs.backgroundTaskLines(false)...)
+}
+
+// waitingBackgroundTaskList は、控えのうち待つ処理だけを並べて返す（設計 3-2。待ち直しのログに載せる）。
+//
+// 戻り値: `<type>(<id>) <label>` の形の並び。待つ処理が無ければ nil。
+func (rs *runState) waitingBackgroundTaskList() []string {
+	return rs.backgroundTaskLines(true)
+}
+
+// waitingBackgroundTaskCount は、控えのうち待つ処理の件数を返す（設計 3-81。issue #357）。
+//
+// **件数を別に持たず、控えから数える。**`noteSubagentStop` が控えから外せば、
+// ここも一緒に減る。
+//
+// 戻り値: 待つ処理の件数。
+func (rs *runState) waitingBackgroundTaskCount() int {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if len(rs.backgroundTasks) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(rs.backgroundTasks))
+	n := 0
 	for _, t := range rs.backgroundTasks {
-		name := sanitizeSubagentField(t.Type)
-		if name == "" {
-			name = "background"
+		if t.Waits {
+			n++
 		}
-		line := name + "(" + sanitizeSubagentField(t.ID) + ")"
-		if label := sanitizeSubagentField(t.Label); label != "" {
-			line += " " + label
+	}
+	return n
+}
+
+// backgroundTaskLines は、控えのうち `Waits` が waits と同じものを、名前順に並べて返す。
+//
+// waits: 待つ処理を並べるなら true、待たない処理を並べるなら false。
+// 戻り値: 1行ずつの並び。1件も無ければ nil。
+func (rs *runState) backgroundTaskLines(waits bool) []string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	var out []string
+	for _, t := range rs.backgroundTasks {
+		if t.Waits != waits {
+			continue
 		}
-		out = append(out, line)
+		out = append(out, formatBackgroundTask(t.Type, t.ID, t.Label))
 	}
 	slices.Sort(out)
 	return out
@@ -1252,7 +1404,7 @@ func sanitizeSubagentField(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// stopSeen は「background_tasks が空の Stop」を受けているかを返す。
+// stopSeen は「待つ処理が残っていない Stop」（`isEmptyStop`。設計 3-2）を受けているかを返す。
 //
 // 戻り値の1つ目: 受けた時刻。
 // 戻り値の2つ目: 受けていれば true。

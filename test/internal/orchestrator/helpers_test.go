@@ -2446,6 +2446,50 @@ func runningShellStopEvent(sessionID, transcriptPath, promptID string) hookserve
 	return ev
 }
 
+// Artifact の監視が持つ説明の文（docs/evidence/artifact_watch_20261126.md の実測）。
+const (
+	artifactWatchOnPublishDescription = "live updates for artifact https://claude.ai/artifact/EXAMPLE (auto-armed on publish)"
+	artifactWatchRequestedDescription = "live updates for artifact https://claude.ai/artifact/EXAMPLE (watch requested)"
+)
+
+// artifactWatchTask は Artifact の監視（`background_tasks` の要素）を作る（設計 3-2 の「待つ処理」）。
+//
+// **`command` を持たない。**Claude Code 自身が説明の文を付ける。
+//
+// id: 識別子。
+// description: 説明の文。
+// 戻り値: 要素。
+func artifactWatchTask(id, description string) hookserver.BackgroundTask {
+	return hookserver.BackgroundTask{ID: id, Type: "monitor", Status: "running", Description: description}
+}
+
+// monitorToolTask は Monitor ツールの監視（`background_tasks` の要素）を作る。
+//
+// **コマンドを見張る形と、WebSocket を見張る形（command が空）の2つがある。**
+// どちらも `description` はエージェントが書いた文である。
+//
+// id: 識別子。
+// command: 見張るコマンド。空なら WebSocket の形。
+// 戻り値: 要素。
+func monitorToolTask(id, command string) hookserver.BackgroundTask {
+	return hookserver.BackgroundTask{
+		ID: id, Type: "monitor", Status: "running", Description: "240秒待機後に done を出力", Command: command,
+	}
+}
+
+// stopEventWithTasks は、渡した `background_tasks` を持つ Stop を作る。
+//
+// sessionID: セッション UUID。
+// transcriptPath: transcript のパス。
+// promptID: prompt_id。
+// tasks: 載せる要素。
+// 戻り値: hook のイベント。
+func stopEventWithTasks(sessionID, transcriptPath, promptID string, tasks ...hookserver.BackgroundTask) hookserver.HookEvent {
+	ev := stopEvent(sessionID, transcriptPath, promptID)
+	ev.BackgroundTasks = &tasks
+	return ev
+}
+
 // taskNotificationEvent は `<task-notification>` の UserPromptSubmit を作る
 // （**これが来たら turn は続いている**）。
 //
