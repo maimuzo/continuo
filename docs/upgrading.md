@@ -142,7 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 
 **増えたキーはありません。**消えたキーもありません。`WORKFLOW.md` に足さなければならないものも、消すものもありません。
 変わるのは、Artifact を publish した run の終わり方・片付けられない worktree の扱い・`continuo init` が置く `WORKFLOW.md` の本文の雛形・continuo が Claude Code へ渡す plugin `continuo-agent-procedures` のスキルです。
-あなたの `WORKFLOW.md` は書き換わりません。**どれも、入れ替えたあとに continuo を起動し直すと効きます。**
+あなたの `WORKFLOW.md` は書き換わりません。**雛形のほかは、入れ替えたあとに continuo を起動し直すと効きます**（スキルは、起動し直したあとに起動する Claude Code から）。雛形は、新しく `continuo init` を叩いた人と、下の見本を貼った人にだけ届きます。
 
 | 何が変わったか | 設定の書き換え |
 | --- | --- |
@@ -214,12 +214,12 @@ cd ~/continuo-work && continuo prompt --show | grep -c 'この節に書いてい
 
 終わった issue（`cleanup.on_states`）の worktree を巡回で3回続けて片付けられないと、continuo は理由と手順を issue に1件書き、Status を `tracker.failure_state`（既定 `Blocked`）へ動かします。未コミットや未 push で見送ったときも同じです。いままでは、見送ったときに、閉じた issue へコメントが1回付くだけでした。
 
-- **起動し直して3回巡回したあとから、`Done` に残っている片付け残りが、1巡回に3件ずつ `Blocked` へ動きます。**コメントの手順どおりに直して `Done` へ戻すと、次の巡回が片付けます
-- **次の issue は動かしません。**コメントだけです（v0.3.2 までに見送りのコメントが付いた worktree では、コメントも増えません）
+- **起動し直して3回巡回したあとから、`Done` に残っている片付け残りが、1巡回に3件ずつ `Blocked` へ動きます。**コメントに並ぶ操作のとおりに直してください（並ぶ操作は理由で変わります。[FAQ.md](FAQ.md) の「`Done` の issue が `Blocked` へ動いた」）
+- **次の issue は動かしません。**コメントだけです（v0.3.2 までに見送りのコメントが付いた worktree では、コメントも増えません）。worktree の置き場所と issue のリポジトリが合わないときは、コメントも付かず、ログの WARN だけです。直し方は FAQ の同じ項にあります
   - 担当者が別のアカウントの issue
   - worktree のディレクトリ名が、その issue のものと合わないとき（`herdr.worktree.branch_template` を変えたときなど）
   - `tracker.failure_state` が `cleanup.on_states` に入っているとき
-- **公開リポジトリで使っている人は知っておいてください。**コメントには、worktree のパス・消し切れないディレクトリや未コミットのファイルの名前・種類・持ち主（自分／root／ほかの利用者）・大きさ・更新日と、消し切れないディレクトリの権限が載ります。選べる操作のコマンドには `WORKFLOW.md` のパスが入ることがあります（home は `~` に縮めます）。片付けのエラーがあれば、その文も載ります
+- **公開リポジトリで使っている人は知っておいてください。**コメントには、worktree のパス・見送りの理由の文（base の branch の名前・push していない commit の件数・git のエラーの文を含みます）・消し切れないディレクトリや未コミットのファイルの、worktree からの相対パス・種類・持ち主（自分／root／ほかの利用者）・大きさ・更新日と、消し切れないディレクトリの権限が載ります。選べる操作のコマンドには `WORKFLOW.md` のパスが入ることがあります（home は `~` に縮めます）。片付けのエラーがあれば、その文も載ります
 - git が起動できないなど、機械全体の故障が3回の巡回のあいだ続くと、片付け残りが動きます。直してから `Done` へ戻してください
 - 片付けそのものを止めたいときは、いままでどおり `cleanup.enabled: false` です
 
@@ -227,7 +227,7 @@ cd ~/continuo-work && continuo prompt --show | grep -c 'この節に書いてい
 
 コンテナの root が作ったディレクトリのように、continuo の利用者では消せないものが中にあると、1つも消さずに見送ります（`continuo abandon --force` でも同じです）。いままでは、消せるものだけが消えて `.git` の無い worktree が残っていました。自分の持ち物で書き込めないだけのディレクトリ（`0555` など）は、continuo が権限を足して消します。
 
-`workspace_hooks.before_remove` は、消し切れるかを調べる前に走ります。ここで片付けている人は、いままでどおり片付きます。**消し切れないものが残る worktree では、何度も走ります。**
+`workspace_hooks.before_remove` は、消し切れるかを調べる前に走ります。ここで片付けている人は、いままでどおり片付きます。**消し切れないもので見送る worktree では、`Blocked` へ動くまで、巡回のたびに走ります**（動かさない issue では走り続けます）。
 
 消せないと見るのは、他人の持ち物・読めないディレクトリ・書き込みの印が在るのに書けないもの（変更不可の印や読み取り専用の mount）・他人の項目が入った sticky のディレクトリです。空の読めないディレクトリが1つだけなら消します。
 

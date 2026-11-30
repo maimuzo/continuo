@@ -2166,7 +2166,7 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 | **片付けられない worktree の issue が、`Blocked` へ動きます**（既定の動きが変わります） | 終わった issue の worktree が、未コミット・未 push・消し切れないものなどで3回続けて片付かないときです。起動し直して3回巡回したあとから、`Done` に残っている片付け残りが1巡回に3件ずつ動きます。直し方と動かない条件は「`Done` の issue が `Blocked` へ動いた」 |
 | **そのコメントに、worktree の中身が載ります** | 公開リポジトリでは誰でも読めます。載るものは [upgrading.md](upgrading.md) の「片付けられない worktree の issue が、`Blocked` へ動くようになりました」 |
 | **消し切れない worktree は、何も消さずに残します** | root の持ち物など、continuo の利用者では消せないものが中にあるときです（`continuo abandon --force` でも同じ）。自分の持ち物で書き込めないだけのディレクトリ（`0555` など）は、権限を足して消します |
-| **`workspace_hooks.before_remove` が、消し切れるかを調べる前に走ります** | 消し切れないものが残る worktree では、巡回のたびに走ります |
+| **`workspace_hooks.before_remove` が、消し切れるかを調べる前に走ります** | 消し切れないもので見送る worktree では、`Blocked` へ動くまで、巡回のたびに走ります（動かさない issue では走り続けます） |
 | **Artifact を publish した run が、終わりの表明で終わります** | ほかのバックグラウンド処理は今までどおり待ちます。run が終わると Artifact の監視も止まります（「Artifact を publish した run が、表明しても `In Progress` のまま終わらない」） |
 | **`continuo init` の雛形の3つの節が、リポジトリごとの決まりを各リポジトリの文書へ向けます** | 既にある `WORKFLOW.md` は書き換わりません。使いたい人だけ [upgrading.md](upgrading.md) の見本を貼ってください |
 
@@ -2177,6 +2177,10 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.3.2
 ```
+
+**入れたら、動いている continuo を起動し直してください。**起動し直さないと v0.3.3 が動き続けます。
+**v0.3.3 が `Blocked` へ動かした issue は、戻りません。**原因を直して `Done` へ戻してください。
+v0.3.2 の動き（Artifact を publish した run が終わらない・消せるものだけが消えて残る）にも戻ります。
 
 **`WORKFLOW.md` は書き換えなくてかまいません。**v0.3.3 で増えた設定のキーはありません。
 本文に v0.3.3 の1文を貼っていても、v0.3.2 はそのまま読めます（ただの文として送られます）。
@@ -4040,10 +4044,12 @@ Windows 側の C ドライブの空き容量も見てください（仮想ディ
 「まだ動いているバックグラウンド処理」と数えていました。この監視は自分からは終わりません。
 
 **直し方。**v0.3.3 以降へ上げ、continuo を起動し直してください（[upgrading.md](upgrading.md) の「v0.3.2 から v0.3.3 へ」）。
-**上げられないときと、既に止まっている run には、**エージェントに `ArtifactComments` で watch を `on: false` にさせ、表明し直させると終わります。
+**既に止まっている run は、**起動し直した continuo が続きの指示を送ります。エージェントがその返事で表明し直せば終わります。
+**上げられないときは、**その run の pane で、エージェントに `ArtifactComments` で張られている watch を全部 `on: false` にして、表明し直すよう頼みます（Artifact は消しません）。
 
-**v0.3.3 以降でも止まるときは、**ほかのバックグラウンド処理（Monitor ツールの監視・subagent・`run_in_background` の Bash）が残っているか、
-Claude Code が監視の説明の文を変えています。
+**v0.3.3 以降でも止まるときは、**ログの同じ行の `待つ処理` の欄を見てください。何を待っているかが並びます。
+Monitor ツールの監視・subagent・`run_in_background` の Bash なら、終わるのを待っています（Monitor ツールの監視は30分以内に終わります）。
+`monitor(<id>)` が同じ id のまま30分を過ぎて並ぶなら、Claude Code が監視の説明の文を変えています。上の `on: false` の手が使えます。
 
 ### エージェントへ書いた指示が届かないとき
 
@@ -4293,11 +4299,11 @@ cd ~/continuo-work && continuo prompt --show --builtin | grep -cF -- '--body-fil
 
 **原因。**エージェントが判断を仰いだか、打ち切られました。
 **計画を書いた直後に `Blocked` になるのは、毎回の正常な動きです**（上の「計画を書いたところで、どの issue も `Blocked` になる」）。
-**終わった issue（`Done`）が `Blocked` へ動いたときは、worktree を片付けられていません**（下の「`Done` の issue が `Blocked` へ動いた」）。
+**終わった issue（`Done`）が `Blocked` へ動いたときは、worktree を片付けられていません**（下の「`Done` の issue が `Blocked` へ動いた」）。直し方もそちらを見てください。
 打ち切りは、**Claude Code から hook が1件も届かず、herdr が返す agent の状態も `working` でないまま** `claude.turn_timeout_ms`（既定1時間）が過ぎたときです。
 
 **直し方。****issue のコメントを開いてください。**何が起きたか・どう確かめるか・どう直すかが書いてあります。
-対応方法をコメントに書いて `Ready` へ戻せば続きが動きます。
+対応方法をコメントに書いて `Ready` へ戻せば続きが動きます（片付けられずに動いた issue は別です。上の案内の項を見てください）。
 
 ```bash
 gh issue view https://github.com/<owner>/<repo>/issues/42 --comments
@@ -4310,21 +4316,33 @@ agent の状態が `working` である限り、1つの指示に何時間かか�
 
 #### `Done` の issue が `Blocked` へ動いた
 
-**v0.3.3 からの動きです。**
+**v0.3.3 からの動きです。**`Done` と `Blocked` は、`cleanup.on_states` と `tracker.failure_state` の既定の名前です。
 
 **原因。**終わった issue（`cleanup.on_states`）の worktree を、巡回で3回続けて片付けられませんでした。
 コミットしていない変更・push していない commit・continuo の利用者では消せないもの（root の持ち物など）・git の故障などです。
 
-**直し方。**issue のコメントを開き、「worktree を片付けずに残しました」のコメントの理由と、選べる操作に従ってください。
-原因を直して `Done` へ戻すと、次の巡回が片付けます。**エージェントに任せたいときは、何をしてほしいかをコメントしてから `Ready` へ戻します。**
+**直し方。**issue のコメントの「worktree を片付けずに残しました」を開き、**そこに並んでいる操作から選んでください。**並ぶ操作は、理由で変わります。
 
-**コメントだけで Status が動かないとき。**次のときは動かしません。
+| コメントの理由 | 並ぶ操作 |
+| --- | --- |
+| 未コミットの変更か、push していない commit がある | エージェントに任せる（何をしてほしいかをコメントしてから着手待ちの Status へ戻す）・自分で片付けて元の Status へ戻す・全部捨てる（`continuo abandon --force`） |
+| 消し切れないもの・一時の故障 | 原因を直してから元の Status へ戻す（次の巡回が片付けます） |
+| 片付けの途中で落ちた・git が答えない・`.git` が無い | 先に原因を直してから、全部捨てる（`continuo abandon --force`）。git が答えるときは、元の Status へ戻す道も並びます |
 
-- 担当者が別のアカウントの issue
-- worktree のディレクトリ名が、その issue のものと合わないとき（`herdr.worktree.branch_template` を変えたときなど）
-- `tracker.failure_state` が `cleanup.on_states` に入っているとき
+**コメントに無い操作はしないでください。**とくに、片付けの途中で落ちた worktree を着手待ちへ戻すと、エージェントが消えたファイルを削除として commit しうるためです。
 
-**v0.3.2 までに見送りのコメントが付いた worktree で、上のどれかに当たるときは、コメントも増えません。**
+**コメントだけが付いて Status が動かないとき。**Status は元のままなので、原因を直せば、戻す操作なしに次の巡回が片付けます。
+このコメントには、選べる操作は並びません。直すことは次のとおりです。
+
+| 当たる場合 | すること |
+| --- | --- |
+| 担当者が別のアカウントの issue | 理由の原因を直す。消すかどうかは担当者に聞く |
+| worktree のディレクトリ名が、その issue のものと合わない | `herdr.worktree.branch_template` を worktree を作ったときの値へ戻すか、手で消す |
+| `tracker.failure_state` が `cleanup.on_states` に入っている | `tracker.failure_state` を `cleanup.on_states` に無い Status にして、continuo を起動し直す |
+| Status の書き込みに失敗した | そのまま待つ（あとの巡回がやり直します） |
+
+**コメントも付かないとき。**worktree の置き場所のリポジトリと issue のリポジトリが合わないとき（改名や移管）は、ログの WARN だけに出ます。
+また、v0.3.2 までに見送りのコメントが付いた worktree で、上の表の Status を動かさない3つに当たるときは、コメントは増えません。
 片付けそのものを止めるには `cleanup.enabled: false` にします。
 
 #### 人間は何も触っていないのに Status が変わり、issue が止まった
@@ -5205,7 +5223,7 @@ git -C ~/ghq/github.com/<owner>/<repo> branch --list 'continuo/*'
 herdr の `worktree.remove` を `force` で呼び、`false` なら `git worktree remove --force` を叩きます。
 **それでも実体が残っていたら、最後はディレクトリごと消します。**
 
-**止まったまま3回の巡回が過ぎると、issue に「worktree を片付けずに残しました」というコメントが付き、Status が `Blocked` へ動きます**（動かない場合があります。「`Done` の issue が `Blocked` へ動いた」を見てください）。コメントに、選べる操作が並びます。
+**止まったまま3回の巡回が過ぎると、issue に「worktree を片付けずに残しました」というコメントが付き、Status が `Blocked` へ動きます**（動かない場合があります。「`Done` の issue が `Blocked` へ動いた」を見てください）。動いたときは、コメントに選べる操作が並びます。
 `cleanup.require_clean_worktree`（既定 `true`）が
 「コミットされていない変更が残っている（未追跡のファイルを含む）」を理由に見送るためです。
 
