@@ -14623,6 +14623,7 @@ pull request の画面では「まだ走っていない」と見分けが付か�
 **その issue をどれだけ待てるかで答えが変わる**ので、設計として一方に倒す根拠を continuo の側は持たない。
 
 **決まったらスキル implementing-and-pushing（「commit して push する」）と 3-9 の「— その前提」を同時に直す。**
+**同じ節の段0（要らないファイルを残さない）と、一時ファイルを worktree の外へ置く指示は、未追跡のファイル1つで片付けが見送られた報告から足した**（issue #359。3-9 の手順2）。
 片方だけ直すと、[test/internal/prompt/blocked_push_test.go](../../test/internal/prompt/blocked_push_test.go) が落ちる。
 **組み込みの文面を見る検査は4本ある**（他に
 [test/internal/prompt/push_upstream_test.go](../../test/internal/prompt/push_upstream_test.go)、

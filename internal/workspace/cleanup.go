@@ -254,9 +254,10 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 			result.NextSteps = NextSteps(resolvedPath, identity.IssueURL)
 			// **消し切れないものが残っていれば、`abandon --force` も止まる。**先にすることを前へ置く（issue #359）。
 			if scan, scanErr := m.scanDeletable(ctx, resolvedPath); scanErr == nil && len(scan.undeletable) > 0 {
-				result.NextSteps = append(GuidanceInput{
-					WorktreePath: resolvedPath, Undeletable: scan.undeletable,
-				}.PermissionSteps(), result.NextSteps...)
+				steps := GuidanceInput{WorktreePath: resolvedPath, Undeletable: scan.undeletable}.PermissionSteps()
+				// 調べる・控えるのあと、消すの前に置く。
+				last := len(result.NextSteps) - 1
+				result.NextSteps = append(append(append([]string{}, result.NextSteps[:last]...), steps...), result.NextSteps[last])
 			}
 		}
 		m.logger.Warn("worktree を消さずに残しました",
@@ -312,6 +313,17 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 		return nil, err
 	}
 	m.dropEmptyUnreadable(resolvedPath, &scan)
+	if len(scan.undeletable) == 0 && len(scan.fixable) > 0 {
+		// **足したあとに調べ直す。**足しても書けないもの（変更不可の印など）が残れば、消し始めない。
+		m.addOwnerWrite(resolvedPath, scan.fixable)
+		if scan, err = m.scanDeletable(ctx, resolvedPath); err != nil {
+			m.closeOpenedWorkspace(context.WithoutCancel(ctx), workspaceID, opened)
+			return nil, err
+		}
+		for _, rel := range scan.fixable {
+			scan.undeletable = append(scan.undeletable, Undeletable{Rel: rel, Own: true})
+		}
+	}
 	if len(scan.undeletable) > 0 {
 		m.closeOpenedWorkspace(ctx, workspaceID, opened)
 		result.Deferred = true
@@ -330,8 +342,6 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 			"reasons", fmt.Sprint(result.Reasons))
 		return result, nil
 	}
-	m.addOwnerWrite(resolvedPath, scan.fixable)
-
 	// 3: worktree を消す。
 	if err := m.removeWorktree(ctx, result, workspaceID, repoDir, resolvedPath); err != nil {
 		m.restoreIdentity(resolvedPath, identity)

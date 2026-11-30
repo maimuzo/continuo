@@ -228,13 +228,16 @@ func (in GuidanceInput) Choices() []string {
 	if mismatch {
 		return []string{i18n.T(i18n.KeyWorkspaceGuidanceMismatch, prev), i18n.T(i18n.KeyWorkspaceGuidanceKeep)}
 	}
-	if work {
+	// **途中で落ちたあとの「未コミット」は、消えたファイルのことである。**commit させる道を出さない。
+	if work && !in.RemovalStarted {
 		out = append(out,
 			i18n.T(i18n.KeyWorkspaceGuidanceAskAgent, SafeText(in.DispatchState, safeNameLimit)),
 			i18n.T(i18n.KeyWorkspaceGuidanceBySelf, prev))
 	}
-	if !work && !noGit {
-		// **途中で落ちても、`.git` が残っていれば、原因を直して戻せば次の巡回が片付ける。**
+	// **途中で落ちたときに戻す道を出すのは、git がまだ答えると分かっているときだけである。**
+	// 落ちた削除は git の登録を消していることがあり、そのときは戻しても片付かない。
+	gitAnswers := in.has(DeferUndeletable) && !in.has(DeferGitUnavailable)
+	if !work && !noGit && (!in.RemovalStarted || gitAnswers) {
 		out = append(out, i18n.T(i18n.KeyWorkspaceGuidanceReturn, prev))
 	}
 	if work || in.has(DeferGitUnavailable) || in.RemovalStarted {
@@ -242,7 +245,7 @@ func (in GuidanceInput) Choices() []string {
 			label := i18n.T(i18n.KeyWorkspaceGuidanceDiscard)
 			if in.RemovalStarted || len(in.Undeletable) > 0 {
 				// **原因が残っていれば `abandon` も同じ場所で落ちる。**先に直させる。
-				label = i18n.T(i18n.KeyWorkspaceGuidanceFixFirst) + label
+				label = i18n.T(i18n.KeyWorkspaceGuidanceFixFirst) + "\n  " + label
 			}
 			out = append(out, label+"\n"+indent(fence(abandon)))
 		}
@@ -272,6 +275,9 @@ func (in GuidanceInput) abandonCommand() string {
 // UndeletableReason は、消し切れないディレクトリ1件の理由の文を返す。
 func UndeletableReason(u Undeletable) string {
 	name := SafeText(u.Rel, safeNameLimit)
+	if u.Unreadable {
+		return i18n.T(i18n.KeyWorkspaceUndeletableUnreadable, name, u.owner(), u.Mode.String())
+	}
 	if u.Unknown {
 		return i18n.T(i18n.KeyWorkspaceUndeletableUnknown, name)
 	}

@@ -137,13 +137,15 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 			return nil
 		}
 		if !access.Writable {
-			if !found.Own || access.Mode&ownerReadExec != ownerReadExec {
+			// **書き込みの印が無いものだけを直せるとする。**印が在るのに書けないのは、変更不可の印・
+			// 読み取り専用の mount などであり、権限を足しても消せない。
+			if !found.Own || access.Mode&ownerReadExec != ownerReadExec || access.Mode&0o200 != 0 {
 				scan.undeletable = append(scan.undeletable, found)
 				return nil
 			}
 			scan.fixable = append(scan.fixable, rel)
 		}
-		if access.Sticky && !found.Own && self != 0 && hasForeignEntry(path, entries, self) {
+		if access.Sticky && !found.Own && self != 0 && m.hasForeignEntry(path, entries, self) {
 			// sticky のディレクトリでは、他人の項目は書ける権限があっても消せない。
 			scan.undeletable = append(scan.undeletable, found)
 			return nil
@@ -163,39 +165,32 @@ func (m *Manager) scanDeletable(ctx context.Context, root string) (deletableScan
 }
 
 // hasForeignEntry は、ディレクトリの中に自分の持ち物でない項目があるかを返す。
-func hasForeignEntry(dir string, entries []os.DirEntry, self uint32) bool {
+func (m *Manager) hasForeignEntry(dir string, entries []os.DirEntry, self uint32) bool {
 	for _, entry := range entries {
-		info, err := os.Lstat(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != self {
+		access, err := m.dirAccess(filepath.Join(dir, entry.Name()))
+		if err == nil && access.OwnerUID != self {
 			return true
 		}
 	}
 	return false
 }
 
-// dropEmptyUnreadable は、読めないディレクトリだけが残っているとき、空のものを取り除く。
+// dropEmptyUnreadable は、残りが読めないディレクトリ1つだけのとき、空なら取り除く。
 //
 // **空なら、読めなくても rmdir で消せる。**中身があれば rmdir は失敗するので、成果は失われない。
-// **ほかに消し切れないものがあるときは、1つも触らない。**
+// **ほかに1つでも消し切れないものがあるときは、触らない。**見送るのに一部だけ消した、を起こさないためである。
 //
 // root: worktree の絶対パス。
 // scan: 調べた結果（取り除けたものを外す）。
 func (m *Manager) dropEmptyUnreadable(root string, scan *deletableScan) {
-	for _, u := range scan.undeletable {
-		if !u.Unreadable {
-			return
-		}
+	if len(scan.undeletable) != 1 {
+		return
 	}
-	var rest []Undeletable
-	for _, u := range scan.undeletable {
-		if u.Rel == "." || syscall.Rmdir(filepath.Join(root, u.Rel)) != nil {
-			rest = append(rest, u)
-		}
+	u := scan.undeletable[0]
+	if !u.Unreadable || u.Rel == "." || syscall.Rmdir(filepath.Join(root, u.Rel)) != nil {
+		return
 	}
-	scan.undeletable = rest
+	scan.undeletable = nil
 }
 
 // FindUndeletable は、消し切れないディレクトリを返す（知らせる側が理由と手順を組むのに使う）。
@@ -211,8 +206,8 @@ func (m *Manager) FindUndeletable(ctx context.Context, worktreePath string) ([]U
 
 // addOwnerWrite は、権限を足せるディレクトリに持ち主の書き込みを足す（削除の直前）。
 //
-// **symlink を追わない。**worktree を根として開いた os.Root の中で、symlink を拒んで開き、
-// 開いた fd に対して権限を変える。**調べたあとに symlink へ差し替わっても、外の権限は変わらない。**
+// **worktree の外の権限は変えない。**worktree を根として開いた os.Root の中で開き、開いた fd に対して
+// 権限を変える。**調べたあとに symlink へ差し替わっていたら、何もしない。**
 // **失敗しても止めない。**削除が落ちれば、そこで知らせる。
 //
 // root: worktree の絶対パス。
@@ -245,6 +240,13 @@ func addOwnerWriteAt(dir *os.Root, rel string) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
+	}
+	here, err := dir.Lstat(rel)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(here, info) {
+		return errors.New("symlink: " + rel)
 	}
 	return f.Chmod(info.Mode().Perm() | 0o200)
 }

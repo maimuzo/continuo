@@ -12,6 +12,7 @@ import (
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
+	"github.com/maimuzo/continuo/internal/redact"
 	"github.com/maimuzo/continuo/internal/workspace"
 )
 
@@ -218,6 +219,10 @@ func TestShellPath_shで元のパスを指す(t *testing.T) {
 	}
 	cmd := exec.Command("sh", "-c", "printf %s "+shell)
 	cmd.Env = append(os.Environ(), "HOME="+home)
+	// **投稿の口がもう一度縮めても、指す先が変わらない。**
+	if again, _ := redact.Paths(shell); again != shell {
+		t.Errorf("投稿のときに変わる: %q", again)
+	}
 	out, err := cmd.Output()
 	if err != nil || string(out) != path {
 		t.Fatalf("元のパスを指さない: %q, %v", out, err)
@@ -272,8 +277,8 @@ func TestGuidance_状態ごとに効く道だけを出す(t *testing.T) {
 
 // 目的: 途中で落ちた worktree に、効く道を出すことを確認する（受け入れ目標3）。
 // 与える情報: 途中で落ちた控え。`.git` が在る・無い。
-// 成功条件: `.git` が在れば「原因を直して戻す」が出て、無ければ出ない。
-// 丸ごと捨てる道には、先に原因を直すことが添えてある。
+// 成功条件: 捨てる道に、先に原因を直すことが添えてある。戻す道は、git が答えると分かっているときだけ出る。
+// 消えたファイルを commit させる道は出ない。
 func TestGuidance_途中で落ちたときは原因を直す道を出す(t *testing.T) {
 	for _, withGit := range []bool{true, false} {
 		dir := t.TempDir()
@@ -288,12 +293,25 @@ func TestGuidance_途中で落ちたときは原因を直す道を出す(t *test
 			IssueURL: "https://github.com/octocat/hello-world/issues/1",
 		}
 		s := strings.Join(in.Choices(), "\n")
-		if got := strings.Contains(s, "上の原因を直してから、Status を"); got != withGit {
-			t.Errorf("withGit=%v: 原因を直して戻す道の有無が違う:\n%s", withGit, s)
+		// **落ちた削除は git の登録を消していることがある。**`.git` が在っても、戻して片付くとは言えない。
+		if strings.Contains(s, "上の原因を直してから、Status を") {
+			t.Errorf("withGit=%v: 戻しても片付かないのに、戻す道を出している:\n%s", withGit, s)
 		}
 		if !strings.Contains(s, "残っていると同じ場所で止まります") || !strings.Contains(s, "abandon --force") {
 			t.Errorf("withGit=%v: 捨てる道に、先に直すことが無い:\n%s", withGit, s)
 		}
+	}
+	in := workspace.GuidanceInput{WorktreePath: t.TempDir(), PrevState: "Done", RemovalStarted: true, DispatchState: "Ready"}
+	if err := os.WriteFile(filepath.Join(in.WorktreePath, ".git"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in.Kinds = []workspace.DeferKind{workspace.DeferUndeletable}
+	if s := strings.Join(in.Choices(), "\n"); !strings.Contains(s, "上の原因を直してから、Status を") {
+		t.Errorf("git が答えるのに戻す道が無い:\n%s", s)
+	}
+	in.Kinds = []workspace.DeferKind{workspace.DeferDirty}
+	if s := strings.Join(in.Choices(), "\n"); strings.Contains(s, "commit して push") || strings.Contains(s, "Ready") {
+		t.Errorf("消えたファイルを commit させる道を出している:\n%s", s)
 	}
 }
 
@@ -360,5 +378,108 @@ func TestCleanup_調べられないディレクトリは持ち主を名乗らな
 	}
 	if r := result.Reasons[0]; !strings.Contains(r, "調べられませんでした") || strings.Contains(r, "\x1b") {
 		t.Errorf("理由が違う: %q", r)
+	}
+}
+
+// 目的: 見送るときは、空の読めないディレクトリも消さないことを確認する（受け入れ目標1）。
+// 与える情報: 空の `0000` と、中身のある `0000`。
+// 成功条件: 見送りになり、両方が残ること。
+func TestCleanup_見送るときは空のディレクトリも消さない(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root では権限が効かない")
+	}
+	cf := newCleanupFixture(t, nil)
+	empty := ignoredDir(t, cf.Prepared.Path, "empty")
+	if err := os.Remove(filepath.Join(empty, "data")); err != nil {
+		t.Fatal(err)
+	}
+	full := ignoredDir(t, cf.Prepared.Path, "full")
+	for _, dir := range []string{empty, full} {
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil || !result.Deferred || len(result.Undeletable) != 2 {
+		t.Fatalf("見送っていない: %+v, %v", result, err)
+	}
+	if _, err := os.Lstat(empty); err != nil {
+		t.Errorf("見送るのに空のディレクトリを消している: %v", err)
+	}
+}
+
+// 目的: 書き込みの印が在るのに書けないものと、他人の項目が入った sticky のディレクトリを、消し始めないことを確認する。
+// 与える情報: 差し替えの口で作った、印の在る書けないディレクトリと、sticky のディレクトリ。
+// 成功条件: 見送りになり、`.git` が残ること。
+func TestCleanup_権限の印では直せないものを消し始めない(t *testing.T) {
+	self := uint32(os.Geteuid())
+	for name, special := range map[string]workspace.DirAccess{
+		"変更不可の印": {OwnerUID: self, Mode: 0o755, Writable: false},
+		"sticky": {OwnerUID: self + 1, Mode: 0o777, Writable: true, Sticky: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cf := newCleanupFixtureWith(t, fixtureOptions{DirAccess: func(path string) (workspace.DirAccess, error) {
+				switch {
+				case filepath.Base(path) == "special":
+					return special, nil
+				case filepath.Base(filepath.Dir(path)) == "special":
+					return workspace.DirAccess{OwnerUID: self + 1, Mode: 0o600, Writable: true}, nil
+				}
+				return workspace.DirAccess{OwnerUID: self, Mode: 0o700, Writable: true}, nil
+			}})
+			ignoredDir(t, cf.Prepared.Path, "special")
+			result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+			if err != nil || !result.Deferred || len(result.Undeletable) != 1 {
+				t.Fatalf("見送っていない: %+v, %v", result, err)
+			}
+			if _, err := os.Lstat(filepath.Join(cf.Prepared.Path, ".git")); err != nil {
+				t.Errorf("`.git` が消えている: %v", err)
+			}
+		})
+	}
+}
+
+// 目的: 概要に名前を出す範囲と件数の上限を確認する（受け入れ目標2。名前は公開される）。
+// 与える情報: 理由が未コミットでない（名前を渡さない）とき、25件の未コミットのとき。
+// 成功条件: 前者は件数だけで名前が出ず、後者は20件と「ほかにもあります」になること。
+func TestOverview_名前を出す範囲と上限(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env.customer"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := fx.Manager.Overview(context.Background(), dir, nil, nil, false)
+	if len(lines) != 1 || strings.Contains(lines[0], "customer") {
+		t.Errorf("名前を出している: %q", lines)
+	}
+	var names []string
+	for range 25 {
+		names = append(names, ".env.customer")
+	}
+	lines = fx.Manager.Overview(context.Background(), dir, nil, names, false)
+	if len(lines) != 21 || lines[20] != "ほかにもあります" {
+		t.Errorf("上限が違う: %d 件 %q", len(lines), lines[len(lines)-1])
+	}
+}
+
+// 目的: 調べが取り消されたら、検算のために開いた workspace を閉じ、worktree を残すことを確認する。
+// 与える情報: 調べの途中で取り消される ctx。
+// 成功条件: エラーになり、worktree が残り、workspace を閉じること。
+func TestCleanup_調べが途中で止まったら開いたworkspaceを閉じる(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cf := newCleanupFixtureWith(t, fixtureOptions{DirAccess: func(string) (workspace.DirAccess, error) {
+		cancel()
+		return workspace.DirAccess{OwnerUID: uint32(os.Geteuid()), Mode: 0o700, Writable: true}, nil
+	}})
+	ignoredDir(t, cf.Prepared.Path, "sub")
+	if _, err := cf.Manager.Cleanup(ctx, cleanupRequest(cf)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("取り消しが返らない: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(cf.Prepared.Path, ".git")); err != nil {
+		t.Errorf("worktree が消えている: %v", err)
+	}
+	if got := countMethod(cf.Herdr.Methods(), herdr.MethodWorkspaceClose); got != 1 {
+		t.Errorf("開いた workspace を閉じていない: %d 回", got)
 	}
 }

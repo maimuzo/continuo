@@ -174,7 +174,7 @@ git は本物・herdr はテスト用socket mockで通している。
 | `workspace.identity_file` がファイルの名前かを `New` が確かめる（`ValidateIdentityFileName`） | 3-18 はこの値を「ファイルの名前」と定めている。`../secret.json` のような値だと**身元ファイルが worktree の外へ書かれ、`info/exclude` に書く行も `/../secret.json` になる。**`normalize.Normalize` はドットもスラッシュも通すので、別に弾く必要がある |
 
 **`CleanupResult` は「設定で無効」も見送りとして返す。**`cleanup.enabled` が false のときは
-`Deferred` を真・`ShouldComment` を偽にし、`Reasons` に理由を入れる。
+`Deferred` を真にし、`Reasons` に理由を入れる。巡回はこの見送りを数えない。
 **理由だけが入って `Deferred` が偽、という値は作らない**（呼び出し側が「消した」「見送った」
 「無効」を区別できなくなる）。issue へのコメントは出さない（人間が自分で無効にしたのだから知っている）。
 

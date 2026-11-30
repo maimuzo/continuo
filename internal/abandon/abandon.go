@@ -1131,7 +1131,10 @@ func (r *runner) remove(ctx context.Context, worktreePath string, leftover *work
 	})
 	if err != nil {
 		fmt.Fprintln(r.errOut, i18n.T(i18n.KeyAbandonErrCleanup, worktreePath, err))
-		r.printRetrySteps(workspace.GuidanceInput{WorktreePath: worktreePath, Err: err})
+		if ctx.Err() == nil {
+			// 中断したときは、直す原因が無い。
+			r.printRetrySteps(workspace.GuidanceInput{WorktreePath: worktreePath, Err: err})
+		}
 		return ExitStopped
 	}
 	if !result.Removed {

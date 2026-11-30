@@ -1,5 +1,5 @@
 {
-  "_source_sha256": "a8b2c1fce0398fdd2a73b2136300a206c4d7e9b68018cc58eafb8f94d1611844",
+  "_source_sha256": "41245231012cd9c75095f3609b2e0632a7434b395348e2d0d19af5800127bd67",
   "abandon.board_not_listed": "Issue %s is not listed on the kanban board",
   "abandon.deferred_reason": "  Reason: %s",
   "abandon.dry_run_note": "This is --dry-run. Nothing was deleted.",
@@ -1066,7 +1066,7 @@
   "workspace.guidance.chmod": "If something you own cannot be read, add permissions when it may be deleted.",
   "workspace.guidance.chown": "If it may be deleted, take back ownership of anything owned by root or another user so that continuo can delete it.",
   "workspace.guidance.discard": "Discard everything (cannot be undone; if you run continuo with --id, add the same --id; if no WORKFLOW.md path is shown, run it where that file is):",
-  "workspace.guidance.fix_first": "After fixing the cause above (it stops at the same place otherwise), ",
+  "workspace.guidance.fix_first": "First fix the cause above (it stops at the same place otherwise).",
   "workspace.guidance.docker": "Without sudo but with Docker, this also works (put the name of a local image; it does not work with rootless Docker or when the path contains `:`).",
   "workspace.guidance.inspect": "First, look inside.",
   "workspace.guidance.keep": "To keep it, leave it as it is",
@@ -1083,6 +1083,7 @@
   "workspace.owner.self": "you",
   "workspace.undeletable.reason": "%[1]s is not empty and the user running continuo cannot delete it (owner %[2]s, permissions %[3]s)",
   "workspace.undeletable.unknown": "%s could not be examined (it is unknown whether it can be deleted)",
+  "workspace.undeletable.unreadable": "%[1]s cannot be read, so it is unknown whether it can be deleted (owner %[2]s, permissions %[3]s)",
   "workspace.err.remove_failed": "started deleting the worktree but could not finish",
   "agentplugin.not_abs": "The plugin destination is not an absolute path: %q",
   "agentplugin.mkdir_failed": "Cannot create the plugin directory (%[1]s): %[2]w",

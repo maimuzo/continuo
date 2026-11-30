@@ -2906,6 +2906,8 @@ const (
 	KeyWorkspaceUndeletableReason Key = "workspace.undeletable.reason"
 	// KeyWorkspaceUndeletableUnknown は調べられなかったディレクトリの理由である。
 	KeyWorkspaceUndeletableUnknown Key = "workspace.undeletable.unknown"
+	// KeyWorkspaceUndeletableUnreadable は中を読めないディレクトリの理由である。
+	KeyWorkspaceUndeletableUnreadable Key = "workspace.undeletable.unreadable"
 	// KeyWorkspaceOwnerSelf は持ち主が自分であることを表す語である。
 	KeyWorkspaceOwnerSelf Key = "workspace.owner.self"
 	// KeyWorkspaceOwnerOther は持ち主がほかの利用者であることを表す語である。
@@ -4063,6 +4065,7 @@ var allKeys = []Key{
 	KeyWorkspaceErrRemoveFailed,
 	KeyWorkspaceUndeletableReason,
 	KeyWorkspaceUndeletableUnknown,
+	KeyWorkspaceUndeletableUnreadable,
 	KeyWorkspaceOwnerSelf,
 	KeyWorkspaceOwnerOther,
 	KeyWorkspaceOverviewCounts,

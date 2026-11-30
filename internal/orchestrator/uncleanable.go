@@ -32,7 +32,8 @@ const (
 	// uncleanableBodyLimit は、知らせる本文の文字数の上限である（GitHub の上限より十分小さい）。
 	uncleanableBodyLimit = 20000
 	// uncleanableReasonLimit は、知らせる理由の件数の上限である。
-	uncleanableReasonLimit = 10
+	// 片付けの理由は10件と「ほか何件」の1件なので、11件まで通す。
+	uncleanableReasonLimit = 11
 )
 
 // cleanupStreak は、1つの worktree が巡回で続けて片付かなかった記録である。
@@ -331,9 +332,16 @@ func (o *Orchestrator) uncleanableBody(
 	result *workspace.CleanupResult, cleanErr error, noted cleanupError, hasErr, slugOK bool,
 	moveLine string, moving bool,
 ) (string, []string) {
-	examineCtx, cancel := context.WithTimeout(ctx, uncleanableExamineTimeout)
-	defer cancel()
-	undeletable, scanErr := o.ws.FindUndeletable(examineCtx, path)
+	var undeletable []workspace.Undeletable
+	var scanErr error
+	if result != nil && len(result.Undeletable) > 0 {
+		// **片付けが調べ終えている。**調べ直して期限で切れると、直接の原因が落ちる。
+		undeletable = result.Undeletable
+	} else {
+		examineCtx, cancel := context.WithTimeout(ctx, uncleanableExamineTimeout)
+		defer cancel()
+		undeletable, scanErr = o.ws.FindUndeletable(examineCtx, path)
+	}
 	in := workspace.GuidanceInput{
 		WorktreePath:   path,
 		Undeletable:    undeletable,
@@ -356,8 +364,9 @@ func (o *Orchestrator) uncleanableBody(
 		dirty, dirtyMore = result.DirtyEntries, result.DirtyMore
 	}
 	// **見送りの理由と、消し切れないものを合わせて出す。**片方だけ直しても、また片付かないためである。
-	for i, u := range undeletable {
-		if i >= uncleanableReasonLimit {
+	for _, u := range undeletable {
+		if result != nil && len(result.Undeletable) > 0 {
+			// 片付けの理由に入っている（上限もそこで掛かっている）。
 			break
 		}
 		reason := workspace.UndeletableReason(u)
@@ -411,9 +420,9 @@ func (o *Orchestrator) uncleanableBody(
 		plain = append(plain, step)
 		fmt.Fprintf(&b, "\n%s\n", step)
 	}
-	// **控える段は、権限を直す段より前に置く。**権限を直すと、次の巡回が片付けうる。
-	fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableBackup))
 	if moving {
+		// **控える段は、権限を直す段より前に置く。**権限を直すと、次の巡回が片付けうる。
+		fmt.Fprintf(&b, "\n%s\n", i18n.T(i18n.KeyOrchestratorUncleanableBackup))
 		for _, step := range in.PermissionSteps() {
 			plain = append(plain, step)
 			fmt.Fprintf(&b, "\n%s\n", step)

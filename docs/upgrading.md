@@ -206,6 +206,8 @@ cd ~/continuo-work && continuo prompt --show | grep -c 'この節に書いてい
 
 `workspace_hooks.before_remove` は、消し切れるかを調べる前に走ります。ここで片付けている人は、いままでどおり片付きます。**消し切れないものが残る worktree では、何度も走ります。**
 
+消せないと見るのは、他人の持ち物・読めないディレクトリ・書き込みの印が在るのに書けないもの（変更不可の印や読み取り専用の mount）・他人の項目が入った sticky のディレクトリです。空の読めないディレクトリが1つだけなら消します。
+
 ### エージェントが、要らないファイルを worktree に残さないようになります
 
 plugin `continuo-agent-procedures` のスキル `implementing-and-pushing` に、`review` か `blocked` の前に毎回 `git status` を確かめる段と、一時ファイルを worktree の外へ置く指示が入りました。

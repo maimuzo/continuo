@@ -1,6 +1,7 @@
 package orchestrator_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -260,5 +261,44 @@ func TestUncleanable_条件がそろえばあとから動かす(t *testing.T) {
 	tickTimes(fx, 1)
 	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
 		t.Errorf("条件がそろっても動かない: %q", got)
+	}
+}
+
+// 目的: 停止の途中の失敗を数えないことを確認する。
+// 与える情報: 取り消し済みの ctx で5回回す巡回。
+// 成功条件: Status もコメントも変わらず、そのあと通常の巡回2回でも動かないこと（数え始めは0から）。
+func TestUncleanable_停止の途中は数えない(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	issue, _ := leftoverOrphan(t, fx, 188)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, line := range []string{"取り残された worktree を片付けられません", "検算できない", "gh", "取れません"} {
+		fx.AllowLog(line)
+	}
+	for range 5 {
+		fx.Orc.Tick(ctx)
+	}
+	tickTimes(fx, 2)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Done" || fx.Tracker.CountCall("PostComment") != 0 {
+		t.Errorf("停止の途中を数えている: %q", got)
+	}
+}
+
+// 目的: コメントの本文が上限に収まることを確認する。
+// 与える情報: 名前の長い未コミットのファイルが多数ある worktree。
+// 成功条件: 知らせが投稿され、2万文字に収まること。
+func TestUncleanable_本文は上限に収まる(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	_, wt := leftoverOrphan(t, fx, 188)
+	for i := range 60 {
+		name := strings.Repeat("長", 60) + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		if err := os.WriteFile(filepath.Join(wt.Path, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tickTimes(fx, 3)
+	notices := deferredNoticesOf(fx, "I_node188")
+	if len(notices) != 1 || len([]rune(notices[0].Body)) > 20100 || !strings.Contains(notices[0].Body, "ほかにもあります") {
+		t.Errorf("知らせが違う: %d 件", len(notices))
 	}
 }

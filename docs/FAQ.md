@@ -949,6 +949,8 @@ cleanup:
 | `cleanup.require_clean_worktree` | コミットしていない変更（未追跡のファイルを含む） |
 | `cleanup.require_pushed` | push していない commit |
 
+**設定に関わらず、continuo の利用者では消せないものが中にあれば、何も消さずに見送ります。**見送りが3回の巡回で続くと、issue に理由と手順が付き、Status が `Blocked` へ動きます。
+
 **成果を残したいなら、片付く前に Status を戻すか、`cleanup.on_states` からその行を消してください。**
 
 **`continuo doctor` の `片付けの状態` が `!` なら、この形になっています。**
