@@ -368,7 +368,7 @@ continuo prompt --show --builtin  # 組み込みのぶんだけ
 1. continuo が issue に着手し、Status を `In Progress` にする
 2. worktree を作り、herdr の pane で Claude Code を起動して、指示を送る
 3. **herdr が「エージェントは止まった」と返す**
-4. **Claude Code の `Stop` hook で裏を取る。**`background_tasks` が空になり、そのあと数秒たっても新しい仕事が始まらなければ、turn が終わったと確定する
+4. **Claude Code の `Stop` hook で裏を取る。**`background_tasks` に待つ処理が残っていない状態（publish した Artifact の監視は、自分からは終わらないので数えない）になり、そのあと数秒たっても新しい仕事が始まらなければ、turn が終わったと確定する
 5. transcript を読み、`CONTINUO-STATUS:` の行があれば Status を動かす
 6. issue がまだ作業中の Status なら、続きの指示を送る（`agent.max_dispatch_turns` 回まで。既定20回）
 

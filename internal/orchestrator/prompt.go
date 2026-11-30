@@ -487,7 +487,8 @@ type handoffContext struct {
 	// BackgroundTasks は、止めた時点で「まだ走っている」と申告されていた
 	// バックグラウンド処理の名前である（設計 3-81）。
 	//
-	// **種類で絞らない。**`shell`（`run_in_background` の Bash）も入る。
+	// **種類で絞らない。**`shell`（`run_in_background` の Bash）も Artifact の監視（`artifact-watch`。
+	// 設計 3-2）も入る。待つ処理が先に並ぶ。
 	// **件数は `handoffBackgroundTaskLimit` 件までに切ったものを渡すこと。**
 	// 申告は hook から来る外部入力であり、そのまま issue のコメントへ載る（設計 3-23）。
 	BackgroundTasks []string

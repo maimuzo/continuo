@@ -298,7 +298,7 @@
 | --- | --- | --- |
 | **主** | **herdr の待ち受け**（`until = [idle, done, blocked]`） | turn の終わりまで待てた（3/3）。**`blocked` を並べないと権限の確認で止まった turn を拾えず、時間切れまで待たされる**（3/3） |
 | **従** | **`Stop` hook の直後に `<task-notification>` で始まる `UserPromptSubmit` が来たら、turn は続いている** | 途中の `Stop` の 0.033〜0.037 秒後に来た（8/8） |
-| **確認** | `background_tasks` が空でなければ未完了 | 誤検知しない方向にしか外れない |
+| **確認** | `background_tasks` に待つ処理（3-2）が残っていれば未完了 | ほぼ誤検知しない方向に外れる（外れる例は 3-2 の「待つ処理」の限界） |
 
 **`<task-notification>` は subagent 専用ではない。**`run_in_background` の Bash が終わったときも同じ封筒で届いた（3/3）。
 **「subagent の完了だけを見る」設計は取りこぼす。**封筒の中の `<task-id>` が
@@ -445,7 +445,7 @@ sample.txt の中身: `alpha` / `bravo` / `charlie` の3行（末尾改行あり
 ```
 
 **したがって continuo は、subagent の完了を待つために追加のプロンプトを送る必要が無い。**
-待っていれば `background_tasks` が空の `Stop` が来る。**これは turn の消費を無駄に増やさないという点で重要である。**
+待っていれば、待つ処理（3-2）が残っていない `Stop` が来る（Artifact の監視は待つ処理に数えない。issue #357）。**これは turn の消費を無駄に増やさないという点で重要である。**
 
 > **ただし、その `Stop` が最後とは限らない。**空配列の `Stop` は turn の途中にも出る（1-3）。
 > **`<task-notification>` が来ないことを確かめてから確定させる**（3-2）。
@@ -909,9 +909,9 @@ flowchart TB
     受け取っている    → 下の hook 側の規則で確定させる
 
 Stop hook を受け取ったとき:
-  background_tasks が空でない
+  待つ処理が残る（下の「待つ処理」）
     → まだ動いている。turn の終わりとしては扱わない
-    → **捨てずに、待ち時間を仕切り直して待ち直す。**待っていれば空の Stop が来る（1-7）
+    → **捨てずに、待ち時間を仕切り直して待ち直す。**待っていれば待つ処理が残らない Stop が来る（1-7）
       **捨てると、settle_ms が尽きた時点で「Stop hook が届かなかった」として pane を閉じる。**
       「まだ動いています」と名乗ってきた 2 秒後に殺すことになる
     → **待ち受けの窓がどれであっても捨てない。**空の Stop を受けたあとの settle_ms の窓も
@@ -926,12 +926,40 @@ Stop hook を受け取ったとき:
       残らない。案内すると、読んだ人は存在しない行を探しにいく
     → **原因に「JSON が途中で切れた」を挙げない。**切れた JSON は受け口が弾き、
       orchestrator まで届かない。この文面が出る時点で JSON は読めている
-  background_tasks が空配列
+  待つ処理が残っていない（空配列、または Artifact の監視だけ）
     → settle_ms（既定 2000）のあいだ待ち、
       <task-notification> で始まる UserPromptSubmit が来なければ turn の終わりとする
       来たら turn は続いている。待ち直す
-      **この窓では「background_tasks が空でない Stop」も待ち直しの材料である**（上記）
+      **この窓では「待つ処理が残る Stop」も待ち直しの材料である**（上記）
 ```
+
+**「待つ処理」の定義**（issue #357）。`background_tasks` の要素のうち、**Artifact の監視でないもの**である。
+この設計で「`background_tasks` が空」「空でない」と書くときは、待つ処理を数えて読む
+（`internal/orchestrator/runstate.go` の `waitsForTurnEnd`。turn の終わり・枠待ちの待ち直し・run を終える前の待ちが全部これを使う）。
+
+- **Artifact の監視を除く理由。**Artifact を publish すると（`ArtifactComments` で watch を張ったときも）、
+  Claude Code が `type` が `monitor` の監視を張る。**人間が止めるまで自分からは終わらない。**
+  待つと「待つ処理が残っていない `Stop`」が二度と来ず、表明した run が `In Progress` のまま残る
+  （2026-11-17 に5件。実測は docs/evidence/artifact_watch_20261126.md）。
+- **見分け方。**`type` が `monitor`、`command` が空、`description` が `live updates for artifact ` で始まる、の3つが揃うもの。
+  **種類だけでも `command` の有無だけでも見分けられない。**Monitor ツールの監視も `monitor` で、その `ws` の監視は `command` を持たない。
+  **説明の文の末尾では見分けない。**publish が張ると `(auto-armed on publish)`、`ArtifactComments` で張ると `(watch requested)` になる。
+- **採らなかった案。**
+
+  | 案 | 採らない理由 |
+  | --- | --- |
+  | 種類 `monitor` を全部待たない | Monitor ツールで CI などを待ちながら `working` を表明した run が、待たずに継続の指示を受け続け、`agent.max_dispatch_turns` で失敗へ落ちる |
+  | `command` の無い `monitor` を待たない | Monitor ツールの `ws` の監視は `command` を持たないので、上と同じことが起きる |
+  | 監視が残るあいだは継続の指示を送らない | Artifact の監視は終わらないので、枠明け・direct chat からの戻り・再着手も含め、指示が二度と届かない |
+  | 説明の文の末尾 `(auto-armed on publish)` で見分ける | `ArtifactComments` で張った監視を拾えない |
+  | プロンプトで「watch を止めろ」と指示する | エージェントが従ったときしか効かない |
+
+- **限界。**
+  - Claude Code がこの説明の文を変えると、見分けが外れて以前と同じ「待ち続ける」に戻る（今より悪くはならない）。**待ち直しのログの一覧に `monitor(<id>)` が出たまま、同じ `id` で30分以上 Status が動かなければ、見分けが外れている疑いがある**（Monitor ツールの `ws` の監視も正常なときに `monitor(<id>)` と出るので、一覧だけでは見分けられない。Monitor ツールの監視は30分で必ず終わる）。待ち直しのログは `Stop` 1件につき1行なので、Artifact の監視が残って `Stop` が来なければ、1行出たあとは何も出ない
+  - エージェントが Monitor ツールの `ws` の監視に同じ文で始まる説明を付けると、その監視を待たなくなる
+  - Artifact の監視が `<task-notification>` でエージェントを起こす場合（測っていない）、turn の終わりから継続の指示を送るまでの数秒にそれが届くと、continuo が送る指示とぶつかりうる。送る前に `agent_status` を確かめるのは direct chat から戻ったときと枠明けだけである
+  - 説明の文が利用者の言語や環境で変わらないかは、測っていない。外れてもこの節の1つ目の限界と同じになる
+
 
 **`<task-notification>` が来るかどうかが分かれ目である。**
 途中の `Stop` では 0.033〜0.037 秒後に来た（8/8）。最終 `Stop` の後に来るのは
@@ -1582,11 +1610,11 @@ sequenceDiagram
     loop turn が終わるたび
         Note over CC: 作業の区切りがついたら<br/>最終応答に CONTINUO-STATUS の1行を書く
         CC->>HKR: Stop hook（SubagentStop も同じ受け口へ届く）
-        alt background_tasks が空でない
+        alt 待つ処理が残る
             Note over ORC: turn の終わりとしては扱わない
         else background_tasks の項目が欠けている
             Note over ORC: turn の終わりとみなさない<br/>連続したら stall 検知へ
-        else background_tasks が空配列
+        else 待つ処理が残っていない
             Note over ORC: settle_ms 待つ<br/>task-notification が来たら turn は続く
             HKR->>ORC: 満了した ＝ turn が終わった
             ORC->>BOARD: 読む：Status を取り直す
@@ -2364,14 +2392,14 @@ agent_transcript_path  : …/00000000-0000-4000-8000-000000000007/subagents/agen
 同じ文字列だった）。**だから2つを1つの集合にまとめてよい。**
 **`agent_type` が空文字の `SubagentStop` は数えない**（1-3。同じ規則をこの集合にも当てる）。
 **`background_tasks` からは `type` が `subagent` のものだけを取る**（`shell` はこの節の話ではない）。
-**`status` では絞らない。**3-2 の「空でなければ未完了」に、新しい判断を足さない。
+**`status` では絞らない。**3-2 の判定は「待つ処理が残っていれば未完了」で、`status` を見ない。
 
 **印を下ろす契機は3つある。立てる側が2本あるので、下ろす側も両方に効かせる。**
 
 | 契機 | どちらの集合を下ろすか |
 | --- | --- |
 | **`SubagentStop` を受けた** | **両方から、その `agent_id` を外す** |
-| `background_tasks` が空の `Stop` を受けた | 両方とも空へ戻す |
+| 待つ処理が残っていない `Stop`（3-2）を受けた | 両方とも空へ戻す |
 | turn を送る | 両方とも空へ戻す |
 
 **`SubagentStop` で `background_tasks` 側も外す理由。****`SubagentStop` 自身が
@@ -2381,7 +2409,7 @@ agent_transcript_path  : …/00000000-0000-4000-8000-000000000007/subagents/agen
 **そうなると、終わったものを走行中と数えて猶予いっぱい待ち、
 「書きかけの変更が残っている可能性があります」と事実でないことを通知に書く。**
 
-**空の `Stop` で空へ戻す理由。**`background_tasks` が空なのは「1つも走っていない」という
+**待つ処理が残っていない `Stop` で空へ戻す理由。**待つ処理が残っていないのは「走っている subagent が1つも無い」という
 Claude Code 自身の申告であり（1-7 / 3-2）、こちらの数え方より確かである。
 **`SubagentStop` を1件取りこぼしただけで印が永久に残る**のを防ぐ。
 
@@ -3741,7 +3769,7 @@ transcript を読まない（3-2）。**この項目を落として困るのは�
 #### いつ読むか
 
 **どの `Stop` から読むか。1つの turn の中で `Stop` は複数回発火する**（1-3 の実測）。
-`background_tasks` が空でない `Stop` は「まだ動いている」として何もしない規則なので（3-2）、
+待つ処理が残る `Stop` は「まだ動いている」として何もしない規則なので（3-2）、
 **そこで読んでも意味がない。**
 
 **turn が終わったと判定した時点で、1回だけ読む**（3-2）。
@@ -10994,7 +11022,7 @@ turn の終わりを決められず、**`settle_ms` の窓が閉じた瞬間に 
 | `idle` / `done` / `blocked` / `unknown` | これまでどおり `turnEnded` |
 | **読めなかった** | **`turnEnded`。**待ちに倒すと、herdr が答えない間ずっと turn が終わらない |
 
-**`working` は推測である。**`background_tasks` が空でない `Stop` は Claude Code 自身の申告だが、
+**`working` は推測である。**待つ処理が残る `Stop` は Claude Code 自身の申告だが、
 こちらは herdr の見え方から当てているだけで、**遅い `Stop` hook が走っているだけでも `working` に見える。**
 **だから出口を1つ置く。**待ち直している間は **`settle_ms` ごとに `agent.get` を読み**、
 `Stop` が来ないままエージェントが動いていなければ、**推測が外れたものとして `turnEnded` を返す。**
@@ -11162,9 +11190,9 @@ run の終わりでは1度も見ずに pane を閉じている。**走ってい�
 
 | 申告と状態 | どうするか |
 | --- | --- |
-| 申告が空 | そのまま進む |
+| 待つ処理（3-2）が無い（Artifact の監視だけが残るときも） | そのまま進む |
 | **確認の画面で止まっている** | **待たない**（新しい `Stop` は二度と来ない） |
-| それ以外 | 申告が空になるまで `claude.poll_wait_ms` を上限に待つ |
+| それ以外 | 待つ処理が無くなるまで `claude.poll_wait_ms` を上限に待つ |
 
 **待たない条件を1つだけ置く理由。**申告が入れ替わるのは新しい `Stop` を受けたときだけであり
 （`noteHook`）、**`blocked` で止まった Claude Code は `Stop` を二度と出さない。**
@@ -11195,11 +11223,17 @@ direct chat の担当者が替わった（`letGoOfDirectChatAsync`） / 枠の�
 
 ### 3-81b. 種類で絞らない控えを、3-11 の控えとは別に持つ
 
+**待つかどうかは別に持つ。**控えは種類で絞らないが、待たない処理（Artifact の監視。3-2 の「待つ処理」）には
+待たない印を付けて持つ。**待つ判断はこの印で決め、記録（pane を閉じる前のログ・引き渡しの通知）には待たない処理も載せる**
+（issue #236 が求めた「何を道連れにしたか」を残すため。issue #357）。Artifact の監視は固定の表示名 `artifact-watch` で載せる
+（説明の文には非公開の Artifact の URL が入っているため）。**Artifact の監視だけが残るとき、pane を閉じる前のログは WARN でなく Info にする。**
+引き渡しの通知の上限（5件）では、待つ処理を先に並べる。
+
 **言いたいこと。**3-11 の subagent の控えは `subagent` だけを取る。**3-81 の判定は
 turn の終わりと同じでなければならないので、それでは足りない。**別に持つ。
 
-**`type` で絞らない理由。**3-2 の判定は「`background_tasks` が空でなければ未完了」であって
-種類を見ていない。**道連れになった実例の1つは `type` が `shell`**（`run_in_background` の Bash）である。
+**`type` で絞らない理由。**3-2 の判定は「待つ処理が残っていれば未完了」であって、
+`subagent` だけを見ているのではない。**道連れになった実例の1つは `type` が `shell`**（`run_in_background` の Bash）である。
 
 **3-11 の控えはそのまま残す。**あちらは `agent_id` から subagent の記録のパスを
 組み立てるのに使っており、**`shell` を混ぜると存在しないパスを人間へ案内することになる。**
@@ -11214,8 +11248,8 @@ turn の終わりと同じでなければならないので、それでは足り
 **控えの側で均すと、backtick を含む `id` や48文字を超える `id` が二度と外れない。**
 **均すのは、ログとコメントへ載せるときである。**
 
-**これだけでは、この経路の被害は止まらない。**`turnEnded` は「`background_tasks` が空の `Stop`」を
-通った先にしかなく、**その `Stop` が控えを空へ戻している**（`noteHook`）。
+**これだけでは、この経路の被害は止まらない。**`turnEnded` は「待つ処理が残っていない `Stop`」を
+通った先にしかなく、**その `Stop` が待つ処理の控えを空にしている**（`noteHook`。Artifact の監視だけは記録のために残る）。
 **つまり、いちばん多い「表明して完了した道」では、ほぼ必ず待たない。**
 **申告が空のまま道連れになる経路を止めるのは 3-80 である。**
 
@@ -17228,7 +17262,7 @@ GitHub API を**任意の回数だけ呼ばせられ**、枠を使い切ると**
 **受け入れの基準は `SPEC.md` 第17節から採る。**ただし第10節（Codex のプロトコル）に対応する 17.5 はほぼ全部が適用外になる。代わりに次を足す。
 
 - hook が届かないときに stall として扱えること
-- `background_tasks` が空でない `Stop` を turn の終わりとみなさないこと
+- 待つ処理（3-2）が残る `Stop` を turn の終わりとみなさないこと。Artifact の監視だけが残る `Stop` は turn の終わりとみなすこと
 - **着手の途中のどの段で落としても、同じ worktree で Claude Code が2つ立たないこと**（3-16）
 - **worktree の身元ファイルだけから、run 中の issue を復元できること**（3-18）
 

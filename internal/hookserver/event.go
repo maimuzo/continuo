@@ -32,8 +32,8 @@ type HookEvent struct {
 
 	// BackgroundTasks は Stop / SubagentStop にだけ入る。
 	// 「項目が欠けている」（nil）と「空配列」（長さ0の非 nil）を区別するためポインタにする。
-	// 設計 3-2 の判定は、欠けているときを「判定不能」、空配列のときを
-	// 「settle_ms 待って turn の終わりとする」と別扱いにしているため、
+	// 設計 3-2 の判定は、欠けているときを「判定不能」、待つ処理が残っていないとき
+	// （空配列か、Artifact の監視だけ）を「settle_ms 待って turn の終わりとする」と別扱いにしているため、
 	// この区別を潰してはならない。
 	BackgroundTasks *[]BackgroundTask `json:"background_tasks"`
 	StopHookActive  bool              `json:"stop_hook_active"`
@@ -63,21 +63,24 @@ type HookEvent struct {
 
 // BackgroundTask は Stop / SubagentStop の background_tasks の要素である。
 //
-// 項目は docs/evidence/hooks_probe_20260817.jsonl の実測に合わせてある。
-// 実測で出た形は2種類である。
+// 項目は docs/evidence/hooks_probe_20260817.jsonl と docs/evidence/artifact_watch_20261126.md の
+// 実測に合わせてある。実測で出た形は次のとおりである。
 //
 //	{"id":"a1f9f743842d397e1","type":"subagent","status":"running","description":"ディレクトリ調査","agent_type":"Explore"}
 //	{"id":"bmr1ksf9i","type":"shell","status":"running","description":"45秒スリープをバックグラウンド実行","command":"sleep 45"}
+//	{"id":"bn06jr7p0","type":"monitor","status":"running","description":"240秒待機後に done を出力","command":"sleep 240; echo done"}
+//	{"id":"ssrj9og7a","type":"monitor","status":"running","description":"live updates for artifact https://claude.ai/artifact/… (auto-armed on publish)"}
 //
-// 判断に使うのは「空かどうか」だけである（設計 1-3）。
-// 項目を全部持つのは、記録とダッシュボード表示のためである。
+// **最後の1つは Artifact の監視で、自分からは終わらない。**turn の終わりを待つかは
+// `type` と `command` と `description` で決める（設計 3-2 の「待つ処理」。orchestrator の `waitsForTurnEnd`）。
+// 残りの項目を持つのは、記録とダッシュボード表示のためである。
 type BackgroundTask struct {
 	ID          string `json:"id"`
-	Type        string `json:"type"`   // "subagent" / "shell"
+	Type        string `json:"type"`   // "subagent" / "shell" / "monitor"
 	Status      string `json:"status"` // "running" など
 	Description string `json:"description"`
 	AgentType   string `json:"agent_type"` // type == "subagent" のときだけ入る
-	Command     string `json:"command"`    // type == "shell" のときだけ入る
+	Command     string `json:"command"`    // type == "shell" と、コマンドを見張る Monitor ツールの監視のときだけ入る
 }
 
 // HookSink は hookserver が hook を届ける先である。orchestrator が実装する。
