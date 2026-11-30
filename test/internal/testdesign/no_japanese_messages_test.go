@@ -77,7 +77,7 @@ var japaneseAllowance = map[string]int{
 	// **issue #262 で2件増やした**（60分の打ち切りの文面の1行目に足す使用率の1文。`quotaSentenceForStall`）。
 	// 打ち切りの文面（`stalledReason`）の枠はまだ日本語で直に書いてある。
 	// **ここだけ資源へ移すと、1つの文面の中で英語と日本語が混ざる。**
-	"internal/orchestrator": 29,
+	"internal/orchestrator": 28,
 	// ダッシュボードの組み立ての誤り。
 	"internal/server": 3,
 	// `continuo setup` の対話。

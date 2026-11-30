@@ -137,18 +137,35 @@ func TestPathClueOf_置き場所からissueの番号を切り出す(t *testing.T
 //
 // 成功条件: 「中を調べる」「控える」「消す」の3行が、この順で出ること。
 func TestNextSteps_調べ方と控え方を消し方より先に出す(t *testing.T) {
-	steps := workspace.NextSteps("/tmp/wt/188", "https://github.com/octocat/hello-world/issues/188")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: x\n"), 0o600); err != nil {
+		t.Fatalf(".git を置けない: %v", err)
+	}
+	steps := workspace.NextSteps(dir, "https://github.com/octocat/hello-world/issues/188")
 	if len(steps) != 3 {
 		t.Fatalf("案内が3行でない: %+v", steps)
 	}
-	if !strings.Contains(steps[0], "ls -la /tmp/wt/188") || !strings.Contains(steps[0], "git -C /tmp/wt/188") {
+	if !strings.Contains(steps[0], "ls -la "+dir) || !strings.Contains(steps[0], "git -C "+dir) {
 		t.Fatalf("1行目に中の調べ方が無い: %q", steps[0])
 	}
-	if !strings.Contains(steps[1], "cp -a /tmp/wt/188") {
+	if !strings.Contains(steps[1], "cp -a "+dir) {
 		t.Fatalf("2行目に控え方が無い: %q", steps[1])
 	}
 	if !strings.Contains(steps[2], "continuo abandon --force https://github.com/octocat/hello-world/issues/188") {
 		t.Fatalf("3行目に消し方が無い: %q", steps[2])
+	}
+}
+
+// 目的: `.git` が無い worktree に、必ず失敗する `git status` を案内しないことを確認する（issue #359）。
+//
+// 与える情報: `.git` の無いディレクトリ。
+//
+// 成功条件: 1行目に `ls -la` があり、`git -C` が無いこと。
+func TestNextSteps_gitが無いときはgitstatusを案内しない(t *testing.T) {
+	dir := t.TempDir()
+	steps := workspace.NextSteps(dir, "https://github.com/octocat/hello-world/issues/188")
+	if !strings.Contains(steps[0], "ls -la "+dir) || strings.Contains(steps[0], "git -C") {
+		t.Fatalf("1行目が `.git` の無い状態に合っていない: %q", steps[0])
 	}
 }
 

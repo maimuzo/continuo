@@ -434,6 +434,9 @@ type fixtureOptions struct {
 	// **nil なら loop.Inline を使う**（押さえは効かない）。押さえの振る舞いを確かめる
 	// テストだけが、起動した本物の loop を渡す。
 	Loop loop.Runner
+	// DirAccess と RemoveAll は、消し切れるかの確かめの差し替えである（nil なら本物）。
+	DirAccess workspace.DirAccessFunc
+	RemoveAll func(path string) error
 }
 
 // newFixture はテスト用の Manager を組み立てる。
@@ -492,6 +495,8 @@ func newFixture(t *testing.T, opts fixtureOptions) *managerFixture {
 		GhqList:      ghqList,
 		SettingsRoot: settingsRoot,
 		Logger:       opts.Logger,
+		DirAccess:    opts.DirAccess,
+		RemoveAll:    opts.RemoveAll,
 	})
 	if err != nil {
 		t.Fatalf("workspace.New に失敗した: %v", err)

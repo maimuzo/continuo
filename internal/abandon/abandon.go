@@ -1131,6 +1131,10 @@ func (r *runner) remove(ctx context.Context, worktreePath string, leftover *work
 	})
 	if err != nil {
 		fmt.Fprintln(r.errOut, i18n.T(i18n.KeyAbandonErrCleanup, worktreePath, err))
+		if ctx.Err() == nil {
+			// 中断したときは、直す原因が無い。
+			r.printRetrySteps(workspace.GuidanceInput{WorktreePath: worktreePath, Err: err})
+		}
 		return ExitStopped
 	}
 	if !result.Removed {
@@ -1138,6 +1142,9 @@ func (r *runner) remove(ctx context.Context, worktreePath string, leftover *work
 		for _, reason := range result.Reasons {
 			fmt.Fprintln(r.errOut, i18n.T(i18n.KeyAbandonDeferredReason, reason))
 		}
+		r.printRetrySteps(workspace.GuidanceInput{
+			WorktreePath: worktreePath, Kinds: result.Kinds, Undeletable: result.Undeletable,
+		})
 		return ExitStopped
 	}
 
@@ -1178,6 +1185,19 @@ func (r *runner) remove(ctx context.Context, worktreePath string, leftover *work
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonLeftover, left))
 	}
 	return ExitOK
+}
+
+// printRetrySteps は、消せずに止まったときに次の手を画面へ出す。
+//
+// **Status を戻す道は出さない。**着手を取り消したい issue を作業中の Status へ戻すと、
+// 動いている継続監視がもう一度着手する。**出すのは、原因を直して同じコマンドを叩き直すことだけである。**
+//
+// in: 手順を組む材料。
+func (r *runner) printRetrySteps(in workspace.GuidanceInput) {
+	for _, step := range append(in.FirstSteps(), in.PermissionSteps()...) {
+		fmt.Fprintln(r.errOut, step)
+	}
+	fmt.Fprintln(r.errOut, i18n.T(i18n.KeyAbandonRetryHint))
 }
 
 // moveStatus は片付けたあとの Status を決める（段5）。
@@ -1394,6 +1414,15 @@ func (r *runner) printPlan(ctx context.Context, leftover *workspace.Leftover) {
 	// 何を調べられなかったのかと、git が何と言ったのかをそのまま見せる。
 	for _, reason := range leftover.Undetermined {
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonPlanUndetermined, reason))
+	}
+
+	// **消し切れないものは、消す前に見せる。**残っていれば `--force` でも止まる（issue #359）。
+	for _, u := range leftover.Undeletable {
+		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonUndeletable, workspace.UndeletableReason(u)))
+	}
+
+	if leftover.UndeletableUnknown {
+		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonUndeletable, i18n.T(i18n.KeyOrchestratorUncleanableScan)))
 	}
 
 	if r.parkDeferred {

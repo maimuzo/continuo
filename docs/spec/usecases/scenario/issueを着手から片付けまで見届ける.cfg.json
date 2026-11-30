@@ -3,7 +3,7 @@
   "usecase_name": "issueを着手から片付けまで見届ける",
   "source": {
     "file": "docs/spec/usecases/scenario/issueを着手から片付けまで見届ける.rucm.md",
-    "rucm_block_sha256": "dfc497477153ac877e82db7badd94ef63cdf515d192ffdace4772fe641c959bb"
+    "rucm_block_sha256": "fe79d726fd81cbcf565bba952cefed4bd8b4a26e2ce38c008440a6294128fbbd"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -17,7 +17,7 @@
           10
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。issue の Status は cleanup.on_states の選択肢のままである。次の巡回が片付けをやり直す。"
+      "postcondition": "worktree は残っている。branch は残っている。次の巡回が片付けをやり直す。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。"
     },
     "判断の依頼": {
       "when": "エージェントが応答の最後に判断を仰ぐ表明を書いた場合",
@@ -946,7 +946,7 @@
       "id": "P002",
       "terminal": "cycle",
       "terminal_flow": "片付けの見送り",
-      "postcondition": "worktree は残っている。branch は残っている。issue の Status は cleanup.on_states の選択肢のままである。次の巡回が片付けをやり直す。",
+      "postcondition": "worktree は残っている。branch は残っている。次の巡回が片付けをやり直す。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",

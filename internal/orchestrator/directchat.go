@@ -753,15 +753,14 @@ func (o *Orchestrator) writeDirectChatFailure(ctx context.Context, issue tracker
 // allowed: 書いてよい、取り直した値。
 // 戻り値の1つ目: 拒否リスト。
 // 戻り値の2つ目: 選択肢の写しが空なら false（**呼び出し側は書かない**。起動直後に写しが取れていないとき）。
-func (o *Orchestrator) statusesOtherThan(allowed string) ([]string, bool) {
+func (o *Orchestrator) statusesOtherThan(allowed ...string) ([]string, bool) {
 	options := o.tracker.StatusOptionNames()
 	if len(options) == 0 {
 		return nil, false
 	}
-	want := strings.TrimSpace(allowed)
 	blocked := make([]string, 0, len(options)+1)
 	for _, opt := range options {
-		if strings.EqualFold(strings.TrimSpace(opt), want) {
+		if containsFold(allowed, opt) {
 			continue
 		}
 		blocked = append(blocked, opt)

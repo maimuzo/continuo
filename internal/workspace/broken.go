@@ -122,8 +122,13 @@ func (b BrokenWorktree) What(identityFileName string) string {
 // issueURL: `continuo abandon --force` に渡す issue の URL。**空でもよい。**
 // 戻り値: 人間が上から順に実行できる3行。
 func NextSteps(worktreePath, issueURL string) []string {
+	inspect := i18n.T(i18n.KeyWorkspaceBrokenStepInspect, worktreePath, worktreePath)
+	if !gitDirExists(worktreePath) {
+		// **`.git` が無ければ `git status` は必ず失敗する。**効かない手順を案内しない（issue #359）。
+		inspect = i18n.T(i18n.KeyWorkspaceBrokenStepInspectNoGit, worktreePath)
+	}
 	steps := []string{
-		i18n.T(i18n.KeyWorkspaceBrokenStepInspect, worktreePath, worktreePath),
+		inspect,
 		i18n.T(i18n.KeyWorkspaceBrokenStepBackup, worktreePath),
 	}
 	if issueURL == "" {

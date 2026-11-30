@@ -76,7 +76,7 @@ FetchIssueByIdentifier(ctx, "octocat/hello-world#45") → (Issue, bool, error)
 - [x] **空きスロットの検査が、印を付ける前に走る**（段-1）
 - [x] **`Ready` と `In Progress` の両方を候補にする。**片方だけだと再起動後に取り残される
 - [x] **既に印を持っている issue を dispatch しない**
-- [x] **Status を書く前に、必ず ID 指定で取り直す。`terminal_states` に入っていたら書かない**（設計 3-4）
+- [x] **Status を書く前に、必ず ID 指定で取り直す。`terminal_states` に入っていたら書かない**（例外は、片付けられない worktree の issue を `failure_state` へ動かすときだけ。設計 3-9 の手順2c）（設計 3-4）
   - **`active_states` で絞らない。**グループの issue は `Ice Box` にあるので、絞ると1件も反映されない
 - [x] **turn の終わりを 1-3 の判定で確定する**（herdr の待ち受けが主、`<task-notification>` の検出が従）
 - [x] **turn が終わってから 0.5 秒待って transcript を読む。**見つからなければ **0.1 秒間隔で最大5回**読み直す

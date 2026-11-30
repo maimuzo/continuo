@@ -2086,6 +2086,8 @@ type fixtureOptions struct {
 	// **セッションを採番したテストが軒並み「記録が無い」側へ倒れる**（設計 3-3c）。
 	// **「記録が無いときにどうなるか」を確かめるテストだけが、これを真にする。**
 	SkipSessionTranscripts bool
+	// RemoveAll は worktree の実体を消す関数の差し替えである。nil なら本物を使う。
+	RemoveAll func(path string) error
 }
 
 // newFixture はテスト用の Orchestrator を組み立てる。
@@ -2214,6 +2216,7 @@ func newFixture(t *testing.T, opts fixtureOptions) *fixture {
 			return repo.Dir, nil
 		},
 		SettingsRoot: settingsRoot,
+		RemoveAll:    opts.RemoveAll,
 	})
 	if err != nil {
 		t.Fatalf("workspace.New に失敗した: %v", err)

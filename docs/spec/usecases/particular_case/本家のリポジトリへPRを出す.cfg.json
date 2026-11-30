@@ -3,7 +3,7 @@
   "usecase_name": "本家のリポジトリへPRを出す",
   "source": {
     "file": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.rucm.md",
-    "rucm_block_sha256": "8e54dfd8892dfc5e46a578ba9fe3f5a406634e3768ba5b36c52341453519acfd"
+    "rucm_block_sha256": "66feeb62880a3f7ca9e373f53e76c5bd0751496a1774ee437e1bf2bb0d26f832"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -62,7 +62,7 @@
           31
         ]
       },
-      "postcondition": "worktree は残っている。issue の branch は残っている。issue の Status は変わっていない。失うものが残っていて見送った場合は、issue に片付けを見送った理由のコメントが1件ある。次の巡回が片付けをやり直し、コメントは重ねて書かない。"
+      "postcondition": "worktree は残っている。issue の branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。3回に満たなければ Status は変わっておらず、次の巡回が片付けをやり直す。"
     },
     "本家のPRを出せない": {
       "when": "エージェントが本家のリポジトリへ PR を出せない場合",
@@ -967,7 +967,7 @@
       "id": "P002",
       "terminal": "cycle",
       "terminal_flow": "片付けの見送り",
-      "postcondition": "worktree は残っている。issue の branch は残っている。issue の Status は変わっていない。失うものが残っていて見送った場合は、issue に片付けを見送った理由のコメントが1件ある。次の巡回が片付けをやり直し、コメントは重ねて書かない。",
+      "postcondition": "worktree は残っている。issue の branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。3回に満たなければ Status は変わっておらず、次の巡回が片付けをやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1410,7 +1410,7 @@
       "id": "P008",
       "terminal": "cycle",
       "terminal_flow": "片付けの見送り",
-      "postcondition": "worktree は残っている。issue の branch は残っている。issue の Status は変わっていない。失うものが残っていて見送った場合は、issue に片付けを見送った理由のコメントが1件ある。次の巡回が片付けをやり直し、コメントは重ねて書かない。",
+      "postcondition": "worktree は残っている。issue の branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントがあり、Status は tracker.failure_state である。3回に満たなければ Status は変わっておらず、次の巡回が片付けをやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",

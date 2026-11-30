@@ -38,8 +38,7 @@ type CleanupResult struct {
 	// **cleanup.enabled が false のときも真になる**（3-9 の手順5）。
 	// 「設定で無効にしてある」も見送りの一種であり、Reasons にその旨が入る。
 	// **Reasons が空でないのに Deferred が偽、という状態は作らない。**
-	// 呼び出し側は ShouldComment で「issue へ書くべき見送り」だけを選ぶ
-	// （設定で無効のときは偽になるので、コメントは出ない）。
+	// **知らせるかどうかは、巡回が続いた回数で決める**（設計 3-9 の手順2c。設定で無効のときは数えない）。
 	Deferred bool
 	// Reasons は見送った理由である（人間が読む文。issue のコメントとログに出す）。
 	Reasons []string
@@ -80,14 +79,16 @@ type CleanupResult struct {
 	// `continuo abandon` は Logger を渡さないので、**ログに書いても誰も読めない。**
 	// **continuo が `.git` の中のファイルを1つ消したことを、人間が知る手立てを残す。**
 	Notices []string
-	// ShouldComment は、この見送りを issue へコメントすべきかどうかである。
-	// **身元ファイルの CleanupDeferredAt がゼロ値のときだけ true になる**（3-9 の手順2c）。
-	// 真のときだけ orchestrator がコメントし、**投稿に成功したあとで**
-	// MarkCleanupDeferred を呼ぶ。投稿の前に書くと、投稿が失敗したときに
-	// コメントが永久に出なくなる。
-	ShouldComment bool
 	// Identity は読み取った身元ファイルである。コメント本文の組み立てに使う。
 	Identity *Identity
+	// Kinds は見送った理由の種類である（Reasons と対にはならない。手順を選ぶのに使う）。
+	Kinds []DeferKind
+	// Undeletable は、continuo の利用者では中を消せないディレクトリである（手順2e）。
+	Undeletable []Undeletable
+	// DirtyEntries は、未コミットで見送ったときの項目の相対パスである。
+	DirtyEntries []string
+	// DirtyMore は、DirtyEntries が途中で切れているかどうかである。
+	DirtyMore bool
 }
 
 // CleanupRequest は片付けの入力である。
@@ -156,13 +157,16 @@ func (m *Manager) ShouldCleanup(state string) bool {
 //	   段4 段1 が偽で upstream も base も無ければ、判定できないので消さない
 //	2d workspace_hooks.before_remove を、消す前の worktree を cwd にして実行する
 //	   （失敗しても記録して続ける）
+//	2e 消し切れるかを確かめる。中を消せないディレクトリがあれば、何も消さずに見送る
+//	   （`--force` でも。「消してよいか」ではなく「消し切れるか」の確かめである。issue #359）
 //	3  herdr の worktree.remove を workspace の ID で呼ぶ（path でも branch でもない）
 //	3b continuo が開かせたリポジトリの親 workspace を、条件を満たすときだけ閉じる
 //	4  branch は herdr が消さないので git branch -D を自分で叩く
 //
 // **worktree の workspace に対して workspace.close を呼ばない。**worktree.remove の
 // 応答に workspace が入り、workspace ごと閉じられる。
-// **閉じるのはリポジトリの親 workspace だけである**（段3b。issue #19）。
+// **閉じるのは、リポジトリの親 workspace（段3b。issue #19）と、見送ったときの、検算のために
+// いま開いた workspace だけである**（段2e。closeOpenedWorkspace）。
 //
 // **`req.Force` が真なら、手順2 と 2b と cleanup.enabled を飛ばす**
 // （`continuo abandon --force` だけが渡す。CleanupRequest.Force を見よ）。
@@ -180,9 +184,8 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 	if !m.cfg.Cleanup.Enabled && !req.Force {
 		// 「設定で無効」も見送りである。Reasons だけを埋めて Deferred を偽のままにすると、
 		// 呼び出し側が「消した」「見送った」「無効」を戻り値から区別できない。
-		// **issue へのコメントは出さない**（人間が自分で無効にしたのだから知っている）。
+		// **issue へは知らせない**（人間が自分で無効にしたのだから知っている）。
 		result.Deferred = true
-		result.ShouldComment = false
 		result.Reasons = append(result.Reasons, "cleanup.enabled が false なので片付けを行いません")
 		return result, nil
 	}
@@ -231,26 +234,37 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 
 	// **`--force` のときは見送りの判定を通さない。**通すと、判定に使う git を
 	// 起動するだけ遅くなり、結果は使われない（下の分岐が Force で無効になる）。
-	var reasons []string
-	gitUnavailable := false
+	var check leftoverCheck
 	if !req.Force {
-		reasons, gitUnavailable = m.leftoverReasons(ctx, req)
+		check = m.leftoverReasons(ctx, req)
+		if err := ctx.Err(); err != nil {
+			// **取り消しを「git が答えない」と取り違えない。**止める途中の失敗は、worktree の状態ではない。
+			return nil, err
+		}
 	}
-	if len(reasons) > 0 {
+	if len(check.reasons) > 0 {
 		result.Deferred = true
-		result.Reasons = reasons
-		result.ShouldComment = identity.CleanupDeferredAt.IsZero()
-		if gitUnavailable {
+		result.Reasons = check.reasons
+		result.Kinds = check.kinds
+		result.DirtyEntries = check.dirty
+		result.DirtyMore = check.dirtyMore
+		if check.has(DeferGitUnavailable) {
 			// **この worktree は壊れている。**continuo は二度と自分では片付けられないので、
 			// 見送りの理由だけでなく、**人間が次に何をすべきか**を必ず添える（設計 3-49）。
 			result.NextSteps = NextSteps(resolvedPath, identity.IssueURL)
+			// **消し切れないものが残っていれば、`abandon --force` も止まる。**先にすることを前へ置く（issue #359）。
+			if scan, scanErr := m.scanDeletable(ctx, resolvedPath); scanErr == nil && len(scan.undeletable) > 0 {
+				steps := GuidanceInput{WorktreePath: resolvedPath, Undeletable: scan.undeletable}.PermissionSteps()
+				// 調べる・控えるのあと、消すの前に置く。
+				last := len(result.NextSteps) - 1
+				result.NextSteps = append(append(append([]string{}, result.NextSteps[:last]...), steps...), result.NextSteps[last])
+			}
 		}
 		m.logger.Warn("worktree を消さずに残しました",
 			"worktree", resolvedPath,
 			"issue", identity.IssueIdentifier,
-			"reasons", fmt.Sprint(reasons),
-			"next_steps", fmt.Sprint(result.NextSteps),
-			"should_comment", result.ShouldComment)
+			"reasons", fmt.Sprint(check.reasons),
+			"next_steps", fmt.Sprint(result.NextSteps))
 		return result, nil
 	}
 
@@ -266,9 +280,10 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 	// ErrCloneBusy で戻る）。**ここより前の処理は、封じ込め検査・身元ファイルの読み取り・
 	// リポジトリの検算・見送りの判定・branch の検算で、どれも何も消さない。**
 	var workspaceID string
+	var opened bool
 	resolve := func(ctx context.Context) error {
 		var err error
-		workspaceID, err = m.resolveWorkspaceID(ctx, resolvedPath, repoDir, identity)
+		workspaceID, opened, err = m.resolveWorkspaceID(ctx, resolvedPath, repoDir, identity)
 		return err
 	}
 	// **`create_via_herdr` が偽なら loop に積まない。**`worktree.open` を1度も呼ばないので守るものが無く、
@@ -291,8 +306,45 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 			"worktree", resolvedPath, "error", err)
 	}
 
+	// 2e: 消し切れるかを確かめる。**before_remove のあとで調べる**（そこで片付ける人がいるため）。
+	scan, err := m.scanDeletable(ctx, resolvedPath)
+	if err != nil {
+		m.closeOpenedWorkspace(context.WithoutCancel(ctx), workspaceID, opened)
+		return nil, err
+	}
+	m.dropEmptyUnreadable(resolvedPath, &scan)
+	if len(scan.undeletable) == 0 && len(scan.fixable) > 0 {
+		// **足したあとに調べ直す。**足しても書けないもの（変更不可の印など）が残れば、消し始めない。
+		m.addOwnerWrite(resolvedPath, scan.fixable)
+		if scan, err = m.scanDeletable(ctx, resolvedPath); err != nil {
+			m.closeOpenedWorkspace(context.WithoutCancel(ctx), workspaceID, opened)
+			return nil, err
+		}
+		for _, rel := range scan.fixable {
+			scan.undeletable = append(scan.undeletable, Undeletable{Rel: rel, Own: true})
+		}
+	}
+	if len(scan.undeletable) > 0 {
+		m.closeOpenedWorkspace(ctx, workspaceID, opened)
+		result.Deferred = true
+		result.Kinds = []DeferKind{DeferUndeletable}
+		result.Undeletable = scan.undeletable
+		for i, u := range scan.undeletable {
+			if i >= reasonLimit {
+				result.Reasons = append(result.Reasons, fmt.Sprintf("… (%d)", len(scan.undeletable)-i))
+				break
+			}
+			result.Reasons = append(result.Reasons, UndeletableReason(u))
+		}
+		m.logger.Warn("worktree を消さずに残しました（continuo の利用者では中を消せないディレクトリがあります）",
+			"worktree", resolvedPath,
+			"issue", identity.IssueIdentifier,
+			"reasons", fmt.Sprint(result.Reasons))
+		return result, nil
+	}
 	// 3: worktree を消す。
 	if err := m.removeWorktree(ctx, result, workspaceID, repoDir, resolvedPath); err != nil {
+		m.restoreIdentity(resolvedPath, identity)
 		return nil, err
 	}
 
@@ -414,17 +466,18 @@ func (m *Manager) effectiveBase(requested normalize.SafeName, identity *Identity
 // 戻り値の1つ目: 消してよい herdr workspace の ID。
 // **herdr.worktree.create_via_herdr が偽なら空文字**（herdr を使わないので要らない）。
 // **herdr が答えられなかった場合も空文字である。**
-// 戻り値の2つ目: herdr のクライアントが無い場合・**herdr が別のパスを答えた場合**のエラー。
+// 戻り値の2つ目: この呼び出しが workspace を新しく開いたかどうか（前から開いていれば false）。
+// 戻り値の3つ目: herdr のクライアントが無い場合・**herdr が別のパスを答えた場合**のエラー。
 func (m *Manager) resolveWorkspaceID(
 	ctx context.Context,
 	worktreePath, repoDir string,
 	identity *Identity,
-) (string, error) {
+) (string, bool, error) {
 	if !m.cfg.Herdr.Worktree.CreateViaHerdr {
-		return "", nil
+		return "", false, nil
 	}
 	if m.herdr == nil {
-		return "", fmt.Errorf("herdr.worktree.create_via_herdr が真ですが herdr のクライアントが設定されていません")
+		return "", false, fmt.Errorf("herdr.worktree.create_via_herdr が真ですが herdr のクライアントが設定されていません")
 	}
 
 	focus := false
@@ -436,19 +489,19 @@ func (m *Manager) resolveWorkspaceID(
 	if err != nil {
 		m.logger.Warn("herdr の worktree.open が断ったので、workspace の一覧から探し直します",
 			"worktree", worktreePath, "error", err)
-		return m.fallbackWorkspaceID(ctx, worktreePath), nil
+		return m.fallbackWorkspaceID(ctx, worktreePath), false, nil
 	}
 	if opened.Worktree.Path != "" && !samePath(opened.Worktree.Path, worktreePath) {
 		// **これは「答えられない」ではなく「別の相手を答えた」である。**
 		// 落とさずに進むと、無関係の workspace を消すことになる。
-		return "", i18n.Errorf(
+		return "", false, i18n.Errorf(
 			i18n.KeyWorkspaceResolveWorkspaceIDPathMismatch, opened.Worktree.Path, worktreePath)
 	}
 	workspaceID := opened.Workspace.WorkspaceID
 	if workspaceID == "" {
 		m.logger.Warn("herdr の worktree.open が workspace の ID を返さなかったので、workspace の一覧から探し直します",
 			"worktree", worktreePath)
-		return m.fallbackWorkspaceID(ctx, worktreePath), nil
+		return m.fallbackWorkspaceID(ctx, worktreePath), false, nil
 	}
 	if identity.HerdrWorkspaceID != "" && identity.HerdrWorkspaceID != workspaceID {
 		m.logger.Warn("身元ファイルの herdr_workspace_id が herdr の現物と一致しないので、現物のほうを消します",
@@ -456,7 +509,28 @@ func (m *Manager) resolveWorkspaceID(
 			"identity_workspace_id", identity.HerdrWorkspaceID,
 			"herdr_workspace_id", workspaceID)
 	}
-	return workspaceID, nil
+	return workspaceID, !opened.AlreadyOpen, nil
+}
+
+// closeOpenedWorkspace は、片付けの検算のためにいま開いた herdr workspace を閉じる（手順2e の見送り）。
+//
+// **前から開いていたものは閉じない。**中で人間が見ているかもしれない。
+// **閉じられなくても見送りの結果は変えない。**残るのは workspace 1つだけである。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// workspaceID: 開いた workspace の ID。
+// opened: いま開いたものかどうか。
+func (m *Manager) closeOpenedWorkspace(ctx context.Context, workspaceID string, opened bool) {
+	if !opened || workspaceID == "" {
+		return
+	}
+	if err := m.run(ctx, "", func(ctx context.Context) error {
+		_, err := m.herdr.WorkspaceClose(ctx, herdr.WorkspaceCloseParams{WorkspaceID: workspaceID})
+		return err
+	}); err != nil {
+		m.logger.Warn("片付けを見送った worktree の herdr workspace を閉じられません",
+			"workspace_id", workspaceID, "error", err)
+	}
 }
 
 // fallbackWorkspaceID は、`worktree.open` が答えられなかったときに `workspace.list` で
@@ -780,25 +854,22 @@ func (m *Manager) removeSettingsFile(settingsPath string) {
 //
 // ctx: 実行に適用するコンテキスト。
 // req: 対象の worktree と base。
-// 戻り値の1つ目: 見送る理由（空なら消してよい）。
-// 戻り値の2つ目: git が1つも答えられなかったかどうか（＝壊れた worktree である）。
-func (m *Manager) leftoverReasons(ctx context.Context, req CleanupRequest) ([]string, bool) {
-	var reasons []string
-	gitUnavailable := false
+// 戻り値: 見送る理由と、その種類・未コミットの項目（理由が空なら消してよい）。
+func (m *Manager) leftoverReasons(ctx context.Context, req CleanupRequest) leftoverCheck {
+	var check leftoverCheck
 
 	if m.cfg.Cleanup.RequireCleanWorktree {
 		// **continuo 自身が置いた身元ファイルとその一時ファイルは数から外す**（3-18）。
 		// 外さないと、`info/exclude` への登録に失敗した worktree が永久に片付かず、
 		// しかも issue へ「コミットされていない変更が残っている」という誤った理由が投稿される。
-		// **打ち切りの有無は見ない。**この判定は「空かどうか」しか見ないので、
-		// 打ち切られるほど出ているなら、それは空ではない。
-		status, _, err := gitStatusPorcelain(ctx, req.WorktreePath, m.identityStatusExcludes()...)
+		// **打ち切られるほど出ているなら、それは空ではない。**
+		entries, truncated, err := gitStatusEntries(ctx, req.WorktreePath, m.identityStatusExcludes()...)
 		switch {
 		case err != nil:
-			gitUnavailable = true
-			reasons = append(reasons, i18n.T(i18n.KeyWorkspaceUndeterminedDirty, err))
-		case status != "":
-			reasons = append(reasons, "コミットされていない変更が残っている（未追跡のファイルを含む）")
+			check.add(DeferGitUnavailable, i18n.T(i18n.KeyWorkspaceUndeterminedDirty, err))
+		case len(entries) > 0 || truncated:
+			check.add(DeferDirty, "コミットされていない変更が残っている（未追跡のファイルを含む）")
+			check.dirty, check.dirtyMore = entries, truncated
 		}
 	}
 
@@ -811,27 +882,30 @@ func (m *Manager) leftoverReasons(ctx context.Context, req CleanupRequest) ([]st
 		// 2本目を別名へ push した」worktree が `@{u}..HEAD` の件数だけで見送られる。
 		onRemote, err := gitRemoteRefContainsHead(ctx, req.WorktreePath)
 		if err != nil {
-			return append(reasons, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err)), true
+			check.add(DeferGitUnavailable, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err))
+			return check
 		}
 		if onRemote {
-			return reasons, gitUnavailable
+			return check
 		}
 
 		hasUpstream, err := gitHasUpstream(ctx, req.WorktreePath)
 		if err != nil {
-			return append(reasons, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err)), true
+			check.add(DeferGitUnavailable, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err))
+			return check
 		}
 		if hasUpstream {
 			// 段2。**見送ることは段1 で決まっている。**ここは理由を数で言うためだけに数える
 			// （upstream もリモート追跡 ref の1つなので、段1 が偽ならこの数は 1 以上になる）。
 			ahead, err := gitAheadOfUpstream(ctx, req.WorktreePath)
 			if err != nil {
-				return append(reasons, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err)), true
+				check.add(DeferGitUnavailable, i18n.T(i18n.KeyWorkspaceUndeterminedUnpushed, err))
+				return check
 			}
 			if ahead > 0 {
-				reasons = append(reasons, fmt.Sprintf("push されていない commit が %d 件残っている", ahead))
+				check.add(DeferUnpushed, fmt.Sprintf("push されていない commit が %d 件残っている", ahead))
 			}
-			return reasons, gitUnavailable
+			return check
 		}
 
 		// 段3。upstream が無い側。base からの差分を見る。
@@ -840,23 +914,53 @@ func (m *Manager) leftoverReasons(ctx context.Context, req CleanupRequest) ([]st
 		//
 		// 段4。upstream も base も無ければ、判定できないので消さない。
 		if req.Base == "" {
-			reasons = append(reasons,
+			check.add(DeferUnpushed,
 				"push されていないか、worktree を作ったときの base を確かめられないので消せない"+
 					"（エージェントに push させると片付けられる）")
-			return reasons, gitUnavailable
+			return check
 		}
 		noDiff, err := gitNoDiffFromBase(ctx, req.WorktreePath, req.Base)
 		if err != nil {
-			reasons = append(reasons, fmt.Sprintf("base %s との差分を判定できない: %v", req.Base.String(), err))
-			return reasons, true
+			// **base との差分だけが分からない。**push すれば段1 で片付くので、未 push と同じ扱いにする。
+			check.add(DeferUnpushed, fmt.Sprintf("base %s との差分を判定できない: %v", req.Base.String(), err))
+			return check
 		}
 		if !noDiff {
-			reasons = append(reasons, fmt.Sprintf(
+			check.add(DeferUnpushed, fmt.Sprintf(
 				"upstream が無いまま base %s との差分が残っている（push されていない成果がある）", req.Base.String()))
 		}
 	}
 
-	return reasons, gitUnavailable
+	return check
+}
+
+// leftoverCheck は leftoverReasons の答えである。
+type leftoverCheck struct {
+	// reasons は見送る理由である（空なら消してよい）。
+	reasons []string
+	// kinds は理由の種類である。
+	kinds []DeferKind
+	// dirty は未コミットの項目の相対パス、dirtyMore はそれが途中で切れているかどうかである。
+	dirty     []string
+	dirtyMore bool
+}
+
+// add は理由を1つ足す。
+func (c *leftoverCheck) add(kind DeferKind, reason string) {
+	c.reasons = append(c.reasons, reason)
+	if !c.has(kind) {
+		c.kinds = append(c.kinds, kind)
+	}
+}
+
+// has は、その種類の理由があるかを返す。
+func (c *leftoverCheck) has(kind DeferKind) bool {
+	for _, k := range c.kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // identityStatusExcludes は `git status --porcelain` の数から外す名前を返す。
@@ -1016,8 +1120,9 @@ func (m *Manager) removeWorktreeByHand(
 ) error {
 	m.logger.Warn("通常の経路で worktree を消せなかったので、実体を消して git の登録を掃除します",
 		"worktree", worktreePath, "repo", repoDir, "error", cause)
-	if err := os.RemoveAll(worktreePath); err != nil {
-		return i18n.Errorf(i18n.KeyWorkspaceRemoveWorktreeByHandFailed, worktreePath, cause, err)
+	if err := m.removeTree(worktreePath); err != nil {
+		return fmt.Errorf("%w: %w", ErrRemoveFailed,
+			i18n.Errorf(i18n.KeyWorkspaceRemoveWorktreeByHandFailed, worktreePath, cause, err))
 	}
 	if repoDir == "" {
 		// **リポジトリを名指しできないので登録は掃除できない。**残るのは

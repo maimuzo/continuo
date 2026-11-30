@@ -1314,8 +1314,8 @@ func (o *Orchestrator) runAfterRunOK(ctx context.Context, rs *runState) (bool, s
 
 // cleanupWorktree は worktree と branch と設定ファイルを片付ける（設計 3-9）。
 //
-// **見送った理由は、身元ファイルの cleanup_deferred_at がゼロ値のときだけ issue へ書く**
-// （毎巡回で警告を積まない。設計 3-9 の手順2c）。書くのは `postCleanupDeferred` で、巡回の片付けも同じ関数を通る。
+// **片付けられなかったことは、ここからは issue へ書かない**（issue #359）。
+// 次の巡回が同じ worktree を拾い、続けて片付かなければ知らせて Status を動かす（設計 3-9 の手順2c）。
 //
 // **実際に消えたときだけ、トークンの台帳からもこの issue を落とす**（issue #238）。
 // **worktree が残っているうちは落とせない。**残っていると、人間が Status を戻したときに
@@ -1337,7 +1337,7 @@ func (o *Orchestrator) cleanupWorktree(ctx context.Context, rs *runState) {
 	if snap.WorktreePath == "" {
 		return
 	}
-	if o.cleanupPath(ctx, snap.Identifier, snap.WorktreePath, snap.Base, issueNodeID(rs.issue())) {
+	if o.cleanupPath(ctx, snap.Identifier, snap.WorktreePath, snap.Base) {
 		o.forgetTokenLedger(snap.Identifier)
 	}
 }
@@ -1352,13 +1352,11 @@ func (o *Orchestrator) cleanupWorktree(ctx context.Context, rs *runState) {
 // worktreePath: 片付ける worktree の絶対パス。
 // base: worktree を作ったときの base（3-9 の手順2b）。**分からなければ空でよい。**
 // その場合、upstream が無い branch は「判定できない」として見送られる（消さない側に倒す）。
-// nodeID: 下敷きの GitHub issue のノード ID。空ならコメントは書かない。
 // 戻り値: worktree と branch を実際に消したら true。
 func (o *Orchestrator) cleanupPath(
 	ctx context.Context,
 	identifier, worktreePath string,
 	base normalize.SafeName,
-	nodeID string,
 ) bool {
 	result, err := o.ws.Cleanup(ctx, workspace.CleanupRequest{
 		WorktreePath: worktreePath,
@@ -1366,6 +1364,8 @@ func (o *Orchestrator) cleanupPath(
 	})
 	if err != nil {
 		o.logger.Warn("worktree を片付けられません", "identifier", identifier, "error", err)
+		// **知らせるのは巡回である。**直接の原因を失わないように、ここでは控えるだけにする。
+		o.noteCleanupError(worktreePath, err)
 		return false
 	}
 	if result.Removed {
@@ -1386,7 +1386,7 @@ func (o *Orchestrator) cleanupPath(
 	o.logger.Warn("worktree を片付けずに残しました",
 		"identifier", identifier, "path", worktreePath, "理由", strings.Join(result.Reasons, " / "))
 	// **理由だけでは、読んだ人間は次に何をすればよいか分からない**（設計 3-49）。
-	// git が1つも答えられなかったなら、その worktree は壊れており、
+	// git が1つも答えられなかったなら（NextSteps はそのときだけ入る）、その worktree は壊れており、
 	// **continuo は二度と自分では片付けられない。**巡回のたびに同じ理由が出続けるので、
 	// **人間が手で始末するための3行をその場に出す。**
 	for _, step := range result.NextSteps {
@@ -1394,20 +1394,16 @@ func (o *Orchestrator) cleanupPath(
 			"identifier", identifier, "path", worktreePath, "手順", step)
 	}
 
-	if !result.ShouldComment || nodeID == "" {
-		return false
-	}
-	o.postCleanupDeferred(ctx, identifier, worktreePath, nodeID, result.Reasons)
+	// **issue へは書かない。**次の巡回が同じ worktree を拾い、続けて片付かなければ知らせる（設計 3-9 の手順2c）。
 	return false
 }
 
 // postCleanupDeferred は、片付けを見送った理由を issue へ1件書き、成功したら身元ファイルへ
 // 見送った時刻を書く（設計 3-9 の手順2c）。
 //
-// **`cleanupPath` と巡回（`reconcileWorktrees`）の両方から呼ぶ。**本文と、時刻を書く順を1か所に保つ。
+// **巡回（`noteUncleaned`）が、Status を動かさないと決めた worktree にだけ呼ぶ**（issue #359）。
 //
 // **投稿を試みた時点で、その worktree を「試みた集合」へ入れる**（`deferNoticeTried`）。
-// run の終わりの `cleanupPath` が投稿した worktree も、巡回から2件目が出ない。
 // **投稿に失敗しても集合に残す。**エラーが返っても、書かれなかったとは限らない（設計 3-85）。
 //
 // **投稿は `o.mu` の外で行う。**
@@ -1416,13 +1412,13 @@ func (o *Orchestrator) cleanupPath(
 // identifier: ログに出す issue の識別子。
 // worktreePath: 残した worktree の絶対パス。
 // nodeID: 下敷きの GitHub issue のノード ID。
-// reasons: 見送った理由。
+// body: コメントの本文。
 func (o *Orchestrator) postCleanupDeferred(
-	ctx context.Context, identifier, worktreePath, nodeID string, reasons []string,
+	ctx context.Context, identifier, worktreePath, nodeID, body string,
 ) {
 	o.markDeferNoticeTried(worktreePath)
-	body := fmt.Sprintf("worktree を片付けずに残しました（%s）。\n\n理由:\n- %s",
-		worktreePath, strings.Join(reasons, "\n- "))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closedRecordWriteTimeout)
+	defer cancel()
 	if err := o.postComment(ctx, nodeID, body); err != nil {
 		// **issue へ知らせられなかった。**この process のあいだ、巡回からはやり直さない。
 		// 次に試みるのは、その worktree に再着手したあとの見送りか、再起動のあとである。

@@ -1132,7 +1132,7 @@ func (o *Orchestrator) cleanupInto(ctx context.Context, c restoreCandidate, issu
 	// 身元ファイルの `base` を読んで補う（着手の段6 で書いてある）。
 	// 身元ファイルが古くて `base` が空のときだけ「判定できない」として見送られる。
 	var base normalize.SafeName
-	if o.cleanupPath(ctx, issue.Identifier, c.Path, base, issueNodeID(issue)) {
+	if o.cleanupPath(ctx, issue.Identifier, c.Path, base) {
 		result.Cleaned = append(result.Cleaned, c.Path)
 	}
 }

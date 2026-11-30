@@ -1378,6 +1378,8 @@ func (o *Orchestrator) startRunFromWorktree(
 	// 再着手は新しい run であり、下の段6 の `MergeForReuse` が身元ファイルの見送った時刻も消す。
 	// やり直した issue の次の見送りでは、巡回がもう一度コメントする。
 	o.forgetDeferNotice(prepared.Path)
+	// **片付かなかった続きと、控えたエラーも捨てる。**残すと、新しい run の成果を片付けの残りと案内する。
+	o.forgetUncleanable(prepared.Path)
 	// **`worktree.open` が新しく開いた pane を、ここで控える**（設計 3-83d の用意の段2 と、ふつうの着手の両方）。
 	// 段8 まで控えないと、段4〜段8 で落ちたときに後始末が閉じる相手を知らず、**シェルの pane が残る。**
 	// 後始末は、ふつうの着手では `failRun` / `abandonRun` の `stopWorker`、direct chat の用意では

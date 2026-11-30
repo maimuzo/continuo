@@ -1018,8 +1018,8 @@ func Test_着手を取り消す_P019_pane待ちを中断されたら何も消さ
 //
 // **herdr にエラーを返させるだけでは足りない。**herdr が断ったときは、continuo が
 // worktree の実体を自分で消しにいく（issue #23）。**その手も塞いで初めて
-// 「本当に片付けられなかった」状態になる。**ここでは worktree のディレクトリから
-// 書き込みの権限を落として、実体を1つも消せなくする。
+// 「本当に片付けられなかった」状態になる。**ここでは worktree の置き場所の親から
+// 書き込みの権限を落として、worktree のディレクトリ自身を消せなくする（中身は消える）。
 // 与える情報: issue 188 の worktree、`worktree.remove` にエラーを返す
 // テスト用herdr mock、書き込みできない worktree のディレクトリ、`--to Ice Box`。
 // 成功条件: 終了コードが 1、worktree が残っている、カンバンへの書き込みが0件、
@@ -1028,7 +1028,8 @@ func Test_着手を取り消す_P013_片付けに失敗したらStatusを動か�
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
 	fx.Herdr.SetWorktreeRemoveError("internal_error", "worktree を消せません")
-	freezeDir(t, prepared.Path)
+	// **worktree 自身ではなく、置き場所の親を落とす。**worktree 自身なら continuo が権限を足して消す（issue #359）。
+	freezeDir(t, filepath.Dir(prepared.Path))
 
 	code := fx.Run(t, 188, func(opts *abandon.Options) { opts.ToState = "Ice Box" })
 
@@ -1061,7 +1062,8 @@ func Test_着手を取り消す_P013_park後に片付けへ失敗したらStatus
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
 	fx.Herdr.SetWorktreeRemoveError("internal_error", "worktree を消せません")
-	freezeDir(t, prepared.Path)
+	// **worktree 自身ではなく、置き場所の親を落とす。**worktree 自身なら continuo が権限を足して消す（issue #359）。
+	freezeDir(t, filepath.Dir(prepared.Path))
 
 	holdLock(t, fx)
 

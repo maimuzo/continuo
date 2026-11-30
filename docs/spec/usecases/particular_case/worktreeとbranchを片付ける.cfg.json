@@ -3,7 +3,7 @@
   "usecase_name": "worktreeとbranchを片付ける",
   "source": {
     "file": "docs/spec/usecases/particular_case/worktreeとbranchを片付ける.rucm.md",
-    "rucm_block_sha256": "07d0eaeff0ebf9a3299939f6ab91152eda4aa2c348e997a3cf6266c67263baa3"
+    "rucm_block_sha256": "cbace80d9bfe219e22e4ef6e3178389445316a6f94c902c082c28e3641a4ee5f"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -63,7 +63,7 @@
           9
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。"
+      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     },
     "リポジトリの食い違い": {
       "rfs": {
@@ -72,7 +72,7 @@
           10
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。"
+      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     },
     "失うものが残っている": {
       "rfs": {
@@ -81,7 +81,7 @@
           13
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。issue に片付けを見送った理由のコメントが増えるのは、巡回が投稿に成功した1回だけである。投稿に成功していれば、身元ファイルに片付けを見送った時刻が入っている。次の巡回が同じ判定をもう一度行い、見送る理由をもう一度ログに出すが、コメントは重ねて書かない。"
+      "postcondition": "worktree は残っている。branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントが増え、issue の Status は tracker.failure_state である。3回に満たなければ、コメントは増えておらず、Status は変わっていない。"
     },
     "cloneが押さえられている": {
       "rfs": {
@@ -99,16 +99,25 @@
           17
         ]
       },
-      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。"
+      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
+    },
+    "消し切れないworktree": {
+      "rfs": {
+        "flow": "BASIC FLOW",
+        "steps": [
+          19
+        ]
+      },
+      "postcondition": "worktree は残っている。branch は残っている。worktree の `.git` と身元ファイルは残っている。workspace_hooks の before_remove は実行済みである。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、issue の Status は tracker.failure_state である。"
     },
     "消せないworktree": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          22
+          23
         ]
       },
-      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。"
+      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。"
     }
   },
   "nodes": [
@@ -240,74 +249,81 @@
     },
     {
       "id": "BASIC FLOW-19",
-      "type": "action",
+      "type": "condition",
       "flow": "BASIC FLOW",
       "step": 19,
-      "statement": "システムは herdr に workspace の ID を渡して worktree の削除を要求する。"
+      "statement": "システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。"
     },
     {
       "id": "BASIC FLOW-20",
-      "type": "condition",
+      "type": "action",
       "flow": "BASIC FLOW",
       "step": 20,
-      "statement": "IF worktree の実体が herdr への要求で消えていない THEN"
+      "statement": "システムは herdr に workspace の ID を渡して worktree の削除を要求する。"
     },
     {
       "id": "BASIC FLOW-21",
-      "type": "action",
+      "type": "condition",
       "flow": "BASIC FLOW",
       "step": 21,
-      "statement": "システムは worktree のディレクトリを消す。"
+      "statement": "IF worktree の実体が herdr への要求で消えていない THEN"
     },
     {
       "id": "BASIC FLOW-22",
-      "type": "condition",
+      "type": "action",
       "flow": "BASIC FLOW",
       "step": 22,
-      "statement": "システムは VALIDATES THAT worktree のディレクトリの削除が成功している。"
+      "statement": "システムは worktree のディレクトリを消す。"
     },
     {
       "id": "BASIC FLOW-23",
-      "type": "action",
+      "type": "condition",
       "flow": "BASIC FLOW",
       "step": 23,
-      "statement": "システムは git の worktree の登録の掃除を試みる。"
+      "statement": "システムは VALIDATES THAT worktree のディレクトリの削除が成功している。"
     },
     {
       "id": "BASIC FLOW-24",
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 24,
-      "statement": "システムは herdr に残っている worktree の workspace の close を要求する。"
+      "statement": "システムは git の worktree の登録の掃除を試みる。"
     },
     {
-      "id": "BASIC FLOW-26",
-      "type": "include",
+      "id": "BASIC FLOW-25",
+      "type": "action",
       "flow": "BASIC FLOW",
-      "step": 26,
-      "statement": "INCLUDE USE CASE リポジトリの親workspaceを閉じる",
-      "include": "リポジトリの親workspaceを閉じる"
+      "step": 25,
+      "statement": "システムは herdr に残っている worktree の workspace の close を要求する。"
     },
     {
       "id": "BASIC FLOW-27",
       "type": "include",
       "flow": "BASIC FLOW",
       "step": 27,
-      "statement": "INCLUDE USE CASE branchを始末する",
-      "include": "branchを始末する"
+      "statement": "INCLUDE USE CASE リポジトリの親workspaceを閉じる",
+      "include": "リポジトリの親workspaceを閉じる"
     },
     {
       "id": "BASIC FLOW-28",
-      "type": "action",
+      "type": "include",
       "flow": "BASIC FLOW",
       "step": 28,
-      "statement": "システムは issue ごとの Claude Code の設定ファイルを消す。"
+      "statement": "INCLUDE USE CASE branchを始末する",
+      "include": "branchを始末する"
     },
     {
       "id": "BASIC FLOW-29",
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 29,
+      "statement": "システムは issue ごとの Claude Code の設定ファイルを消す。"
+    },
+    {
+      "id": "BASIC FLOW-30",
+      "type": "action",
+      "flow": "BASIC FLOW",
+      "step": 30,
       "statement": "システムは利用者に片付けの完了をログで応答する。"
     },
     {
@@ -490,14 +506,14 @@
       "type": "action",
       "flow": "失うものが残っている",
       "step": 3,
-      "statement": "システムは、身元ファイルに片付けを見送った時刻が無く、起動してからこの worktree について見送りのコメントの投稿を試みていなければ、issue に片付けを見送った理由を1件コメントする。"
+      "statement": "システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。"
     },
     {
       "id": "失うものが残っている-4",
       "type": "action",
       "flow": "失うものが残っている",
       "step": 4,
-      "statement": "システムは、コメントの投稿に成功していれば、身元ファイルに片付けを見送った時刻を書く。"
+      "statement": "システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。"
     },
     {
       "id": "失うものが残っている-5",
@@ -546,6 +562,48 @@
       "type": "abort",
       "flow": "宛先が定まらない",
       "step": 3,
+      "statement": "ABORT"
+    },
+    {
+      "id": "消し切れないworktree-1",
+      "type": "action",
+      "flow": "消し切れないworktree",
+      "step": 1,
+      "statement": "システムは worktree を消さない。"
+    },
+    {
+      "id": "消し切れないworktree-2",
+      "type": "action",
+      "flow": "消し切れないworktree",
+      "step": 2,
+      "statement": "システムは検算のために開いた worktree の workspace を閉じる。"
+    },
+    {
+      "id": "消し切れないworktree-3",
+      "type": "action",
+      "flow": "消し切れないworktree",
+      "step": 3,
+      "statement": "システムは利用者に消せないディレクトリをログで応答する。"
+    },
+    {
+      "id": "消し切れないworktree-4",
+      "type": "action",
+      "flow": "消し切れないworktree",
+      "step": 4,
+      "statement": "システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。"
+    },
+    {
+      "id": "消し切れないworktree-5",
+      "type": "action",
+      "flow": "消し切れないworktree",
+      "step": 5,
+      "statement": "システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。"
+    },
+    {
+      "id": "消し切れないworktree-6",
+      "type": "abort",
+      "flow": "消し切れないworktree",
+      "step": 6,
       "statement": "ABORT"
     },
     {
@@ -748,49 +806,56 @@
     {
       "from": "BASIC FLOW-19",
       "to": "BASIC FLOW-20",
-      "kind": "seq"
+      "kind": "true",
+      "condition": "worktree の中に continuo の利用者では消せないディレクトリが無い"
+    },
+    {
+      "from": "BASIC FLOW-19",
+      "to": "消し切れないworktree-1",
+      "kind": "false",
+      "condition": "NOT worktree の中に continuo の利用者では消せないディレクトリが無い"
     },
     {
       "from": "BASIC FLOW-20",
       "to": "BASIC FLOW-21",
-      "kind": "true",
-      "condition": "worktree の実体が herdr への要求で消えていない"
-    },
-    {
-      "from": "BASIC FLOW-20",
-      "to": "BASIC FLOW-26",
-      "kind": "false",
-      "condition": "NOT worktree の実体が herdr への要求で消えていない"
+      "kind": "seq"
     },
     {
       "from": "BASIC FLOW-21",
       "to": "BASIC FLOW-22",
-      "kind": "seq"
+      "kind": "true",
+      "condition": "worktree の実体が herdr への要求で消えていない"
+    },
+    {
+      "from": "BASIC FLOW-21",
+      "to": "BASIC FLOW-27",
+      "kind": "false",
+      "condition": "NOT worktree の実体が herdr への要求で消えていない"
     },
     {
       "from": "BASIC FLOW-22",
       "to": "BASIC FLOW-23",
+      "kind": "seq"
+    },
+    {
+      "from": "BASIC FLOW-23",
+      "to": "BASIC FLOW-24",
       "kind": "true",
       "condition": "worktree のディレクトリの削除が成功している"
     },
     {
-      "from": "BASIC FLOW-22",
+      "from": "BASIC FLOW-23",
       "to": "消せないworktree-1",
       "kind": "false",
       "condition": "NOT worktree のディレクトリの削除が成功している"
     },
     {
-      "from": "BASIC FLOW-23",
-      "to": "BASIC FLOW-24",
-      "kind": "seq"
-    },
-    {
       "from": "BASIC FLOW-24",
-      "to": "BASIC FLOW-26",
+      "to": "BASIC FLOW-25",
       "kind": "seq"
     },
     {
-      "from": "BASIC FLOW-26",
+      "from": "BASIC FLOW-25",
       "to": "BASIC FLOW-27",
       "kind": "seq"
     },
@@ -802,6 +867,11 @@
     {
       "from": "BASIC FLOW-28",
       "to": "BASIC FLOW-29",
+      "kind": "seq"
+    },
+    {
+      "from": "BASIC FLOW-29",
+      "to": "BASIC FLOW-30",
       "kind": "seq"
     },
     {
@@ -946,6 +1016,31 @@
       "kind": "seq"
     },
     {
+      "from": "消し切れないworktree-1",
+      "to": "消し切れないworktree-2",
+      "kind": "seq"
+    },
+    {
+      "from": "消し切れないworktree-2",
+      "to": "消し切れないworktree-3",
+      "kind": "seq"
+    },
+    {
+      "from": "消し切れないworktree-3",
+      "to": "消し切れないworktree-4",
+      "kind": "seq"
+    },
+    {
+      "from": "消し切れないworktree-4",
+      "to": "消し切れないworktree-5",
+      "kind": "seq"
+    },
+    {
+      "from": "消し切れないworktree-5",
+      "to": "消し切れないworktree-6",
+      "kind": "seq"
+    },
+    {
       "from": "消せないworktree-1",
       "to": "消せないworktree-2",
       "kind": "seq"
@@ -992,10 +1087,11 @@
         "BASIC FLOW-22",
         "BASIC FLOW-23",
         "BASIC FLOW-24",
-        "BASIC FLOW-26",
+        "BASIC FLOW-25",
         "BASIC FLOW-27",
         "BASIC FLOW-28",
-        "BASIC FLOW-29"
+        "BASIC FLOW-29",
+        "BASIC FLOW-30"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
@@ -1016,6 +1112,7 @@
         "システムは herdr に worktree を開いている workspace の ID を要求する。",
         "システムは VALIDATES THAT herdr が別のパスの worktree を応答していない。",
         "システムは workspace_hooks の before_remove を実行する。",
+        "システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。",
         "システムは herdr に workspace の ID を渡して worktree の削除を要求する。",
         "IF worktree の実体が herdr への要求で消えていない THEN",
         "システムは worktree のディレクトリを消す。",
@@ -1032,7 +1129,7 @@
       "id": "P002",
       "terminal": "abort",
       "terminal_flow": "消せないworktree",
-      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。",
+      "postcondition": "worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1056,6 +1153,7 @@
         "BASIC FLOW-20",
         "BASIC FLOW-21",
         "BASIC FLOW-22",
+        "BASIC FLOW-23",
         "消せないworktree-1",
         "消せないworktree-2",
         "消せないworktree-3",
@@ -1080,6 +1178,7 @@
         "システムは herdr に worktree を開いている workspace の ID を要求する。",
         "システムは VALIDATES THAT herdr が別のパスの worktree を応答していない。",
         "システムは workspace_hooks の before_remove を実行する。",
+        "システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。",
         "システムは herdr に workspace の ID を渡して worktree の削除を要求する。",
         "IF worktree の実体が herdr への要求で消えていない THEN",
         "システムは worktree のディレクトリを消す。",
@@ -1117,10 +1216,11 @@
         "BASIC FLOW-18",
         "BASIC FLOW-19",
         "BASIC FLOW-20",
-        "BASIC FLOW-26",
+        "BASIC FLOW-21",
         "BASIC FLOW-27",
         "BASIC FLOW-28",
-        "BASIC FLOW-29"
+        "BASIC FLOW-29",
+        "BASIC FLOW-30"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
@@ -1141,6 +1241,7 @@
         "システムは herdr に worktree を開いている workspace の ID を要求する。",
         "システムは VALIDATES THAT herdr が別のパスの worktree を応答していない。",
         "システムは workspace_hooks の before_remove を実行する。",
+        "システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。",
         "システムは herdr に workspace の ID を渡して worktree の削除を要求する。",
         "IF worktree の実体が herdr への要求で消えていない THEN",
         "CONDITION: NOT worktree の実体が herdr への要求で消えていない",
@@ -1153,8 +1254,69 @@
     {
       "id": "P004",
       "terminal": "abort",
+      "terminal_flow": "消し切れないworktree",
+      "postcondition": "worktree は残っている。branch は残っている。worktree の `.git` と身元ファイルは残っている。workspace_hooks の before_remove は実行済みである。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、issue の Status は tracker.failure_state である。",
+      "node_ids": [
+        "BASIC FLOW-1",
+        "BASIC FLOW-2",
+        "BASIC FLOW-3",
+        "BASIC FLOW-4",
+        "BASIC FLOW-5",
+        "BASIC FLOW-6",
+        "BASIC FLOW-7",
+        "BASIC FLOW-8",
+        "BASIC FLOW-9",
+        "BASIC FLOW-10",
+        "BASIC FLOW-11",
+        "BASIC FLOW-12",
+        "BASIC FLOW-13",
+        "BASIC FLOW-14",
+        "BASIC FLOW-15",
+        "BASIC FLOW-16",
+        "BASIC FLOW-17",
+        "BASIC FLOW-18",
+        "BASIC FLOW-19",
+        "消し切れないworktree-1",
+        "消し切れないworktree-2",
+        "消し切れないworktree-3",
+        "消し切れないworktree-4",
+        "消し切れないworktree-5",
+        "消し切れないworktree-6"
+      ],
+      "steps": [
+        "巡回タイマーはシステムに巡回の開始を要求する。",
+        "システムは VALIDATES THAT worktree の置き場所を走査できる。",
+        "システムは VALIDATES THAT worktree の中の身元ファイルを読める。",
+        "システムは GitHub Projects v2 に project item の ID を渡して issue の取り直しを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が取り直した issue の一覧を応答する。",
+        "システムは VALIDATES THAT 取り直した issue の一覧に worktree の issue が入っている。",
+        "システムは VALIDATES THAT 取り直した Status が cleanup.on_states に入っている。",
+        "システムは VALIDATES THAT 設定の cleanup.enabled が真である。",
+        "システムは VALIDATES THAT worktree が workspace.root の内側にある。",
+        "システムは VALIDATES THAT worktree の .git が指すリポジトリが置き場所のパスから決めた clone と食い違っていない。",
+        "システムは git にコミットされていない変更の一覧を要求する。",
+        "システムは git に push されていない成果の有無を要求する。",
+        "システムは VALIDATES THAT 見送る理由が1つも無い。",
+        "システムは身元ファイルの branch を消してよいかを判定する。",
+        "システムは VALIDATES THAT リポジトリ本体の clone が statusline取得の workspace に押さえられていない。",
+        "システムは herdr に worktree を開いている workspace の ID を要求する。",
+        "システムは VALIDATES THAT herdr が別のパスの worktree を応答していない。",
+        "システムは workspace_hooks の before_remove を実行する。",
+        "システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。",
+        "CONDITION: NOT worktree の中に continuo の利用者では消せないディレクトリが無い",
+        "システムは worktree を消さない。",
+        "システムは検算のために開いた worktree の workspace を閉じる。",
+        "システムは利用者に消せないディレクトリをログで応答する。",
+        "システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。",
+        "システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。",
+        "ABORT"
+      ]
+    },
+    {
+      "id": "P005",
+      "terminal": "abort",
       "terminal_flow": "宛先が定まらない",
-      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。",
+      "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1202,7 +1364,7 @@
       ]
     },
     {
-      "id": "P005",
+      "id": "P006",
       "terminal": "abort",
       "terminal_flow": "cloneが押さえられている",
       "postcondition": "worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree を開いている workspace の ID を要求していない。次の巡回が同じ worktree の片付けをやり直す。",
@@ -1249,10 +1411,10 @@
       ]
     },
     {
-      "id": "P006",
+      "id": "P007",
       "terminal": "abort",
       "terminal_flow": "失うものが残っている",
-      "postcondition": "worktree は残っている。branch は残っている。issue に片付けを見送った理由のコメントが増えるのは、巡回が投稿に成功した1回だけである。投稿に成功していれば、身元ファイルに片付けを見送った時刻が入っている。次の巡回が同じ判定をもう一度行い、見送る理由をもう一度ログに出すが、コメントは重ねて書かない。",
+      "postcondition": "worktree は残っている。branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントが増え、issue の Status は tracker.failure_state である。3回に満たなければ、コメントは増えておらず、Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1290,16 +1452,16 @@
         "CONDITION: NOT 見送る理由が1つも無い",
         "システムは worktree を消さない。",
         "システムは利用者に見送る理由をログで応答する。",
-        "システムは、身元ファイルに片付けを見送った時刻が無く、起動してからこの worktree について見送りのコメントの投稿を試みていなければ、issue に片付けを見送った理由を1件コメントする。",
-        "システムは、コメントの投稿に成功していれば、身元ファイルに片付けを見送った時刻を書く。",
+        "システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。",
+        "システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。",
         "ABORT"
       ]
     },
     {
-      "id": "P007",
+      "id": "P008",
       "terminal": "abort",
       "terminal_flow": "リポジトリの食い違い",
-      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。",
+      "postcondition": "worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1333,10 +1495,10 @@
       ]
     },
     {
-      "id": "P008",
+      "id": "P009",
       "terminal": "abort",
       "terminal_flow": "置き場所の外",
-      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。",
+      "postcondition": "worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1368,7 +1530,7 @@
       ]
     },
     {
-      "id": "P009",
+      "id": "P010",
       "terminal": "abort",
       "terminal_flow": "片付けの無効",
       "postcondition": "worktree は残っている。branch は残っている。issue にコメントは増えていない。巡回は片付けを行わないことをログに出していない。",
@@ -1399,7 +1561,7 @@
       ]
     },
     {
-      "id": "P010",
+      "id": "P011",
       "terminal": "abort",
       "terminal_flow": "片付けの対象外",
       "postcondition": "worktree は残っている。branch は残っている。issue の Status は変わっていない。Status が active_states に入っていれば、システムは worktree を cwd に持つ閉じる対象の pane の close を要求している。pane を全部閉じられて1枚以上閉じた場合は、issue に Claude Code を閉じた記録のコメントが1件増えている。Status が active_states にも tracker.direct_chat_state にも入っていなければ、システムは herdr に何も要求していない。",
@@ -1430,7 +1592,7 @@
       ]
     },
     {
-      "id": "P011",
+      "id": "P012",
       "terminal": "abort",
       "terminal_flow": "片付けの対象外",
       "postcondition": "worktree は残っている。branch は残っている。issue の Status は変わっていない。Status が active_states に入っていれば、システムは worktree を cwd に持つ閉じる対象の pane の close を要求している。pane を全部閉じられて1枚以上閉じた場合は、issue に Claude Code を閉じた記録のコメントが1件増えている。Status が active_states にも tracker.direct_chat_state にも入っていなければ、システムは herdr に何も要求していない。",
@@ -1470,7 +1632,7 @@
       ]
     },
     {
-      "id": "P012",
+      "id": "P013",
       "terminal": "abort",
       "terminal_flow": "片付けの対象外",
       "postcondition": "worktree は残っている。branch は残っている。issue の Status は変わっていない。Status が active_states に入っていれば、システムは worktree を cwd に持つ閉じる対象の pane の close を要求している。pane を全部閉じられて1枚以上閉じた場合は、issue に Claude Code を閉じた記録のコメントが1件増えている。Status が active_states にも tracker.direct_chat_state にも入っていなければ、システムは herdr に何も要求していない。",
@@ -1509,7 +1671,7 @@
       ]
     },
     {
-      "id": "P013",
+      "id": "P014",
       "terminal": "abort",
       "terminal_flow": "片付けの対象外",
       "postcondition": "worktree は残っている。branch は残っている。issue の Status は変わっていない。Status が active_states に入っていれば、システムは worktree を cwd に持つ閉じる対象の pane の close を要求している。pane を全部閉じられて1枚以上閉じた場合は、issue に Claude Code を閉じた記録のコメントが1件増えている。Status が active_states にも tracker.direct_chat_state にも入っていなければ、システムは herdr に何も要求していない。",
@@ -1542,7 +1704,7 @@
       ]
     },
     {
-      "id": "P014",
+      "id": "P015",
       "terminal": "abort",
       "terminal_flow": "見えないissue",
       "postcondition": "worktree は残っている。branch は残っている。pane は閉じていない。issue にコメントは増えていない。システムはログを出していない。",
@@ -1569,7 +1731,7 @@
       ]
     },
     {
-      "id": "P015",
+      "id": "P016",
       "terminal": "abort",
       "terminal_flow": "材料を取れない",
       "postcondition": "worktree は残っている。branch は残っている。issue にコメントは増えていない。身元ファイルは書き換えられていない。巡回は片付けを1つも行わずに終わっている。次の巡回が同じ worktree をもう一度調べる。",
@@ -1596,7 +1758,7 @@
       ]
     },
     {
-      "id": "P016",
+      "id": "P017",
       "terminal": "abort",
       "terminal_flow": "身元ファイルを読めない",
       "postcondition": "worktree は残っている。branch は残っている。issue にコメントは増えていない。システムは身元ファイルを読めないことをログに出していない。巡回はほかの worktree の照合を続けている。",
@@ -1617,7 +1779,7 @@
       ]
     },
     {
-      "id": "P017",
+      "id": "P018",
       "terminal": "abort",
       "terminal_flow": "材料を取れない",
       "postcondition": "worktree は残っている。branch は残っている。issue にコメントは増えていない。身元ファイルは書き換えられていない。巡回は片付けを1つも行わずに終わっている。次の巡回が同じ worktree をもう一度調べる。",
@@ -1639,9 +1801,9 @@
     }
   ],
   "coverage": {
-    "nodes_total": 66,
-    "nodes_covered": 66,
-    "edges_total": 70,
-    "edges_covered": 70
+    "nodes_total": 73,
+    "nodes_covered": 73,
+    "edges_total": 77,
+    "edges_covered": 77
   }
 }

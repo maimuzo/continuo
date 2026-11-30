@@ -59,17 +59,18 @@ BASIC FLOW:
 16. システムは herdr に worktree を開いている workspace の ID を要求する。
 17. システムは VALIDATES THAT herdr が別のパスの worktree を応答していない。
 18. システムは workspace_hooks の before_remove を実行する。
-19. システムは herdr に workspace の ID を渡して worktree の削除を要求する。
-20. IF worktree の実体が herdr への要求で消えていない THEN
-21.   システムは worktree のディレクトリを消す。
-22.   システムは VALIDATES THAT worktree のディレクトリの削除が成功している。
-23.   システムは git の worktree の登録の掃除を試みる。
-24.   システムは herdr に残っている worktree の workspace の close を要求する。
-25. ENDIF
-26. INCLUDE USE CASE リポジトリの親workspaceを閉じる
-27. INCLUDE USE CASE branchを始末する
-28. システムは issue ごとの Claude Code の設定ファイルを消す。
-29. システムは利用者に片付けの完了をログで応答する。
+19. システムは VALIDATES THAT worktree の中に continuo の利用者では消せないディレクトリが無い。
+20. システムは herdr に workspace の ID を渡して worktree の削除を要求する。
+21. IF worktree の実体が herdr への要求で消えていない THEN
+22.   システムは worktree のディレクトリを消す。
+23.   システムは VALIDATES THAT worktree のディレクトリの削除が成功している。
+24.   システムは git の worktree の登録の掃除を試みる。
+25.   システムは herdr に残っている worktree の workspace の close を要求する。
+26. ENDIF
+27. INCLUDE USE CASE リポジトリの親workspaceを閉じる
+28. INCLUDE USE CASE branchを始末する
+29. システムは issue ごとの Claude Code の設定ファイルを消す。
+30. システムは利用者に片付けの完了をログで応答する。
 POSTCONDITION: worktree は置き場所に無い。worktree の herdr workspace は閉じている。リポジトリの親 workspace の扱いは、リポジトリの親workspaceを閉じる の事後条件のとおりである。branch の扱いは、branchを始末する の事後条件のとおりである。issue ごとの Claude Code の設定ファイルは無い。issue の Status は変わっていない。issue にコメントは増えていない。
 
 BOUNDED ALTERNATIVE FLOW 材料を取れない:
@@ -116,23 +117,23 @@ RFS BASIC FLOW 9
 1. システムは worktree を1つも消さない。
 2. システムは利用者に封じ込め検査の失敗をログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。
+POSTCONDITION: worktree は残っている。branch は残っている。置き場所の外のディレクトリは1つも消えていない。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 
 SPECIFIC ALTERNATIVE FLOW リポジトリの食い違い:
 RFS BASIC FLOW 10
 1. システムは worktree を消さない。
 2. システムは利用者にリポジトリの食い違いをログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。システムは herdr に何も要求していない。issue にコメントは増えていない。
+POSTCONDITION: worktree は残っている。branch は残っている。システムは herdr に何も要求していない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 
 SPECIFIC ALTERNATIVE FLOW 失うものが残っている:
 RFS BASIC FLOW 13
 1. システムは worktree を消さない。
 2. システムは利用者に見送る理由をログで応答する。
-3. システムは、身元ファイルに片付けを見送った時刻が無く、起動してからこの worktree について見送りのコメントの投稿を試みていなければ、issue に片付けを見送った理由を1件コメントする。
-4. システムは、コメントの投稿に成功していれば、身元ファイルに片付けを見送った時刻を書く。
+3. システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。
+4. システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。
 5. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。issue に片付けを見送った理由のコメントが増えるのは、巡回が投稿に成功した1回だけである。投稿に成功していれば、身元ファイルに片付けを見送った時刻が入っている。次の巡回が同じ判定をもう一度行い、見送る理由をもう一度ログに出すが、コメントは重ねて書かない。
+POSTCONDITION: worktree は残っている。branch は残っている。3回続けて片付かなければ、issue に理由と手順のコメントが増え、issue の Status は tracker.failure_state である。3回に満たなければ、コメントは増えておらず、Status は変わっていない。
 
 SPECIFIC ALTERNATIVE FLOW cloneが押さえられている:
 RFS BASIC FLOW 15
@@ -146,15 +147,25 @@ RFS BASIC FLOW 17
 1. システムは worktree を消さない。
 2. システムは利用者に宛先が定まらない理由をログで応答する。
 3. ABORT
-POSTCONDITION: worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。
+POSTCONDITION: worktree は残っている。branch は残っている。workspace_hooks の before_remove は実行していない。システムは herdr に worktree の削除を要求していない。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
+
+SPECIFIC ALTERNATIVE FLOW 消し切れないworktree:
+RFS BASIC FLOW 19
+1. システムは worktree を消さない。
+2. システムは検算のために開いた worktree の workspace を閉じる。
+3. システムは利用者に消せないディレクトリをログで応答する。
+4. システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする。
+5. システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす。
+6. ABORT
+POSTCONDITION: worktree は残っている。branch は残っている。worktree の `.git` と身元ファイルは残っている。workspace_hooks の before_remove は実行済みである。issue ごとの Claude Code の設定ファイルは残っている。3回続けて片付かなければ、issue の Status は tracker.failure_state である。
 
 SPECIFIC ALTERNATIVE FLOW 消せないworktree:
-RFS BASIC FLOW 22
+RFS BASIC FLOW 23
 1. システムは branch の削除を要求しない。
 2. システムは issue ごとの Claude Code の設定ファイルを消さない。
 3. システムは利用者に worktree を消せない理由をログで応答する。
 4. ABORT
-POSTCONDITION: worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。
+POSTCONDITION: worktree は消し切れずに残っている。branch は残っている。issue ごとの Claude Code の設定ファイルは残っている。workspace_hooks の before_remove は実行済みである。システムはリポジトリの親workspaceを閉じる を行っていない。システムは branchを始末する を行っていない。3回続けて片付かなければ、巡回は issue に理由と手順をコメントし、Status を tracker.failure_state へ動かす。
 ```
 
 ## 片付けを起こす契機は5つある
@@ -163,44 +174,31 @@ POSTCONDITION: worktree は消し切れずに残っている。branch は残っ�
 
 | 契機 | 実装の入口 | 渡す base | clone が押さえられているとき | 見送り・失敗を誰へ出すか |
 | --- | --- | --- | --- | --- |
-| **巡回**（この記述） | `internal/orchestrator/reconcile.go` の `reconcileWorktrees` | 渡さない（身元ファイルの `base` で補う） | **待たない。**何も消さずに次の巡回へ回す | ログと、issue へのコメント1件（投稿を試みるのは、起動してから worktree 1つにつき1回だけ） |
-| turn の終わり | `internal/orchestrator/lifecycle.go` の `finishRunClaimed` → `cleanupWorktree` → `cleanupPath` | run が持っている base | 待つ | ログと、issue へのコメント1件 |
-| 復元 | `internal/orchestrator/restore.go` の `cleanupInto` → `cleanupPath` | 渡さない | 待つ | ログと、issue へのコメント1件 |
-| 起動時の掃除 | `internal/orchestrator/sweep.go` の `sweepFinishedWorktrees` → `cleanupPath` | 渡さない | 待つ | ログと、issue へのコメント1件 |
+| **巡回**（この記述） | `internal/orchestrator/reconcile.go` の `reconcileWorktrees` | 渡さない（身元ファイルの `base` で補う） | **待たない。**何も消さずに次の巡回へ回す | ログ。**3回続けて片付かなければ、issue へのコメントと Status の移動** |
+| turn の終わり | `internal/orchestrator/lifecycle.go` の `finishRunClaimed` → `cleanupWorktree` → `cleanupPath` | run が持っている base | 待つ | ログ（次の巡回が同じ worktree を拾う） |
+| 復元 | `internal/orchestrator/restore.go` の `cleanupInto` → `cleanupPath` | 渡さない | 待つ | ログ（次の巡回が同じ worktree を拾う） |
+| 起動時の掃除 | `internal/orchestrator/sweep.go` の `sweepFinishedWorktrees` → `cleanupPath` | 渡さない | 待つ | ログ（次の巡回が同じ worktree を拾う） |
 | `continuo abandon` | `internal/abandon/abandon.go` の `remove` | 渡さない | 待つ | 画面（標準出力と標準エラー）。ログは出ない |
 
-**`continuo abandon` のほかの4つの契機が、見送りをコメントする。**`Cleanup` が返した `ShouldComment` が真（身元ファイルの `cleanup_deferred_at` がゼロ値）で、
-issue のノード ID が分かるときに、「worktree を片付けずに残しました」のコメントを1件書く。**投稿に成功したあとで** `MarkCleanupDeferred` が身元ファイルへ時刻を書くので、2回目からは書かない。
-本文を組み立てて投稿し、時刻を書く部分は、`internal/orchestrator/lifecycle.go` の `postCleanupDeferred` の1か所に在り、巡回も `cleanupPath` もそこを通る。
-
-**巡回からの投稿は、やり直さない**（`internal/orchestrator/reconcile.go` の `noticeDeferredOnPatrol`）。投稿がエラーを返しても、書かれなかったとは限らないためである
-（設計 3-85 の「`addComment` は同じものを2回書くことがあるので、やり直さない」と同じ理由）。システムは「投稿を試みた worktree のパス」の集合をメモリに持ち、
-巡回は、パスが集合に無いときだけ投稿を試みる。成否に関わらず、試みた時点で集合へ入れる。run の終わりの `cleanupPath` が投稿した worktree も集合へ入るので、巡回から2件目は出ない。
+**知らせて Status を動かすのは、巡回だけである**（`internal/orchestrator/uncleanable.go` の `noteUncleaned`。設計 3-9 の手順2c）。
+同じ worktree が3回続けて片付かなければ、理由・控えたエラー・概要・問い・手順を1件コメントし、`cleanup.on_states` のどれかにある issue だけを `tracker.failure_state` へ動かす。
+run の終わり・復元・起動時の掃除は、エラーを控えるだけで、issue へは書かない。
 
 | 何が起きたか | 巡回がすること |
 | --- | --- |
-| 投稿に成功した | 身元ファイルへ時刻を書く。再起動のあとも、`ShouldComment` が偽になるので書かない |
-| 投稿に失敗した | WARN `片付けを見送った通知を投稿できませんでした` を1行出す。**その process のあいだ、巡回からはやり直さない。**時刻は書かない。次に試みるのは、その worktree に再着手したあとの見送りか、再起動のあとの最初の巡回か、起動時の掃除である |
-| 取り直した issue が、worktree の置き場所と違うリポジトリのものである | WARN を1行出して投稿しない。集合へ入れる（同じ WARN を巡回のたびに繰り返さない）。身元ファイルの `project_item_id` はエージェントが書き換えられるので、照らさないと無関係の issue にコメントが付く（`OwnerRepoOf`） |
-| issue が draft issue である | 投稿しない（コメントできない） |
-
-**集合から外すのは、次の2つのときだけである。**
-
-| いつ | 理由 |
-| --- | --- |
-| その worktree に着手したとき（`internal/orchestrator/dispatch.go` の `startRunFromWorktree`） | 再着手は新しい run である。着手は身元ファイルの見送った時刻も消すので（`MergeForReuse`）、やり直した issue の次の見送りでは、もう一度コメントが付く |
-| 巡回の走査に、そのパスが出てこなくなったとき（worktree が消えた） | 残すと、同じパスに作り直した worktree の見送りが黙ったままになる。実行中の run が握っている worktree は、走査に出てくるので外さない |
-
-**巡回は、投稿が終わるまで待つ**（`closedRecordWriteTimeout` の10秒の期限。待つのは worktree 1つにつき1回だけである）。
-
-**見送ったときの WARN（`Cleanup` 自身が出す `worktree を消さずに残しました`）は、直したあとも巡回のたびに出る。**1回にしたのは、issue へのコメントだけである。
+| コメントの投稿に失敗した | WARN に手順を出し、**やり直さずに Status を動かす**。動かした記録に理由が残る |
+| Status を書けなかった | WARN を出し、10回あとの巡回で Status だけをやり直す |
+| 取り直した issue の owner と repo が置き場所と合わない | WARN を1行出して、何も書かない |
+| 番号が合わない・担当者が他人・`failure_state` が `cleanup.on_states` に在る | 動かさない。いまの歯止め（`cleanup_deferred_at` と「投稿を試みた集合」）で1回だけコメントする |
+| 選択肢の写しか自分のログイン名が取れない | 何も書かず、次の巡回で見直す |
 
 | 何が起きたか | 巡回が出すもの | `cleanupPath` を通る契機が出すもの |
 | --- | --- | --- |
-| `cleanup.enabled` が偽 | **何も出さない** | WARN `worktree を片付けずに残しました`（理由つき）。コメントは書かない |
-| 失うものが残っている | `Cleanup` の WARN `worktree を消さずに残しました`（毎巡回）。**起動してから1回だけ issue へのコメントを試み、成功したら身元ファイルへ時刻を書く** | 同じ WARN に加えて WARN `worktree を片付けずに残しました`。**1回目だけ issue へコメントし、身元ファイルへ時刻を書く** |
+| `cleanup.enabled` が偽 | **何も出さない**（数えもしない） | WARN `worktree を片付けずに残しました`（理由つき） |
+| 失うものが残っている | `Cleanup` の WARN `worktree を消さずに残しました`（毎巡回） | 同じ WARN に加えて WARN `worktree を片付けずに残しました` |
+| 消し切れないディレクトリがある | `Cleanup` の WARN `worktree を消さずに残しました（continuo の利用者では中を消せないディレクトリがあります）` | 同じ WARN に加えて WARN `worktree を片付けずに残しました` |
 | git が答えない（壊れた worktree） | 上の WARN の `next_steps` に、人間が次にすることが入る | 上に加えて WARN `壊れた worktree です。次にこれをしてください` を手順の数だけ出す |
-| `Cleanup` がエラーを返した | WARN `取り残された worktree を片付けられません` | WARN `worktree を片付けられません` |
+| `Cleanup` がエラーを返した | WARN `取り残された worktree を片付けられません` | WARN `worktree を片付けられません`（エラーを控える） |
 | clone が押さえられている | INFO。次の巡回へ回す | 起きない（押さえが外れるまで待つ） |
 | 片付けた | `Cleanup` の INFO（branch の扱いで3通り）と INFO `取り残された worktree を片付けました` | `Cleanup` の INFO と、`cleanupPath` の INFO（branch の扱いで3通り） |
 
@@ -370,16 +368,17 @@ flowchart TD
     BS16["16 システムは herdr に worktree を開いている workspace の ID を要求する"]
     BS17{"17 herdr が別のパスの worktree を応答していない"}
     BS18["18 システムは workspace_hooks の before_remove を実行する"]
-    BS19["19 システムは herdr に workspace の ID を渡して worktree の削除を要求する"]
-    BS20{"20 IF worktree の実体が herdr への要求で消えていない THEN"}
-    BS21["21 システムは worktree のディレクトリを消す"]
-    BS22{"22 worktree のディレクトリの削除が成功している"}
-    BS23["23 システムは git の worktree の登録の掃除を試みる"]
-    BS24["24 システムは herdr に残っている worktree の workspace の close を要求する"]
-    BS26[["26 INCLUDE USE CASE リポジトリの親workspaceを閉じる"]]
-    BS27[["27 INCLUDE USE CASE branchを始末する"]]
-    BS28["28 システムは issue ごとの Claude Code の設定ファイルを消す"]
-    BS29["29 システムは利用者に片付けの完了をログで応答する"]
+    BS19{"19 worktree の中に continuo の利用者では消せないディレクトリが無い"}
+    BS20["20 システムは herdr に workspace の ID を渡して worktree の削除を要求する"]
+    BS21{"21 IF worktree の実体が herdr への要求で消えていない THEN"}
+    BS22["22 システムは worktree のディレクトリを消す"]
+    BS23{"23 worktree のディレクトリの削除が成功している"}
+    BS24["24 システムは git の worktree の登録の掃除を試みる"]
+    BS25["25 システムは herdr に残っている worktree の workspace の close を要求する"]
+    BS27[["27 INCLUDE USE CASE リポジトリの親workspaceを閉じる"]]
+    BS28[["28 INCLUDE USE CASE branchを始末する"]]
+    BS29["29 システムは issue ごとの Claude Code の設定ファイルを消す"]
+    BS30["30 システムは利用者に片付けの完了をログで応答する"]
     A1S1["材料を取れない 1 システムは worktree を1つも消さない"]
     A1S2["材料を取れない 2 システムは利用者に材料を取れない理由をログで応答する"]
     A1S3(["材料を取れない 3 ABORT"])
@@ -405,8 +404,8 @@ flowchart TD
     A7S3(["リポジトリの食い違い 3 ABORT"])
     A8S1["失うものが残っている 1 システムは worktree を消さない"]
     A8S2["失うものが残っている 2 システムは利用者に見送る理由をログで応答する"]
-    A8S3["失うものが残っている 3 システムは、身元ファイルに片付けを見送った時刻が無く、起動してからこの worktree について見送りのコメントの投稿を試みていなければ、issue に片付けを見送った理由を1件コメントする"]
-    A8S4["失うものが残っている 4 システムは、コメントの投稿に成功していれば、身元ファイルに片付けを見送った時刻を書く"]
+    A8S3["失うものが残っている 3 システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする"]
+    A8S4["失うものが残っている 4 システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす"]
     A8S5(["失うものが残っている 5 ABORT"])
     A9S1["cloneが押さえられている 1 システムは worktree を消さない"]
     A9S2["cloneが押さえられている 2 システムは利用者に片付けを次の巡回へ回すことをログで応答する"]
@@ -414,10 +413,16 @@ flowchart TD
     A10S1["宛先が定まらない 1 システムは worktree を消さない"]
     A10S2["宛先が定まらない 2 システムは利用者に宛先が定まらない理由をログで応答する"]
     A10S3(["宛先が定まらない 3 ABORT"])
-    A11S1["消せないworktree 1 システムは branch の削除を要求しない"]
-    A11S2["消せないworktree 2 システムは issue ごとの Claude Code の設定ファイルを消さない"]
-    A11S3["消せないworktree 3 システムは利用者に worktree を消せない理由をログで応答する"]
-    A11S4(["消せないworktree 4 ABORT"])
+    A11S1["消し切れないworktree 1 システムは worktree を消さない"]
+    A11S2["消し切れないworktree 2 システムは検算のために開いた worktree の workspace を閉じる"]
+    A11S3["消し切れないworktree 3 システムは利用者に消せないディレクトリをログで応答する"]
+    A11S4["消し切れないworktree 4 システムは、同じ worktree が3回続けて片付かなければ、issue に理由と手順をコメントする"]
+    A11S5["消し切れないworktree 5 システムは、同じ worktree が3回続けて片付かなければ、issue の Status を tracker.failure_state へ動かす"]
+    A11S6(["消し切れないworktree 6 ABORT"])
+    A12S1["消せないworktree 1 システムは branch の削除を要求しない"]
+    A12S2["消せないworktree 2 システムは issue ごとの Claude Code の設定ファイルを消さない"]
+    A12S3["消せないworktree 3 システムは利用者に worktree を消せない理由をログで応答する"]
+    A12S4(["消せないworktree 4 ABORT"])
     BS1 --> BS2
     BS2 -- はい --> BS3
     BS2 -- いいえ --> A1S1
@@ -447,17 +452,24 @@ flowchart TD
     BS17 -- はい --> BS18
     BS17 -- いいえ --> A10S1
     BS18 --> BS19
-    BS19 --> BS20
-    BS20 -- はい --> BS21
-    BS20 -- いいえ --> BS26
-    BS21 --> BS22
-    BS22 -- はい --> BS23
-    BS22 -- いいえ --> A11S1
-    BS23 --> BS24
-    BS24 --> BS26
-    BS26 --> BS27
+    BS19 -- はい --> BS20
+    BS19 -- いいえ --> A11S1
+    A11S1 --> A11S2
+    A11S2 --> A11S3
+    A11S3 --> A11S4
+    A11S4 --> A11S5
+    A11S5 --> A11S6
+    BS20 --> BS21
+    BS21 -- はい --> BS22
+    BS21 -- いいえ --> BS27
+    BS22 --> BS23
+    BS23 -- はい --> BS24
+    BS23 -- いいえ --> A12S1
+    BS24 --> BS25
+    BS25 --> BS27
     BS27 --> BS28
     BS28 --> BS29
+    BS29 --> BS30
     A1S1 --> A1S2
     A1S2 --> A1S3
     A2S1 --> A2S2
@@ -485,10 +497,10 @@ flowchart TD
     A9S2 --> A9S3
     A10S1 --> A10S2
     A10S2 --> A10S3
-    A11S1 --> A11S2
-    A11S2 --> A11S3
-    A11S3 --> A11S4
-    BS29 --> END(["終了"])
+    A12S1 --> A12S2
+    A12S2 --> A12S3
+    A12S3 --> A12S4
+    BS30 --> END(["終了"])
 ```
 
 ## シーケンス図
@@ -534,8 +546,8 @@ sequenceDiagram
             G-->>S: 成果の有無を応答する
             alt 見送る理由が1つでもある
                 Note over S: 理由をログに出す
-                S->>GH: 起動してから投稿を試みていなければ、見送った理由のコメントの投稿を要求する
-                Note over S: ABORT 投稿に成功していれば、身元ファイルに見送った時刻を書く
+                S->>GH: 3回続けて片付かなければ、理由と手順のコメントの投稿と、Status の移動を要求する
+                Note over S: ABORT
             else 見送る理由が無い
                 S->>G: branch の実在と worktree がチェックアウトしている branch を要求する
                 G-->>S: branch の現物を応答する
@@ -548,6 +560,8 @@ sequenceDiagram
                         Note over S: ABORT before_remove も実行しない
                     else 宛先を確定できた
                         S->>S: workspace_hooks の before_remove を実行する
+                        S->>S: 消せないディレクトリが無いかを調べる
+                        Note over S: 在れば ABORT 何も消さず、検算のために開いた workspace を閉じる
                         S->>H: workspace の ID を渡して worktree の削除を要求する
                         opt worktree の実体が消えていない
                             S->>S: worktree のディレクトリを消す

@@ -949,6 +949,8 @@ cleanup:
 | `cleanup.require_clean_worktree` | コミットしていない変更（未追跡のファイルを含む） |
 | `cleanup.require_pushed` | push していない commit |
 
+**設定に関わらず、continuo の利用者では消せないものが中にあれば、何も消さずに見送ります。**見送りが3回の巡回で続くと、issue に理由と手順が付き、Status が `Blocked` へ動きます。
+
 **成果を残したいなら、片付く前に Status を戻すか、`cleanup.on_states` からその行を消してください。**
 
 **`continuo doctor` の `片付けの状態` が `!` なら、この形になっています。**
@@ -2309,7 +2311,7 @@ continuo は古い版に `.orphaned_at` を置き、**そこから14日を過ぎ
 エージェントは push せずに止まり、報告に、いまの担当と、push していない commit の在りか（branch と短い hash）を書きます。
 **その commit は、止まった機械の worktree にしか在りません。**要るなら、その機械で拾ってください
 （continuo が動いていて、`workspace_hooks.after_run` に `git push` を書いている機械では、run の終わりに continuo が push します。次の項のとおりです）。
-既定（`cleanup.require_pushed: true`）では、その worktree は片付けられずに残ります。
+既定（`cleanup.require_pushed: true`）では、その worktree は片付けられずに残ります（担当が別のアカウントへ移っていれば、Status は動かず、コメントだけが付きます）。
 
 **2つ目。`gh` とカンバンのトークンが別のアカウントです。**`WORKFLOW.md` の `tracker.provider.token_source` が `env` で、
 `token_env` に指定した環境変数のトークンが `gh` のログインとは別のアカウントのときです。
@@ -5084,7 +5086,7 @@ continuo abandon --dry-run https://github.com/<owner>/<repo>/issues/42 ~/continu
 continuo abandon --force   https://github.com/<owner>/<repo>/issues/42 ~/continuo-work
 ```
 
-`--force` を付けると、`.git` を読まずに worktree のディレクトリ・branch・herdr の workspace を消し切ります。
+`--force` を付けると、`.git` を読まずに worktree のディレクトリ・branch・herdr の workspace を消し切ります（root の持ち物など、continuo の利用者では消せないものが中にあれば、何も消さずに止まり、直し方を出します）。
 
 ### worktree や branch が消えずに残るとき
 
@@ -5132,7 +5134,7 @@ git -C ~/ghq/github.com/<owner>/<repo> branch --list 'continuo/*'
 herdr の `worktree.remove` を `force` で呼び、`false` なら `git worktree remove --force` を叩きます。
 **それでも実体が残っていたら、最後はディレクトリごと消します。**
 
-**止まったときは、issue に「worktree を片付けずに残しました」というコメントが1回付きます。**
+**止まったまま3回の巡回が過ぎると、issue に「worktree を片付けずに残しました」というコメントが付き、Status が `Blocked` へ動きます。**コメントに、選べる操作が並びます。
 `cleanup.require_clean_worktree`（既定 `true`）が
 「コミットされていない変更が残っている（未追跡のファイルを含む）」を理由に見送るためです。
 

@@ -116,6 +116,32 @@ func (m *Manager) ExpectedSlugFor(issue IssueRef) (string, error) {
 	return Slug(branch), nil
 }
 
+// IssueMatchesPath は、取り直した issue がこの worktree のものかを、置き場所だけから確かめる。
+//
+// **身元ファイルの `project_item_id` はエージェントが書き換えられる。**照らさずに Status を書くと、
+// 無関係の issue が動く。置き場所の owner と repo は正規化した値なので、同じ正規化をしてから比べる。
+//
+// worktreePath: worktree の絶対パス。
+// issue: 取り直した issue。
+// 戻り値の1つ目: owner と repo が合えば true。
+// 戻り値の2つ目: ディレクトリ名（issue の番号を含む）まで合えば true。
+func (m *Manager) IssueMatchesPath(worktreePath string, issue IssueRef) (bool, bool) {
+	owner, repo, err := m.OwnerRepoOf(worktreePath)
+	if err != nil {
+		return false, false
+	}
+	wantOwner, _ := pathComponent(issue.Owner)
+	wantRepo, _ := pathComponent(issue.Repo)
+	if !strings.EqualFold(owner, wantOwner) || !strings.EqualFold(repo, wantRepo) {
+		return false, false
+	}
+	slug, err := m.ExpectedSlugFor(issue)
+	if err != nil {
+		return true, false
+	}
+	return true, strings.EqualFold(filepath.Base(filepath.Clean(worktreePath)), slug)
+}
+
 // clonePath は `ghq list -p -e <owner>/<repo>` の答えを、短い間だけ覚えながら返す。
 //
 // ctx: 実行に適用するコンテキスト。
