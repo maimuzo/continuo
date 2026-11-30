@@ -226,7 +226,7 @@ cd ~/continuo-work && continuo prompt --show --url https://github.com/octocat/he
 **リポジトリごとに違う決まりは、そのリポジトリの `CLAUDE.md`（または `AGENTS.md`・`CONTRIBUTING.md`）に書いてください。**`CLAUDE.md` は、worktree を切る branch に commit しておきます。`.gitignore` に入れたものや、まだ commit していないものは、worktree に入りません。
 
 雛形の「テストの走らせ方」「pull request の決まり」「レビューを頼む subagent」の3つの節には、これらの文書を見るように書いた1文があります（`WORKFLOW.md` に書いた値があれば、そちらが優先されます）。
-**v0.3.2 までの `continuo init` で作った `WORKFLOW.md` には、この1文がありません。**continuo は書き換えないので、使うなら [upgrading.md](upgrading.md) の「v0.3.2 から次の版へ」の見本を貼ります。
+**v0.3.2 までの `continuo init` で作った `WORKFLOW.md` には、この1文がありません。**continuo は書き換えないので、使うなら [upgrading.md](upgrading.md) の「v0.3.2 から v0.3.3 へ」の見本を貼ります。
 base は、pull request を向ける先です。worktree の分岐元（`herdr.worktree.base`。カンバンに1つ）とは別です。
 また、向け先を既定の branch 以外にすると、カンバンの自動化との組み合わせで run が止まることがあります（下の「エージェントが PR を作った直後に止まる（automated_state_rewrite）」）。
 
@@ -949,7 +949,7 @@ cleanup:
 | `cleanup.require_clean_worktree` | コミットしていない変更（未追跡のファイルを含む） |
 | `cleanup.require_pushed` | push していない commit |
 
-**設定に関わらず、continuo の利用者では消せないものが中にあれば、何も消さずに見送ります。**見送りが3回の巡回で続くと、issue に理由と手順が付き、Status が `Blocked` へ動きます。
+**設定に関わらず、continuo の利用者では消せないものが中にあれば、何も消さずに見送ります。**見送りが3回の巡回で続くと、issue に理由と手順が付き、Status が `Blocked` へ動きます（動かない場合があります。「`Done` の issue が `Blocked` へ動いた」を見てください）。
 
 **成果を残したいなら、片付く前に Status を戻すか、`cleanup.on_states` からその行を消してください。**
 
@@ -2143,6 +2143,47 @@ herdr が無ければ静かに飛びます。開発とテストの全体は [CON
 ## 版を上げるとき
 
 **版ごとの詳しい説明は [upgrading.md](upgrading.md) にあります。**ここには、上げる前に知っておかないと止まるものだけを置きます。
+
+### v0.3.2 から v0.3.3 へ上げるとき
+
+#### v0.3.3 で、何もしないと動かなくなるものは？
+
+**ありません。**`WORKFLOW.md` に足すものも、消すものもありません（増えた設定のキーも、消えたキーもありません）。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.3.3
+```
+
+**`--version v0.3.3` を落とさないでください。**インストーラーは既定で、公開から 168 時間（7日）経った版だけを入れます。付けないと、出てから7日のあいだは v0.3.2 が入ります。
+**入れたら、動いている continuo を起動し直してください。**
+
+#### v0.3.3 で、変わることは？
+
+**設定を書き換えなくても動きます。**変わる点の一覧は [upgrading.md](upgrading.md) の「v0.3.2 から v0.3.3 へ」にあります。気をつけるのは次の6つです。
+
+| 何が変わるか | 気をつけること |
+| --- | --- |
+| **片付けられない worktree の issue が、`Blocked` へ動きます**（既定の動きが変わります） | 終わった issue の worktree が、未コミット・未 push・消し切れないものなどで3回続けて片付かないときです。起動し直して3回巡回したあとから、`Done` に残っている片付け残りが1巡回に3件ずつ動きます。直し方と動かない条件は「`Done` の issue が `Blocked` へ動いた」 |
+| **そのコメントに、worktree の中身が載ります** | 公開リポジトリでは誰でも読めます。載るものは [upgrading.md](upgrading.md) の「片付けられない worktree の issue が、`Blocked` へ動くようになりました」 |
+| **消し切れない worktree は、何も消さずに残します** | root の持ち物など、continuo の利用者では消せないものが中にあるときです（`continuo abandon --force` でも同じ）。自分の持ち物で書き込めないだけのディレクトリ（`0555` など）は、権限を足して消します |
+| **`workspace_hooks.before_remove` が、消し切れるかを調べる前に走ります** | 消し切れないもので見送る worktree では、`Blocked` へ動くまで、巡回のたびに走ります（動かさない issue では走り続けます） |
+| **Artifact を publish した run が、終わりの表明で終わります** | ほかのバックグラウンド処理は今までどおり待ちます。run が終わると Artifact の監視も止まります（「Artifact を publish した run が、表明しても `In Progress` のまま終わらない」） |
+| **`continuo init` の雛形の3つの節が、リポジトリごとの決まりを各リポジトリの文書へ向けます** | 既にある `WORKFLOW.md` は書き換わりません。使いたい人だけ [upgrading.md](upgrading.md) の見本を貼ってください |
+
+#### v0.3.3 から v0.3.2 へ戻すには？
+
+**版を名指しして入れ直します。**名指しした版は、いまより古くても `--force` 無しで入ります。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.3.2
+```
+
+**入れたら、動いている continuo を起動し直してください。**起動し直さないと v0.3.3 が動き続けます。
+**v0.3.3 が `Blocked` へ動かした issue は、戻りません。**原因を直して `Done` へ戻してください。
+v0.3.2 の動き（Artifact を publish した run が終わらない・消せるものだけが消えて残る）にも戻ります。
+
+**`WORKFLOW.md` は書き換えなくてかまいません。**v0.3.3 で増えた設定のキーはありません。
+本文に v0.3.3 の1文を貼っていても、v0.3.2 はそのまま読めます（ただの文として送られます）。
 
 ### v0.3.1 から v0.3.2 へ上げるとき
 
@@ -3994,6 +4035,22 @@ Windows 側の C ドライブの空き容量も見てください（仮想ディ
 `continuo doctor` の `Claude の設定` が `✓` なら、この症状は起きません
 （使い捨ての名前で実際に作って消しています）。
 
+#### Artifact を publish した run が、表明しても `In Progress` のまま終わらない
+
+**症状。**エージェントが `CONTINUO-STATUS: blocked` や `review` を表明して止まっているのに、Status が `In Progress` のまま動かず、
+ログに「バックグラウンド処理が残っていると名乗る Stop を受けたので、turn の終わりとせずに待ち直します」が出ます。
+
+**原因。**v0.3.2 までの continuo は、Claude Code が Artifact の publish（と `ArtifactComments` の watch）で張る監視を、
+「まだ動いているバックグラウンド処理」と数えていました。この監視は自分からは終わりません。
+
+**直し方。**v0.3.3 以降へ上げ、continuo を起動し直してください（[upgrading.md](upgrading.md) の「v0.3.2 から v0.3.3 へ」）。
+**既に止まっている run は、**起動し直した continuo が続きの指示を送ります。エージェントがその返事で表明し直せば終わります。
+**上げられないときは、**その run の pane で、エージェントに `ArtifactComments` で張られている watch を全部 `on: false` にして、表明し直すよう頼みます（Artifact は消しません）。
+
+**v0.3.3 以降でも止まるときは、**ログの同じ行の `待つ処理` の欄を見てください。何を待っているかが並びます。
+Monitor ツールの監視・subagent・`run_in_background` の Bash なら、終わるのを待っています（Monitor ツールの監視は30分以内に終わります）。
+**最後に出たその行が `monitor(<id>)` だけで、30分たっても Status が動かないなら、**Claude Code が監視の説明の文を変えた疑いがあります（この行は1回しか出ないことがあります）。上の `on: false` の手が使えます。
+
 ### エージェントへ書いた指示が届かないとき
 
 #### `WORKFLOW.md` に書いた決まりが、エージェントに届いていない
@@ -4242,10 +4299,11 @@ cd ~/continuo-work && continuo prompt --show --builtin | grep -cF -- '--body-fil
 
 **原因。**エージェントが判断を仰いだか、打ち切られました。
 **計画を書いた直後に `Blocked` になるのは、毎回の正常な動きです**（上の「計画を書いたところで、どの issue も `Blocked` になる」）。
+**終わった issue（`Done`）が `Blocked` へ動いたときは、worktree を片付けられていません**（下の「`Done` の issue が `Blocked` へ動いた」）。直し方もそちらを見てください。
 打ち切りは、**Claude Code から hook が1件も届かず、herdr が返す agent の状態も `working` でないまま** `claude.turn_timeout_ms`（既定1時間）が過ぎたときです。
 
 **直し方。****issue のコメントを開いてください。**何が起きたか・どう確かめるか・どう直すかが書いてあります。
-対応方法をコメントに書いて `Ready` へ戻せば続きが動きます。
+対応方法をコメントに書いて `Ready` へ戻せば続きが動きます（片付けられずに動いた issue は別です。上の案内の項を見てください）。
 
 ```bash
 gh issue view https://github.com/<owner>/<repo>/issues/42 --comments
@@ -4255,6 +4313,36 @@ gh issue view https://github.com/<owner>/<repo>/issues/42 --comments
 agent の状態が `working` である限り、1つの指示に何時間かかっても打ち切りません。
 **0 以下にすると、打ち切りを行いません。**その場合、止まった run は continuo を再起動するまで、pane と同時に走らせる数（`agent.max_concurrent_agents`）の1つぶんを握ったまま残ります。
 **長いツール呼び出しの最中も `working` のままです**（実測。2秒おきに60回読んで60回とも `working`）。
+
+#### `Done` の issue が `Blocked` へ動いた
+
+**v0.3.3 からの動きです。**`Done` と `Blocked` は、`cleanup.on_states` と `tracker.failure_state` の既定の名前です。
+
+**原因。**終わった issue（`cleanup.on_states`）の worktree を、巡回で3回続けて片付けられませんでした。
+コミットしていない変更・push していない commit・continuo の利用者では消せないもの（root の持ち物など）・git の故障などです。
+
+**直し方。**issue のコメントの「worktree を片付けずに残しました」を開き、**そこに並んでいる操作から選んでください。**
+並ぶ操作は理由で変わり、その worktree で効くものだけが並びます（エージェントに任せる・自分で片付けて元の Status へ戻す・原因を直して元の Status へ戻す・全部捨てる・このまま残す、のうちのいくつか）。
+
+- **コメントに無い操作はしないでください。**とくに、片付けの途中で落ちた worktree を着手待ちの Status へ戻さないでください。エージェントが、消えたファイルを削除として commit しうるためです
+- **「全部捨てる」（`continuo abandon --force`）は元に戻せません。**push していない commit も消えます。git の一時の故障のように、原因を直して元の Status へ戻す操作が並んでいるときは、そちらを先に試してください
+- **Status が動いたのにコメントが無いときは、**投稿に失敗しています。ログの WARN「片付けられない worktree を issue へ知らせられませんでした」の `手順` の欄に同じ操作が出ています
+- **コメントに操作が並んでいるのに Status が動いていないときは、**書き込みに失敗しています。並んでいる操作はそのまま使えます。continuo は間を空けてやり直しますが、続くときはログの WARN のエラー（Status の選択肢や権限）を直してください
+
+**操作の並ばないコメントだけが付いて、Status が動かないとき。**次のどれかに当たります。
+
+| 当たる場合 | すること |
+| --- | --- |
+| 担当者が別のアカウントの issue | コメントの理由の原因を直す。消すかどうかは担当者に聞く |
+| worktree のディレクトリ名が、その issue のものと合わない | `herdr.worktree.branch_template` を worktree を作ったときの値へ戻して continuo を起動し直すか、worktree を手で消す |
+| `tracker.failure_state` が `cleanup.on_states` に入っている | `tracker.failure_state` を `cleanup.on_states` に無い Status にして、continuo を起動し直す |
+
+Status は元のままなので、コメントの理由の原因を直せば、戻す操作なしに次の巡回が片付けます。
+理由が残っているあいだに下の2つを直すと、3回の巡回のあとに `Blocked` へ動き、操作の並ぶコメントが付きます。
+
+**コメントも付かないとき。**worktree の置き場所のリポジトリと issue のリポジトリが合わないとき（改名や移管）は、ログの WARN だけに出ます。
+また、v0.3.2 までに見送りのコメントが付いた worktree で、上の表のどれかに当たるときは、コメントは増えません。
+片付けそのものを止めるには `cleanup.enabled: false` にします。
 
 #### 人間は何も触っていないのに Status が変わり、issue が止まった
 
@@ -5134,7 +5222,7 @@ git -C ~/ghq/github.com/<owner>/<repo> branch --list 'continuo/*'
 herdr の `worktree.remove` を `force` で呼び、`false` なら `git worktree remove --force` を叩きます。
 **それでも実体が残っていたら、最後はディレクトリごと消します。**
 
-**止まったまま3回の巡回が過ぎると、issue に「worktree を片付けずに残しました」というコメントが付き、Status が `Blocked` へ動きます。**コメントに、選べる操作が並びます。
+**止まったまま3回の巡回が過ぎると、issue に「worktree を片付けずに残しました」というコメントが付き、Status が `Blocked` へ動きます**（動かない場合があります。「`Done` の issue が `Blocked` へ動いた」を見てください）。動いたときは、コメントに選べる操作が並びます。
 `cleanup.require_clean_worktree`（既定 `true`）が
 「コミットされていない変更が残っている（未追跡のファイルを含む）」を理由に見送るためです。
 
