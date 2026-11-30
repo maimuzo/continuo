@@ -346,7 +346,7 @@ claude:
 
 **Do not write things like "write `CONTINUO-STATUS: review` when you are done" or "commit and push before that" in the body.** They already live in the brief built into the continuo binary.
 
-**Write how your project works in the body, below the front matter.** The template already ships with sections for how to run tests, how you want reviews done, which language to write in (`continuo init` fills it in from the language it was using on screen — change or delete it), and so on. Delete any you do not need. **continuo still runs with an empty body.**
+**Write how your project works in the body, below the front matter.** The template already ships with sections for how to run tests, how you want reviews done, which language to write in (`continuo init` fills it in from the language it was using on screen — change or delete it), and so on. Delete any you do not need. **continuo still runs with an empty body.** The same body is sent for every repository on the kanban board, so keep only rules that hold across the kanban board here and put rules that differ per repository (test commands, the base branch, and so on) in that repository's `CLAUDE.md` or the like. The template ships with the sentences that point agents there (a `WORKFLOW.md` made with v0.3.2 or earlier does not have them; paste the samples from [docs/upgrading.md](docs/upgrading.md)).
 
 ```bash
 continuo prompt --show            # the system prompt and the first prompt that get sent (built-in + your body, minus the section that attaches people's comments; the skills are not printed)

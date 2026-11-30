@@ -120,10 +120,16 @@ func TestTemplate_書く言語の1行は送る文面まで届く(t *testing.T) {
 	if !strings.Contains(text, "すべて日本語で書いてください") {
 		t.Error("送る文面に、書く言語の指示が入っていません（issue #187）")
 	}
-	// **落とす仕掛けそのものは効いている。**同じ形で中身がコメントだけの節は落ちる。
-	if strings.Contains(text, "### テストの走らせ方") {
-		t.Error("送る文面に `### テストの走らせ方` が残っています。" +
-			"中身が無い見出しを落とす仕掛けが効いていません（設計 5-3m）")
+	// **落とす仕掛けそのものは効いている。**雛形の節は全部中身を持つので（issue #358）、
+	// 末尾へ中身がコメントだけの節を足し、その節だけが落ちることを見る。
+	const emptyHeading = "### 中身がコメントだけの節"
+	withEmpty := prompt.Build(body+"\n"+emptyHeading+"\n\n<!-- 案内 -->\n", "/dev/null/WORKFLOW.md").Text()
+	if strings.Contains(withEmpty, emptyHeading) {
+		t.Errorf("送る文面に %q が残っています。"+
+			"中身が無い見出しを落とす仕掛けが効いていません（設計 5-3m）", emptyHeading)
+	}
+	if !strings.Contains(withEmpty, "### レビューを頼む subagent") {
+		t.Error("手前の `### レビューを頼む subagent` まで落ちています。落としすぎです")
 	}
 	// **中身のある節は残る。**全部落ちているのでは検査にならない。
 	if !strings.Contains(text, "### 何をする作業か") {
