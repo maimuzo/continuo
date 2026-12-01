@@ -26,12 +26,13 @@ import (
 // `--jq` は解釈せず、どの式が来たかを見分けて、その式が返す形の行を作る。
 const storeGh = `#!/bin/sh
 [ -f "$ST/fail" ] && [ "$1 $2" = "$(cat "$ST/fail")" ] && exit 1
-key() {
+rnd() {
   awk '/^<details>/ { exit }
-    /<!-- continuo:verdict-series / { s = $0; sub(/.*verdict-series /, "", s); sub(/ -->.*/, "", s) }
     /^[|] *[0-9]+周目/ { n = $0; sub(/^[|] */, "", n); sub(/周目.*/, "", n); r = n + 0 }
-    END { print (s == "" ? "-" : s), r + 0 }' "$1"
+    END { print r + 0 }' "$1"
 }
+# 最後の1件の「ID 最後の周 書かれた時刻」（時刻は <ID>.at があればそれ、無ければ固定）。
+cand() { f=$(list "$1" | tail -n 1); [ -n "$f" ] || return 0; n=$(basename "$f" .md); at=2026-12-01T00:00:00Z; [ -f "$ST/$1/$n.at" ] && at=$(cat "$ST/$1/$n.at"); echo "$n $(rnd "$f") $at"; }
 list() { for f in "$ST/$1"/*.md; do [ -f "$f" ] && head -n 1 "$f" | grep -q code-review-result && echo "$f"; done; }
 jq=
 prev=
@@ -40,10 +41,10 @@ new() { i=$(ls "$ST/issue" "$ST/pr" | sed -n 's/^\([0-9]*\)\.md$/\1/p' | sort -n
 case "$1 $2" in
   "pr list") cat "$ST/prs" ;;
   "repo view") cat "$ST/vis/$(echo "$3" | tr / _)" ;;
-  "issue view") for f in $(list issue); do echo "$(key "$f") $(basename "$f" .md)"; done ;;
+  "issue view") cand issue ;;
   "pr view")
     case "$jq" in
-      *verdict-series*) for f in $(list pr); do echo "$(key "$f") $(basename "$f" .md)"; done ;;
+      *createdAt*) cand pr ;;
       *other*) l=$(list pr | tail -n 1); [ -n "$l" ] && { n=$(basename "$l" .md); [ -f "$ST/pr/$n.other" ] && echo "$n other" || echo "$n"; } ;;
       *) for f in $(list pr); do n=$(basename "$f" .md); [ -f "$ST/pr/$n.other" ] || echo "$n"; done ;;
     esac ;;
@@ -314,10 +315,10 @@ func TestVerdictStore_完成後の再開で古い判断票を貼らない(t *tes
 	}
 }
 
-// 目的: 数え直した系列が、周の番号の大きい古い系列に負けないことを固定する。
+// 目的: 数え直した判断票が、周の番号の大きい古い判断票に負けないことを固定する。
 //
 // 与える情報: A が3周書いて issue へ貼り、B が数え直して1周書いて貼り、A へ戻る。B の時計は進んでいないことがある。
-// 成功条件: A は B の系列の2周目から数える。
+// 成功条件: A は、数え直した判断票の2周目から数える。
 func TestVerdictStore_数え直しは古い系列に負けない(t *testing.T) {
 	st := newVerdictStore(t)
 	a, b := newVerdictMachine(t, st), newVerdictMachine(t, st)
@@ -325,7 +326,7 @@ func TestVerdictStore_数え直しは古い系列に負けない(t *testing.T) {
 		a.post("| 0 | 1 | 0 | 0 |")
 	}
 	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
-	// B は同じ秒に数え直す（系列の時刻が同じになりうる）。ID= を空のまま NO=1 で叩く。
+	// B は数え直す。ID= を空のまま NO=1 で叩く。
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "c"), "| 0 | 1 | 0 | 0 |\n")
 	writeFile(t, filepath.Join(dir, "r"), "x\n")
@@ -381,7 +382,7 @@ func TestVerdictStore_公開範囲が違えば件数だけを貼る(t *testing.T
 	}
 	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue", "PRREPO=o/code")
 	got := a.remote("issue")
-	if len(got) != 1 || strings.Contains(got[0], "秘密") || countRows(got[0]) != 1 || !strings.Contains(got[0], "- 1周目で削除:") || !strings.Contains(got[0], "verdict-series") {
+	if len(got) != 1 || strings.Contains(got[0], "秘密") || countRows(got[0]) != 1 || !strings.Contains(got[0], "- 1周目で削除:") {
 		t.Fatalf("件数だけになっていません: %v", got)
 	}
 	found, _ := b.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元", "PRREPO=o/code")
@@ -518,5 +519,58 @@ func TestVerdictStore_枝分かれした古い判断票は貼らない(t *testin
 	}
 	if found, _ := a.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=7"); !strings.Contains(found, "今回は 3 周目です") {
 		t.Errorf("次の周が3周目ではありません: %s", found)
+	}
+}
+
+// 目的: 取り込んだだけの機械の判断票が、もう一方の機械の新しい周に勝たないことを固定する（向きが逆の枝分かれ）。
+//
+// 与える情報: A が1周目を issue へ貼る。B は取り込むだけ。A は3周まで進めて issue へ貼る。B が再開し、
+// 取り込んだ続きを書いて止まらずに居るあいだに、A が完成させる。
+// 成功条件: B の再開は4周目からで、A の完成のあとの B の publish は何も貼らない。
+func TestVerdictStore_取り込んだだけの機械は勝たない(t *testing.T) {
+	st := newVerdictStore(t)
+	a, b := newVerdictMachine(t, st), newVerdictMachine(t, st)
+	find := func(m *verdictMachine) string {
+		out, _ := m.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元")
+		return out
+	}
+	a.post("| 0 | 1 | 0 | 0 |")
+	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	find(b)
+	a.post("| 0 | 1 | 0 | 0 |")
+	a.post("| 0 | 1 | 0 | 0 |")
+	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	if got := find(b); !strings.Contains(got, "今回は 4 周目です") {
+		t.Fatalf("B が A の続きの4周目から数えていません: %s", got)
+	}
+	// B が手元で進めたまま（公開せずに）止まり、A が完成させる。
+	b.post("| 0 | 1 | 0 | 0 |")
+	a.post("| 0 | 0 | 0 | 0 |")
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	if out, code := a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr"); code != 0 {
+		t.Fatalf("A が貼れません: %s", out)
+	}
+	out, _ := b.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr")
+	if !strings.Contains(out, "貼るものがありません") || len(b.remote("pr")) != 1 || countRows(b.remote("pr")[0]) != 4 {
+		t.Errorf("B の公開していない周が pull request の最新になっています: %s", out)
+	}
+}
+
+// 目的: まとめて貼る途中で落ちたとき、残りのファイルが残りとして続くことを固定する。
+//
+// 与える情報: 置き場に、貼り終えたと控える前に落ちた 01.md（pull request に同じ本文が在る）と、続きの 02.md がある。
+// 成功条件: 01.md は貼り直さず、02.md だけが貼られる。
+func TestVerdictStore_まとめ貼りの途中で落ちても続きを貼る(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	dir := filepath.Join(m.repo, ".git", "continuo-review-verdicts")
+	first := m.files("")["01.md"]
+	writeFile(t, filepath.Join(dir, "02.md"), strings.Replace(first, "| 1周目 ", "| 2周目 ", 1))
+	writeFile(t, filepath.Join(st, "pr", "200.md"), first)
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	out, code := m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr")
+	if code != 0 || len(m.remote("pr")) != 2 || len(m.files("")) != 0 {
+		t.Errorf("続きを貼れていません（%d）: %s\n%v", code, out, m.remote("pr"))
 	}
 }

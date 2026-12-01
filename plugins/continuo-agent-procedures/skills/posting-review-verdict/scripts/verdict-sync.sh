@@ -1,6 +1,6 @@
 #!/bin/sh
-# 手元の置き場・issue・開いた pull request の実装の判断票の新旧を決め、置き場を揃える
-# （「posting-review-verdict」の「pull request ができる前の判断票」）。find-verdict.sh と publish-verdict.sh が叩く。
+# 手元の置き場の実装の判断票が、公開された判断票（issue・開いた pull request）から続いているかを確かめ、置き場を揃える
+# （「posting-review-verdict」の「pull request ができる前の判断票」）。find-verdict.sh・post-verdict.sh・publish-verdict.sh が叩く。
 #
 # 使い方:
 #   sh verdict-sync.sh PRREPO=<owner/repo> ISSUE_URL=<issue の URL> ISSUE_REPO=<owner/repo> HEAD=<branch>
@@ -9,21 +9,22 @@
 #   HEAD=    push 先の branch の名前。省くか空なら、いまの branch
 #
 # 置き場は、worktree の git の管理ディレクトリの continuo-review-verdicts/ である（commit に混ざらない）。
-#   <番号>.md      pull request のコメントと同じ本文（1コメント1ファイル）
-#   <番号>.issued  issue へ貼った（または issue から取り込んだ）ときの鍵
-#   superseded/    古くなった判断票
+#   <番号>.md          pull request のコメントと同じ本文（1コメント1ファイル）
+#   <番号>.issued      issue へ貼った（または issue から取り込んだ）ときの本文の cksum
+#   base               この置き場が続いている公開された判断票（「issue か pr:<コメントの ID>:<最後の周>」。無ければ空）
+#   cycle              この置き場を始めたときの、この branch の最後に終わった pull request の番号（無ければ 0）
+#   superseded/        使わなくなった判断票
 #   published-<番号>/  pull request へ貼り終えた判断票
 #
-# 鍵は（系列、最後の周の番号）である。系列は本文の `<!-- continuo:verdict-series … -->`（無ければ `-`。いちばん古い）。
-# issue から取り込んだ判断票は、取り込んだ側で新しい系列にする。同じ系列を2台が別々に進めたとき（前の機械が突然止まり、
-# その機械だけが周を進めていたとき）に、周の番号の大きいほうが無条件に勝つのを防ぐため。
-# 大きいほうが新しく、同じなら 開いた pull request → 置き場 → issue の順に正とする。
-# この branch の最後に終わった（マージか close の）pull request より前の系列は、置き場でも issue でも使わない。
+# 新旧は、手元の時計でも周の番号でも決めない（2台が別々に進めると、どちらも当てにならない）。
+# **公開された判断票の最新（P）から手元が続いていれば手元が正、続いていなければ P が正である。**
+#   P は、開いた pull request の判断票の最後の1件。無ければ、issue の判断票の最後の1件のうち、
+#   この branch の最後に終わった（マージか close の）pull request より後に書かれたもの。
+#   書いた人の立場が OWNER / MEMBER / COLLABORATOR か、自分のものだけを見る。
 #
-# 出力は最後の1行が次のどれか。終了コードは常に 0。
-#   OPENPR=<番号か空> WINNER=<pr か local か issue か none> FILE=<番号か空> ROUND=<最後の周> SERIES=<系列か -> MAX=<これより後にする系列か ->
+# 出力は最後の1行が次のどれか。終了コードは常に 0。手元の絶対パスは出さない。
+#   OPENPR=<番号か空> WINNER=<pr か local か none> FILE=<置き場の最後の番号か空> ROUND=<最後の周>
 #   ERR <理由>
-# 手元の絶対パスは出さない。
 
 PRREPO=
 ISSUE_URL=
@@ -43,6 +44,7 @@ done
 fail() { echo "ERR $1"; exit 0; }
 [ -n "$ISSUE_URL" ] && [ -n "$ISSUE_REPO" ] || fail "ISSUE_URL= と ISSUE_REPO= が要ります"
 [ -n "$HEAD" ] || fail "branch の名前が分かりません"
+case "$ISSUE_REPO" in *[!A-Za-z0-9._/-]*) fail "ISSUE_REPO= の形が違います" ;; esac
 GITDIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || GITDIR=
 [ -n "$GITDIR" ] || fail "git の worktree の中で叩いてください"
 DIR=$GITDIR/continuo-review-verdicts
@@ -51,101 +53,94 @@ mkdir -p "$DIR/superseded" 2>/dev/null || fail "判断票の置き場に書け�
 # 他人の fork の同じ名前の branch から出た pull request は数えない。
 # PRREPO が issue のリポジトリと違うときは、issue のリポジトリの branch から出たものを数える
 # （GitHub は、それを isCrossRepository と言う）。
-case "$ISSUE_REPO" in *[!A-Za-z0-9._/-]*) fail "ISSUE_REPO= の形が違います" ;; esac
 PRS=$(gh pr list --repo "$PRREPO" --head "$HEAD" --state all --limit 100 --json number,isCrossRepository,headRepository,headRepositoryOwner,mergedAt,closedAt \
   --jq '.[] | select((.isCrossRepository | not) or ((.headRepositoryOwner.login + "/" + .headRepository.name) == "'"$ISSUE_REPO"'")) | "\(.number) \(.mergedAt // .closedAt // "open")"' 2>/dev/null) \
   || fail "gh pr list が失敗しました"
 OPENPR=$(printf '%s\n' "$PRS" | awk '$2 == "open" { print $1; exit }')
-# 2026-12-01T02:07:10Z → 20261201T020710Z
-END=$(printf '%s\n' "$PRS" | awk '$2 != "" && $2 != "open" { print $2 }' | tr -d ':-' | LC_ALL=C sort | tail -n 1)
+# 最後に終わった pull request の時刻（GitHub の時刻どうしで比べる）と番号。
+END=$(printf '%s\n' "$PRS" | awk '$2 != "" && $2 != "open" { print $2 }' | LC_ALL=C sort | tail -n 1)
+CYCLE=$(printf '%s\n' "$PRS" | awk -v e="$END" 'e != "" && $2 == e { print $1; exit }')
+CYCLE=${CYCLE:-0}
 
-# 本文のファイルから「系列 周」を出す。
-key_of() {
+round_of() {
   awk '/^<details>/ { exit }
-    s == "" && /<!-- continuo:verdict-series [0-9TZ]+ -->/ { s = $0; sub(/.*<!-- continuo:verdict-series /, "", s); sub(/ -->.*/, "", s) }
     /^[|] *[0-9]+周目 *[|]/ { n = $0; sub(/^[|] */, "", n); sub(/周目.*/, "", n); r = n + 0 }
-    END { printf "%s %06d\n", (s == "" ? "-" : s), r }' "$1"
+    END { print r + 0 }' "$1"
 }
-# 終わった回の系列か。
-ended() { [ -n "$END" ] && [ "$1" != "$END" ] && [ "$(printf '%s\n%s\n' "$1" "$END" | LC_ALL=C sort | head -n 1)" = "$1" ]; }
-# コメントの並びから「系列 周 ID」を出す。書いた人の立場が3つのどれかか、自分のものだけを見る。
-CANDIDATES='.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->"))) | (.body | gsub("\r"; "") | split("\n<details>")[0]) as $h | ([$h | capture("<!-- continuo:verdict-series (?<s>[0-9TZ]+) -->") | .s] + ["-"] | .[0]) as $s | (($h | [split("\n")[] | capture("^[|] *(?<n>[0-9]+)周目 *[|]") | .n | tonumber] | last) // 0) as $r | "\($s) \($r) \(.url | split("#issuecomment-")[1])"'
-
-for f in "$DIR"/[0-9]*.md; do
-  [ -f "$f" ] || continue
-  set -- $(key_of "$f")
-  if ended "$1"; then
-    n=$(basename "$f" .md)
-    mv "$f" "$DIR/superseded/$(date -u +%Y%m%dT%H%M%SZ)-$n.md" || fail "判断票の置き場を整理できません"
-    [ ! -f "$DIR/$n.issued" ] || mv "$DIR/$n.issued" "$DIR/superseded/$(date -u +%Y%m%dT%H%M%SZ)-$n.issued"
-  fi
-done
-
-ISSUE_LINES=$(gh issue view "$ISSUE_URL" --json comments --jq "$CANDIDATES" 2>/dev/null) || fail "gh issue view が失敗しました"
-PR_LINES=
-if [ -n "$OPENPR" ]; then
-  PR_LINES=$(gh pr view "$OPENPR" --repo "$PRREPO" --json comments --jq "$CANDIDATES" 2>/dev/null) || fail "gh pr view が失敗しました"
-fi
-
-# 「系列 周(6桁) 順位 種類 参照」を並べ、いちばん新しいものを正とする。
-ALL=$({
-  printf '%s\n' "$ISSUE_LINES" | while read -r s r id; do
-    [ -n "$id" ] || continue
-    ended "$s" || printf '%s %06d 1 issue %s\n' "$s" "$r" "$id"
-  done
-  for f in "$DIR"/[0-9]*.md; do
-    [ -f "$f" ] || continue
-    printf '%s 2 local %s\n' "$(key_of "$f")" "$(basename "$f" .md)"
-  done
-  printf '%s\n' "$PR_LINES" | while read -r s r id; do
-    [ -n "$id" ] && printf '%s %06d 3 pr %s\n' "$s" "$r" "$id"
-  done
-} | LC_ALL=C sort)
-TOP=$(printf '%s\n' "$ALL" | tail -n 1)
-set -- $TOP
-S=${1:--}; R=${2:-000000}; W=${4:-none}; REF=$5
-# 新しく作る系列は、見えている最新の系列と、最後に終わった pull request の時刻より後にする。
-MAX=$(printf '%s\n%s\n' "$S" "${END:--}" | LC_ALL=C sort | tail -n 1)
-
-# 見えている最新の系列より必ず後にした、いまの時刻の系列。
-new_series() {
-  now=$(date -u +%Y%m%dT%H%M%SZ)
-  if [ "$now" != "$MAX" ] && [ "$(printf '%s\n%s\n' "$now" "$MAX" | LC_ALL=C sort | tail -n 1)" = "$now" ]; then printf '%s' "$now"; else printf '%s1' "$MAX"; fi
+norm() { tr -d '\r' | sed -e 's/[[:space:]]*$//' | awk 'NF { f = 1 } f { l[++c] = $0 } NF { last = c } END { for (i = 1; i <= last; i++) print l[i] }'; }
+local_files() { ls "$DIR" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.md$/\1/p' | sort -n; }
+next_file() {
+  n=$(ls "$DIR" "$DIR/superseded" "$DIR"/published-* 2>/dev/null | sed -n 's/^\(.*-\)\{0,1\}\([0-9][0-9]*\)\.md$/\2/p' | sort -n | tail -n 1)
+  awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }'
 }
+put_state() { printf '%s\n' "$2" > "$DIR/.state.tmp" && mv "$DIR/.state.tmp" "$DIR/$1" || fail "判断票の置き場に書けません"; }
+# 置き場のファイルを全部 superseded/ へ移す。
 retire() {
-  # 正より古い（pull request が正なら同じ鍵も）置き場のファイルを superseded/ へ移す。正が置き場なら、何も移さない。
-  for f in "$DIR"/[0-9]*.md; do
-    [ -f "$f" ] || continue
-    n=$(basename "$f" .md)
-    k=$(key_of "$f")
-    if [ "$k" = "$S $R" ] && [ "$W" != pr ]; then continue; fi
-    t=$(date -u +%Y%m%dT%H%M%SZ)
-    mv "$f" "$DIR/superseded/$t-$n.md" || fail "判断票の置き場を整理できません"
+  t=$(date -u +%Y%m%dT%H%M%SZ)
+  for n in $(local_files); do
+    mv "$DIR/$n.md" "$DIR/superseded/$t-$n.md" || fail "判断票の置き場を整理できません"
     [ ! -f "$DIR/$n.issued" ] || mv "$DIR/$n.issued" "$DIR/superseded/$t-$n.issued"
   done
 }
-FILE=
-case "$W" in
-  pr) retire ;;
-  issue)
-    BODY=$(mktemp "$DIR/.sync.XXXXXX") || fail "判断票の置き場に書けません"
-    gh api "repos/$ISSUE_REPO/issues/comments/$REF" --jq .body 2>/dev/null | tr -d '\r' | sed '/[^[:space:]]/,$!d' > "$BODY"
-    if [ "$(key_of "$BODY")" != "$S $R" ]; then mv "$BODY" "$DIR/superseded/unreadable"; fail "issue の判断票を読めませんでした"; fi
-    retire
-    n=$(ls "$DIR" "$DIR/superseded" "$DIR"/published-* 2>/dev/null | sed -n 's/^\(.*-\)\{0,1\}\([0-9][0-9]*\)\.md$/\2/p' | sort -n | tail -n 1)
-    FILE=$(awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }')
-    S=$(new_series)
-    awk -v s="<!-- continuo:verdict-series $S -->" '
-      !d && /^<!-- continuo:verdict-series [0-9TZ]+ -->/ { print s; d = 1; next }
-      { print }
-    ' "$BODY" > "$BODY.new" || fail "判断票の置き場に書けません"
-    if ! grep -q "^<!-- continuo:verdict-series $S -->" "$BODY.new"; then
-      awk -v s="<!-- continuo:verdict-series $S -->" '{ print } NR == 3 { print s }' "$BODY" > "$BODY.new"
+
+# 前の回（終わった pull request の前）に始めた置き場は使わない。
+if [ -n "$(local_files)" ] && [ "$(cat "$DIR/cycle" 2>/dev/null)" != "$CYCLE" ]; then
+  retire
+  put_state base ''
+fi
+[ -n "$(local_files)" ] || put_state cycle "$CYCLE"
+
+# 公開された判断票の最新（P）の「ID 最後の周」を出す。
+CANDIDATES='[.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->")))] | .[-1:][] | (.body | gsub("\r"; "") | split("\n<details>")[0]) as $h | (($h | [split("\n")[] | capture("^[|] *(?<n>[0-9]+)周目 *[|]") | .n | tonumber] | last) // 0) as $r | "\(.url | split("#issuecomment-")[1]) \($r) \(.createdAt)"'
+P=
+if [ -n "$OPENPR" ]; then
+  LINE=$(gh pr view "$OPENPR" --repo "$PRREPO" --json comments --jq "$CANDIDATES" 2>/dev/null) || fail "gh pr view が失敗しました"
+  [ -z "$LINE" ] || P="pr $LINE"
+fi
+if [ -z "$P" ]; then
+  LINE=$(gh issue view "$ISSUE_URL" --json comments --jq "$CANDIDATES" 2>/dev/null) || fail "gh issue view が失敗しました"
+  if [ -n "$LINE" ]; then
+    at=${LINE##* }
+    if [ -z "$END" ] || [ "$(printf '%s\n%s\n' "$END" "$at" | LC_ALL=C sort | tail -n 1)" = "$at" ]; then P="issue $LINE"; fi
+  fi
+fi
+
+W=none
+if [ -n "$P" ]; then
+  set -- $P
+  KIND=$1; PID=$2; PROUND=$3
+  KEY="$KIND:$PID:$PROUND"
+  BASE=$(cat "$DIR/base" 2>/dev/null)
+  if [ "$BASE" != "$KEY" ] || { [ "$KIND" = issue ] && [ -z "$(local_files)" ]; }; then
+    REPO=$ISSUE_REPO
+    [ "$KIND" = pr ] && REPO=$PRREPO
+    TMP=$(mktemp "$DIR/.sync.XXXXXX") || fail "判断票の置き場に書けません"
+    gh api "repos/$REPO/issues/comments/$PID" --jq .body 2>/dev/null | norm > "$TMP"
+    if [ ! -s "$TMP" ]; then mv "$TMP" "$DIR/superseded/unreadable"; fail "公開された判断票を読めませんでした"; fi
+    # 置き場の中に同じ本文が在れば、貼ったあとに控える前に落ちただけなので、そこから続いている。
+    same=
+    for n in $(local_files); do
+      if norm < "$DIR/$n.md" | cmp -s - "$TMP"; then same=$n; fi
+    done
+    if [ -z "$same" ]; then
+      retire
+      if [ "$KIND" = issue ]; then
+        n=$(next_file)
+        cp "$TMP" "$DIR/.put.tmp" && mv "$DIR/.put.tmp" "$DIR/$n.md" || fail "判断票の置き場に書けません"
+        cksum < "$DIR/$n.md" > "$DIR/$n.issued"
+      fi
     fi
-    mv "$BODY.new" "$DIR/$FILE.md" || fail "判断票の置き場に書けません"
-    mv "$BODY" "$DIR/superseded/adopted-source" 2>/dev/null
-    printf '%s %s\n' "$S" "$R" > "$DIR/$FILE.issued"
-    ;;
-  local) FILE=$REF ;;
-esac
-echo "OPENPR=$OPENPR WINNER=$W FILE=$FILE ROUND=$(awk -v r="$R" 'BEGIN { print r + 0 }') SERIES=$S MAX=$MAX"
+    mv "$TMP" "$DIR/superseded/last-compared"
+    put_state base "$KEY"
+  fi
+fi
+LAST=$(local_files | tail -n 1)
+ROUND=0
+if [ -n "$LAST" ]; then
+  W=local
+  ROUND=$(round_of "$DIR/$LAST.md")
+elif [ -n "$P" ]; then
+  W=pr
+  ROUND=$PROUND
+fi
+echo "OPENPR=$OPENPR WINNER=$W FILE=$LAST ROUND=$ROUND"

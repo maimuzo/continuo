@@ -196,7 +196,7 @@ push していない branch で `gh pr create` を叩くと、gh が push 先を
 git push -u origin HEAD
 ```
 
-2つ目を作るときに push が断られたら（前の pull request を squash で入れ、remote に前の branch が残っているときなど）、force push しません。上の「別の branch を使うとき」の2つで remote の branch を取り込んでから、もう一度 push します。衝突したときの扱いは「starting-run」の「分岐元を取り込み、読む」と同じです。
+2つ目を作るときに push が断られたら（前の pull request を squash で入れ、remote に前の branch が残っているときなど）、force push しません。上の「別の branch を使うとき」の2つで remote の branch を取り込みます。取り込んだものは、実装レビューも手元のテストも通っていないので、テストを全部通し、実装レビューを回し直してから、もう一度 push します（1つ目の pull request で断られたときも同じです）。衝突したときの扱いは「starting-run」の「分岐元を取り込み、読む」と同じです。
 
 ```bash
 T=$(mktemp)

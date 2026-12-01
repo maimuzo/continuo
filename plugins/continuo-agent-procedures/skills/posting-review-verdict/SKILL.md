@@ -4,7 +4,7 @@ description: continuo が起動した run で、設計レビューと実装レ�
 ---
 
 判断票の本文の先頭には、2行の印をこの順で置きます。計画は `<!-- continuo:agent -->` → `<!-- design-review-result -->`（issue のコメント）、実装は `<!-- code-review-result -->` → `<!-- continuo:agent -->`（pull request のコメント。pull request ができる前は手元の置き場。下の「pull request ができる前の判断票」）。
-周ごとに新しいコメントを足さず、前の周の判断票へ書き足します。探すのは段0 の find-verdict.sh、貼るのは段5 の post-verdict.sh で、段5 は1つの周で1回だけ叩きます。
+周ごとに新しいコメントを足さず、前の周の判断票へ書き足します。探すのは段0 の find-verdict.sh、貼るのは段5 の post-verdict.sh で、段5 は1つの周で1回だけ叩きます（「貼れませんでした」のときは、段0 からやり直します）。
 Claude Code の Edit で判断票を書き換えません。
 
 ## 判断票の貼り方
@@ -205,7 +205,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/post-verdict.sh' \
 | 「前の判断票へ書き足しました」「新しく1件貼りました」「手元の置き場へ書きました」 | 次へ進みます |
 | 「NO= に今回の周の番号を書いてから」 | `NO=` を直して、もう一度叩きます |
 | 「引数を直して、もう一度叩いてください」 | 括弧の中の理由のとおりに引数を直して、もう一度叩きます。判断票は書いていません（`TO=手元` では置き場を整理していることがあります） |
-| 「貼れませんでした」 | 1回だけやり直します（通信の失敗のことがあります）。同じなら、「finishing-run」の「runの終了を宣言する」の報告の `### 詳細` に書き、`CONTINUO-STATUS: blocked` で止まります |
+| 「貼れませんでした」 | 段0 から1回だけやり直します（通信の失敗のことがあります。書けていれば、段0 が次の周の番号を出すので、そのときは叩き直しません）。同じなら、「finishing-run」の「runの終了を宣言する」の報告の `### 詳細` に書き、`CONTINUO-STATUS: blocked` で止まります |
 
 ## pull request のレビューを受ける
 
@@ -255,9 +255,9 @@ CI が数える条件は、目印が1行目にあることと、投稿者がこ�
 | 数え直すとき | 段0 を飛ばし、`ID=` を空のまま `NO=1` で叩きます |
 | push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、4つのスクリプト（find・post・publish・「finishing-run」の review-status）に同じ値で足します。`TO=手元` の find と review-status も、置き場を整理します（古くなったファイルを `superseded/` へ移し、issue の新しい判断票を取り込みます） |
 
-判断票には、いつ始めた系列かの印（`<!-- continuo:verdict-series … -->`）がスクリプトで入ります。手で書き足したり、消したりしません。段0 が、置き場・issue・開いた pull request の3つのうちいちばん新しいものを自動で選びます。
+段0・段5・publish は毎回、公開された判断票（開いた pull request の最後の1件。無ければ issue の最後の1件）を読み、手元の置き場がそこから続いていれば手元を、続いていなければ公開されたものを正にします（続いていない置き場のファイルは `superseded/` へ移り、貼られません）。手で置き場のファイルを動かしません。
 
-**完成時。**pull request を作ったら、draft を外す前に、置き場に残っている判断票を全部貼ります（別の機械から引き継いだ前の系列や、60,000 文字で分かれた前のファイルの中身は、`superseded/` や issue のコメントに残り、pull request には出ないことがあります。最後の1件は遷移表を全部持ちます）。
+**完成時。**pull request を作ったら、draft を外す前に、置き場に残っている判断票を全部貼ります（別の機械で続いた前の置き場のファイルや、60,000 文字で分かれた前のファイルの中身は、`superseded/` や issue のコメントに残り、pull request には出ないことがあります。最後の1件は遷移表を全部持ちます）。
 
 ```bash
 sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh' \
@@ -268,7 +268,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh
 | 出た文 | すること |
 | --- | --- |
 | 「貼りました」 | 次へ進みます。再開したときに開いた pull request が在れば、毎回叩きます |
-| 「貼るものがありません（pull request の判断票がいちばん新しい）」 | 次へ進みます |
+| 「貼るものがありません（pull request の判断票がいちばん新しい）」「貼るものがありません（同じ判断票が pull request に在ります）」 | 次へ進みます |
 | 「貼るものがありません（判断票がどこにもありません）」 | 実装レビューをやり直します（pull request へ貼る道で） |
 | 「引数を直して、もう一度叩いてください」 | 括弧の中のとおりに直して叩き直します |
 | 「貼れませんでした」 | 1回だけやり直します。同じなら、残りは置き場に在るので、draft を外さず、「finishing-run」の「runの終了を宣言する」のとおり、理由を報告に書いて `CONTINUO-STATUS: blocked` で止まります。もう一度叩くと残りだけを貼ります |
@@ -291,7 +291,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh
 
 レビュー結果を数える検査は、pull request の `opened` / `synchronize` / `reopened` / `ready_for_review` でしか走りません。コメントを貼っても回り直さず、赤いままになります。
 
-「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外は段1から行います。**pull request が開いている run では、周ごとではなく、収まったあとに1回だけ行います**（周のあいだは push もコメントも検査を増やすだけなので、行いません）。pull request ができる前の周では、叩く相手がないので行いません。
+「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外は段1から行います。**pull request が開いている run では、周ごとではなく、収まったあとに1回だけ行います**（周のあいだは、検査を回し直しません。判断票は毎周、書き足します）。pull request ができる前の周では、叩く相手がないので行いません。
 
 段1. 回し直す run を選びます。
 

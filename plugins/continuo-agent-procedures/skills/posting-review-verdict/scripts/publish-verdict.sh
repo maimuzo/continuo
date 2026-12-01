@@ -53,12 +53,18 @@ esac
 OPENPR=${GOT#OPENPR=}; OPENPR=${OPENPR%% *}
 WINNER=${GOT#* WINNER=}; WINNER=${WINNER%% *}
 DIR=$(git rev-parse --absolute-git-dir)/continuo-review-verdicts
-key_of() {
+round_of() {
   awk '/^<details>/ { exit }
-    s == "" && /<!-- continuo:verdict-series [0-9TZ]+ -->/ { s = $0; sub(/.*<!-- continuo:verdict-series /, "", s); sub(/ -->.*/, "", s) }
     /^[|] *[0-9]+周目 *[|]/ { n = $0; sub(/^[|] */, "", n); sub(/周目.*/, "", n); r = n + 0 }
-    END { printf "%s %06d\n", (s == "" ? "-" : s), r }' "$1"
+    END { print r + 0 }' "$1"
 }
+# この置き場が続いている公開された判断票を控える（verdict-sync.sh の base）。URL から ID を取れなければ控えない
+# （次の verdict-sync.sh が本文の一致で見つける）。
+set_base() {
+  id=$(printf '%s\n' "$2" | sed -n 's/.*issuecomment-\([0-9][0-9]*\).*/\1/p' | tail -n 1)
+  [ -z "$id" ] || { printf '%s\n' "$1:$id:$(round_of "$3")" > "$DIR/.state.tmp" && mv "$DIR/.state.tmp" "$DIR/base"; }
+}
+norm() { tr -d '\r' | sed -e 's/[[:space:]]*$//' | awk 'NF { f = 1 } f { l[++c] = $0 } NF { last = c } END { for (i = 1; i <= last; i++) print l[i] }'; }
 FILES=$(ls "$DIR" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.md$/\1/p' | sort -n)
 if [ -z "$FILES" ]; then
   if [ "$WINNER" = pr ]; then
@@ -81,23 +87,24 @@ if [ "$TO" = pr ]; then
     || { echo "貼れませんでした（gh pr view が失敗しました）"; exit 1; }
   mkdir -p "$DIR/published-$OPENPR" || { echo "貼れませんでした（置き場に書けません）"; exit 1; }
   for n in $FILES; do
-    sed -e 's/[[:space:]]*$//' "$DIR/$n.md" | awk '{ l[NR] = $0 } NF { last = NR } END { for (i = 1; i <= last; i++) print l[i] }' > "$TMP"
+    norm < "$DIR/$n.md" > "$TMP"
     if [ ! -s "$TMP" ]; then echo "貼れませんでした（ファイル $n を読めません。残りは置き場に在ります）"; exit 1; fi
     dup=
     for id in $IDS; do
       RAW=$(gh api "repos/$PRREPO/issues/comments/$id" --jq .body 2>/dev/null) || { echo "貼れませんでした（pull request の判断票 $id を読めず、二重に貼らないか確かめられません）"; exit 1; }
-      printf '%s\n' "$RAW" | tr -d '\r' | sed -e 's/[[:space:]]*$//' \
-        | awk '{ l[NR] = $0 } NF { last = NR } END { for (i = 1; i <= last; i++) print l[i] }' > "$NEWEST"
-      if cmp -s "$TMP" "$NEWEST"; then dup=1; break; fi
+      printf '%s\n' "$RAW" | norm > "$NEWEST"
+      if cmp -s "$TMP" "$NEWEST"; then dup="https://x/#issuecomment-$id"; break; fi
     done
     if [ -z "$dup" ]; then
-      gh pr comment "$OPENPR" --repo "$PRREPO" --body-file "$DIR/$n.md" || { echo "貼れませんでした（ファイル $n を pull request へ貼れません。残りは置き場に在ります）"; exit 1; }
+      dup=$(gh pr comment "$OPENPR" --repo "$PRREPO" --body-file "$DIR/$n.md") || { echo "貼れませんでした（ファイル $n を pull request へ貼れません。残りは置き場に在ります）"; exit 1; }
+      printf '%s\n' "$dup"
       COUNT=$((COUNT + 1))
     fi
+    set_base pr "$dup" "$DIR/$n.md"
     mv "$DIR/$n.md" "$DIR/published-$OPENPR/$n.md" || { echo "貼れませんでした（置き場に書けません）"; exit 1; }
     [ ! -f "$DIR/$n.issued" ] || mv "$DIR/$n.issued" "$DIR/published-$OPENPR/$n.issued"
   done
-  echo "貼りました（$COUNT 件。pull request ${OPENPR}）"
+  if [ "$COUNT" = 0 ]; then echo "貼るものがありません（同じ判断票が pull request に在ります）"; else echo "貼りました（$COUNT 件。pull request ${OPENPR}）"; fi
   exit 0
 fi
 
@@ -121,7 +128,7 @@ if [ "$PRREPO" != "$ISSUE_REPO" ]; then
   if [ "$I" = 0 ] || [ "$C" = 0 ] || [ "$I" -gt "$C" ]; then LIMIT=1; fi
 fi
 for n in $FILES; do
-  k=$(key_of "$DIR/$n.md")
+  k=$(cksum < "$DIR/$n.md")
   if [ "$(cat "$DIR/$n.issued" 2>/dev/null)" = "$k" ]; then continue; fi
   if [ -n "$LIMIT" ]; then
     # 件数の表だけにする。削除は、中身を伏せて有無だけを残す（収まったかの判定に要る）。
@@ -133,7 +140,9 @@ for n in $FILES; do
   else
     cat "$DIR/$n.md" > "$TMP"
   fi
-  gh issue comment "$ISSUE_URL" --body-file "$TMP" || { echo "貼れませんでした（ファイル $n を issue へ貼れません）"; exit 1; }
+  URL=$(gh issue comment "$ISSUE_URL" --body-file "$TMP") || { echo "貼れませんでした（ファイル $n を issue へ貼れません）"; exit 1; }
+  printf '%s\n' "$URL"
+  set_base issue "$URL" "$DIR/$n.md"
   printf '%s\n' "$k" > "$DIR/.issued.tmp" && mv "$DIR/.issued.tmp" "$DIR/$n.issued"
   COUNT=$((COUNT + 1))
 done

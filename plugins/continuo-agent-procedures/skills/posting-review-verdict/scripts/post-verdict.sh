@@ -98,31 +98,16 @@ if [ "$KIND" = 実装 ]; then
 else
   M1='<!-- continuo:agent -->'; M2='<!-- design-review-result -->'; TITLE='# レビューの判断票（計画）'
 fi
-# 実装の判断票を新しく始めるときの系列（1周目と数え直し）。TO=手元 では、見えている最新の系列（MAX）より必ず後にする。
-# pull request へ新しく貼るときは、いまの時刻をそのまま使う（時計が大きく遅れた機械では、古い系列に負けることがある。限界）。
 DIR=
-MAX=-
-SYNC=
-if [ "$KIND" = 実装 ]; then
-  GITDIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || GITDIR=
-  DIR=$GITDIR/continuo-review-verdicts
-fi
 if [ -n "$TO" ]; then
   SYNC=$(sh "$(dirname "$0")/verdict-sync.sh" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" HEAD="$HEAD" | tail -n 1)
   case "$SYNC" in
-    'OPENPR= '*) MAX=${SYNC##* MAX=} ;;
+    'OPENPR= '*) ;;
     OPENPR=*) echo "引数を直して、もう一度叩いてください（開いた pull request があります。publish-verdict.sh TO=pr を叩いてから、TO= を付けず PR= を書いて段0 からやり直します）"; exit 2 ;;
     *) echo "貼れませんでした（${SYNC#ERR }）"; exit 1 ;;
   esac
+  DIR=$(git rev-parse --absolute-git-dir)/continuo-review-verdicts
 fi
-series() {
-  now=$(date -u +%Y%m%dT%H%M%SZ)
-  if [ "$(printf '%s\n%s\n' "$now" "$MAX" | LC_ALL=C sort | tail -n 1)" = "$now" ] && [ "$now" != "$MAX" ]; then
-    printf '%s' "$now"
-  else
-    printf '%s1' "$MAX"
-  fi
-}
 HEAD_RE="^[[:space:]]*${M1}[[:space:]]*${M2}"
 OLD=$(mktemp)
 NEW=$(mktemp)
@@ -207,8 +192,6 @@ if [ -z "$DONE" ]; then
       exit 1
       ;;
     *)
-      if [ "$KIND" = 実装 ]; then TITLE="$TITLE
-<!-- continuo:verdict-series $(series) -->"; fi
       printf '%s\n%s\n%s\n\n| 周 | CRITICAL | HIGH | MEDIUM | LOW |\n| --- | --- | --- | --- | --- |\n\n' "$M1" "$M2" "$TITLE" > "$OLD"
       if build 0 "$NO" && ok && post; then
         echo "新しく1件貼りました（${NO}周目から）"

@@ -82,7 +82,7 @@ verdict() {
       return
       ;;
     開いた\ pull\ request\ があります。*)
-      echo "- ${label}: 開いた pull request があります。PR= を付けて叩き直してください"
+      echo "引数を直して、もう一度叩いてください（開いた pull request があります。TO= を付けず PR= を書きます）" >&2
       OPENED=1
       return
       ;;
@@ -202,7 +202,7 @@ verdict 実装 実装レビュー
 echo
 
 if [ -n "$TO" ]; then
-  if [ -n "$OPENED" ]; then exit 0; fi
+  if [ -n "$OPENED" ]; then exit 2; fi
   echo "- pull request: まだありません（実装レビューが収まったあとに作ります）"
   exit 0
 fi

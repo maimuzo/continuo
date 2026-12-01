@@ -153,7 +153,7 @@ DONE
 gh issue comment <issue の URL> --body-file "$F"
 ```
 
-- push した branch の先端の短い hash を、必ず `### 詳細` に書きます（pull request が在ってもなくても。マージの頼みのとき、エージェントが push した commit かを見分けるのに使います。「trusting-instructions」の「行う」）。
+- この run で push したときだけ、`### 詳細` に「push した先端: <短い hash>」と書きます（pull request が在ってもなくても）。**取り込んだだけで push していない commit の hash は、この語の後ろに書きません。**マージの頼みのとき、エージェントが push した commit かを見分けるのに使います（「trusting-instructions」の「行う」）。
 - 題名は、状態を書きます（例: 「実装レビューが3周目で収まり、pull request https://github.com/octocat/hello-world/pull/12 の draft を外しました」）。pull request は URL で書きます。**「レビューに回しました」「In Review にしました」だけの題名や節を書きません。**Status の変化は continuo が別のコメントで知らせていて、言い直しても人間は何も知れません。
 - 受け入れ目標は、目標ごとに達成したかどうか（達成したなら pull request のどこで、まだならなぜか）を書きます。達成できない目標を、あなたの判断だけで変えたり外したりしません（「implementing-and-pushing」の「pull request を出す」の段0）。
 - 題名の直後の1節（受け入れ目標・いまの作業・残り）の書き方は、「writing-comments-for-humans」の「どのコメントにも、受け入れ目標・いまの作業・残りを書く」にあります。
