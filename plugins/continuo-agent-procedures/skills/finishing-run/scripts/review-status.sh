@@ -6,7 +6,9 @@
 #
 #   ISSUE_URL=   この issue の URL
 #   ISSUE_REPO=  この issue のリポジトリ（owner/repo）
-#   PR=          この branch の開いた pull request の番号
+#   PR=          この branch の開いた pull request の番号。TO=手元 のときは空のまま
+#   TO=手元      開いた pull request がまだ無く、手元の置き場に実装の判断票が在るとき。レビューの結果だけを出す
+#   HEAD=        TO=手元 のときの、push 先の branch の名前。省くか空なら、いまの branch
 #   PRREPO=      その pull request があるリポジトリ。省くか空なら ISSUE_REPO と同じ
 #
 # 出すのは事実だけで、残りの手順は出さない（残りの手順は run の終わり方で番が変わるので、スキルの表で決める）。
@@ -24,12 +26,16 @@ ISSUE_URL=
 ISSUE_REPO=
 PR=
 PRREPO=
+TO=
+HEAD=
 for a in "$@"; do
   case "$a" in
     ISSUE_URL=*) ISSUE_URL=${a#ISSUE_URL=} ;;
     ISSUE_REPO=*) ISSUE_REPO=${a#ISSUE_REPO=} ;;
     PR=*) PR=${a#PR=} ;;
     PRREPO=*) PRREPO=${a#PRREPO=} ;;
+    TO=*) TO=${a#TO=} ;;
+    HEAD=*) HEAD=${a#HEAD=} ;;
     *) echo "引数を直して、もう一度叩いてください（知らない引数があります: ${a%%=*}）" >&2; exit 2 ;;
   esac
 done
@@ -40,8 +46,9 @@ esac
 if [ -z "$ISSUE_URL" ] || [ -z "$ISSUE_REPO" ]; then
   echo "引数を直して、もう一度叩いてください（ISSUE_URL= と ISSUE_REPO= が要ります）" >&2; exit 2
 fi
-case "$PR" in
-  '' | *[!0-9]*) echo "引数を直して、もう一度叩いてください（PR= には pull request の番号を書きます）" >&2; exit 2 ;;
+case "$TO|$PR" in
+  '手元|') ;;
+  '|' | '|'*[!0-9]* | [!\|]*) echo "引数を直して、もう一度叩いてください（PR= には pull request の番号を書きます）" >&2; exit 2 ;;
 esac
 
 # **find-verdict.sh は、このスクリプトと同じ plugin の中にある。**場所は自分の在りかから解く。
@@ -57,11 +64,13 @@ verdict() {
   label=$2
   repo=$ISSUE_REPO
   [ "$kind" = 実装 ] && repo=$PRREPO
-  found=$(sh "$FIND" KIND="$kind" PR="$PR" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" 2>/dev/null)
+  t=
+  [ "$kind" = 実装 ] && t=$TO
+  found=$(sh "$FIND" KIND="$kind" PR="$PR" TO="$t" HEAD="$HEAD" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" 2>/dev/null)
   id=
   case "$found" in
     前の判断票はありません。*)
-      if [ "$kind" = 計画 ] && skipped=$(skipped_url) && [ -n "$skipped" ]; then
+      if [ "$kind" = 計画 ] && [ -z "$TO" ] && skipped=$(skipped_url) && [ -n "$skipped" ]; then
         echo "- ${label}: 飛ばした（断り: ${skipped}）"
       else
         echo "- ${label}: 判断票がありません"
@@ -69,6 +78,7 @@ verdict() {
       return
       ;;
     前の判断票があります。* | 前の判断票はありますが、遷移表を読めません。*)
+      # 「ID= の直後の数字」を拾う。OWN=no が続くことがある。
       id=$(printf '%s\n' "$found" | sed -n 's/.*ID=\([0-9][0-9]*\).*/\1/p')
       ;;
   esac
@@ -77,11 +87,16 @@ verdict() {
     echo "- ${label}: 判断票を読めませんでした"
     return
   fi
+  if [ -n "$t" ]; then
+    # 手元の置き場の判断票。パスは出さない（手元の絶対パスになるため）。
+    got=$(printf '%s\n' '手元の置き場'; cat "$(git rev-parse --absolute-git-dir)/continuo-review-verdicts/$id.md" 2>/dev/null) || got=
+  else
+    got=$(gh api "repos/$repo/issues/comments/$id" --jq '.html_url + "\n" + (.body // "")' 2>/dev/null) || got=
+  fi
   # 1行目に URL、2行目から本文を出させる。gh api は失敗すると誤りの JSON を標準出力へ出すので、終了コードで分ける。
-  got=$(gh api "repos/$repo/issues/comments/$id" --jq '.html_url + "\n" + (.body // "")' 2>/dev/null) || got=
   url=$(printf '%s\n' "$got" | sed -n '1p')
   case "$url" in
-    https://*) ;;
+    https://* | 手元の置き場) ;;
     *)
       echo "読めませんでした: ${label}の判断票の本文を読めませんでした" >&2
       echo "- ${label}: 判断票を読めませんでした"
@@ -176,6 +191,11 @@ verdict 計画 設計レビュー
 echo
 verdict 実装 実装レビュー
 echo
+
+if [ -n "$TO" ]; then
+  echo "- pull request: まだありません（実装レビューが収まったあとに作ります）"
+  exit 0
+fi
 
 state=$(gh pr view "$PR" --repo "$PRREPO" --json url,isDraft,mergeable,mergeStateStatus,reviewDecision \
   --jq '[.url, (.isDraft | tostring), .mergeable, .mergeStateStatus, (.reviewDecision // "")] | @tsv' 2>/dev/null) || state=

@@ -8,6 +8,9 @@
 #   KIND=        計画 か 実装
 #   PR=          実装の判断票では、実装レビューを回している pull request の番号。計画では空のまま
 #   PRREPO=      その pull request があるリポジトリ。省くか空なら ISSUE_REPO と同じ
+#   TO=手元      実装の判断票で、開いた pull request がまだ無いとき（PR= は空のまま）。手元の置き場のファイルへ書く
+#   HEAD=        TO=手元 のときの、push 先の branch の名前。省くか空なら、いまの branch
+#   OWN=no       段0 が出したとき（前の判断票が別のアカウントのもの）。書き換えずに、遷移表を写して新しく貼る
 #   ISSUE_URL=   この issue の URL
 #   ISSUE_REPO=  この issue のリポジトリ（owner/repo）
 #   ID=          段0 が出した ID。前の判断票が無いときと、数え直すときは空のまま
@@ -26,6 +29,7 @@
 #   前の判断票へ書き足せないので、遷移表を写して新しく1件貼りました  終了コード 0
 #   新しく1件貼りました（N周目から）                            終了コード 0
 #   NO= に今回の周の番号を書いてから、もう一度叩いてください       終了コード 1
+#   手元の置き場へ書きました（…）                               終了コード 0（TO=手元 のとき）
 #   貼れませんでした                                            終了コード 1
 #   引数を直して、もう一度叩いてください（…）                    終了コード 2（何も読まず、何も書いていない）
 
@@ -39,6 +43,9 @@ NO=
 COUNTS=
 NOTE=
 ROUND=
+TO=
+HEAD=
+OWN=
 for a in "$@"; do
   case "$a" in
     KIND=*) KIND=${a#KIND=} ;;
@@ -51,6 +58,9 @@ for a in "$@"; do
     COUNTS=*) COUNTS=${a#COUNTS=} ;;
     NOTE=*) NOTE=${a#NOTE=} ;;
     ROUND=*) ROUND=${a#ROUND=} ;;
+    TO=*) TO=${a#TO=} ;;
+    HEAD=*) HEAD=${a#HEAD=} ;;
+    OWN=*) OWN=${a#OWN=} ;;
     *) echo "引数を直して、もう一度叩いてください（知らない引数があります: $a）"; exit 2 ;;
   esac
 done
@@ -66,7 +76,13 @@ esac
 if [ -z "$ISSUE_URL" ] || [ -z "$ISSUE_REPO" ]; then
   echo "引数を直して、もう一度叩いてください（ISSUE_URL= と ISSUE_REPO= が要ります）"; exit 2
 fi
-if [ "$KIND" = 実装 ] && [ -z "$PR" ]; then
+case "$TO|$KIND|$PR" in
+  '|'*) ;;
+  '手元|実装|') ;;
+  手元*) echo "引数を直して、もう一度叩いてください（TO=手元 は KIND=実装 で PR= が空のときだけ使えます）"; exit 2 ;;
+  *) echo "引数を直して、もう一度叩いてください（TO= は 手元 だけです）"; exit 2 ;;
+esac
+if [ "$KIND" = 実装 ] && [ -z "$PR" ] && [ -z "$TO" ]; then
   echo "引数を直して、もう一度叩いてください（実装の判断票では PR= が要ります）"; exit 2
 fi
 for f in "$COUNTS" "$NOTE" "$ROUND"; do
@@ -82,6 +98,31 @@ if [ "$KIND" = 実装 ]; then
 else
   M1='<!-- continuo:agent -->'; M2='<!-- design-review-result -->'; TITLE='# レビューの判断票（計画）'
 fi
+# 実装の判断票を新しく始めるときの系列（1周目と数え直し）。開いた pull request が在る間も同じ印を付ける。
+# 見えている最新の系列（MAX）より必ず後にする。
+DIR=
+MAX=-
+SYNC=
+if [ "$KIND" = 実装 ]; then
+  GITDIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || GITDIR=
+  DIR=$GITDIR/continuo-review-verdicts
+fi
+if [ -n "$TO" ]; then
+  SYNC=$(sh "$(dirname "$0")/verdict-sync.sh" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" HEAD="$HEAD" | tail -n 1)
+  case "$SYNC" in
+    'OPENPR= '*) MAX=${SYNC##* MAX=} ;;
+    OPENPR=*) echo "引数を直して、もう一度叩いてください（開いた pull request があります。TO= を付けず PR= を書きます）"; exit 2 ;;
+    *) echo "貼れませんでした（${SYNC#ERR }）"; exit 1 ;;
+  esac
+fi
+series() {
+  now=$(date -u +%Y%m%dT%H%M%SZ)
+  if [ "$(printf '%s\n%s\n' "$now" "$MAX" | LC_ALL=C sort | tail -n 1)" = "$now" ] && [ "$now" != "$MAX" ]; then
+    printf '%s' "$now"
+  else
+    printf '%s1' "$MAX"
+  fi
+}
 HEAD_RE="^[[:space:]]*${M1}[[:space:]]*${M2}"
 OLD=$(mktemp)
 NEW=$(mktemp)
@@ -116,7 +157,19 @@ ok() {
   [ "$N" -gt 0 ] && [ "$N" -le 60000 ] && head -n 3 "$NEW" | tr '\n' ' ' | grep -Eq "$HEAD_RE" \
     && [ "$(rows "$NEW")" -eq $(( $(rows "$OLD") + 1 )) ]
 }
+# 置き場の次の番号。古くなったものと貼り終えたものの番号も使わない。
+next_file() {
+  n=$(ls "$DIR" "$DIR/superseded" "$DIR"/published-* 2>/dev/null | sed -n 's/^\(.*-\)\{0,1\}\([0-9][0-9]*\)\.md$/\2/p' | sort -n | tail -n 1)
+  awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }'
+}
+# 置き場のファイルを、同じディレクトリの一時ファイルから差し替える。
+put_file() { t=$(mktemp "$DIR/.put.XXXXXX") && cat "$NEW" > "$t" && mv "$t" "$DIR/$1.md"; }
 post() {
+  if [ -n "$TO" ]; then
+    f=$(next_file)
+    put_file "$f" && echo "手元の置き場へ書きました（ファイル ${f}）"
+    return
+  fi
   if [ "$KIND" = 実装 ]; then
     gh pr comment "$PR" --repo "$REPO" --body-file "$NEW"
   else
@@ -128,9 +181,18 @@ case "$ID" in
   '' | *[!0-9]*)
     ;;
   *)
-    gh api "repos/$REPO/issues/comments/$ID" --jq .body | tr -d '\r' | sed '/[^[:space:]]/,$!d' > "$OLD"
+    if [ -n "$TO" ]; then
+      if ! cat "$DIR/$(awk -v n="$ID" 'BEGIN { printf "%02d", n }').md" > "$OLD" 2>/dev/null; then
+        echo "貼れませんでした（置き場に ID= のファイルがありません。段0 からやり直してください）"
+        exit 1
+      fi
+    else
+      gh api "repos/$REPO/issues/comments/$ID" --jq .body | tr -d '\r' | sed '/[^[:space:]]/,$!d' > "$OLD"
+    fi
     if head -n 3 "$OLD" | tr '\n' ' ' | grep -Eq "$HEAD_RE"; then
-      if build 1 0 && ok && gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$NEW" > /dev/null; then
+      if [ -n "$TO" ] && build 1 0 && ok && put_file "$(awk -v n="$ID" 'BEGIN { printf "%02d", n }')"; then
+        DONE=1; echo "前の判断票へ書き足しました（$N 文字。手元の置き場）"
+      elif [ -z "$TO" ] && [ "$OWN" != no ] && build 1 0 && ok && gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$NEW" > /dev/null; then
         DONE=1; echo "前の判断票へ書き足しました（$N 文字）"
       elif build 0 0 && ok && post; then
         DONE=1; echo "前の判断票へ書き足せないので、遷移表を写して新しく1件貼りました"
@@ -145,6 +207,8 @@ if [ -z "$DONE" ]; then
       exit 1
       ;;
     *)
+      if [ "$KIND" = 実装 ]; then TITLE="$TITLE
+<!-- continuo:verdict-series $(series) -->"; fi
       printf '%s\n%s\n%s\n\n| 周 | CRITICAL | HIGH | MEDIUM | LOW |\n| --- | --- | --- | --- | --- |\n\n' "$M1" "$M2" "$TITLE" > "$OLD"
       if build 0 "$NO" && ok && post; then
         echo "新しく1件貼りました（${NO}周目から）"
