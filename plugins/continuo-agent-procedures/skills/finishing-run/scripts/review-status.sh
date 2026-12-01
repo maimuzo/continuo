@@ -28,6 +28,7 @@ PR=
 PRREPO=
 TO=
 HEAD=
+OPENED=
 for a in "$@"; do
   case "$a" in
     ISSUE_URL=*) ISSUE_URL=${a#ISSUE_URL=} ;;
@@ -40,7 +41,7 @@ for a in "$@"; do
   esac
 done
 [ -n "$PRREPO" ] || PRREPO=$ISSUE_REPO
-case "$ISSUE_URL|$ISSUE_REPO|$PR|$PRREPO" in
+case "$ISSUE_URL|$ISSUE_REPO|$PR|$PRREPO|$HEAD" in
   *'<'* | *'>'*) echo "引数を直して、もう一度叩いてください（置き換え語（<…>）が残っています）" >&2; exit 2 ;;
 esac
 if [ -z "$ISSUE_URL" ] || [ -z "$ISSUE_REPO" ]; then
@@ -48,7 +49,9 @@ if [ -z "$ISSUE_URL" ] || [ -z "$ISSUE_REPO" ]; then
 fi
 case "$TO|$PR" in
   '手元|') ;;
-  手元*) echo "引数を直して、もう一度叩いてください（TO=手元 は PR= が空のときだけ使えます）" >&2; exit 2 ;;
+  手元*)
+    echo "引数を直して、もう一度叩いてください（TO=手元 は PR= が空のときだけ使えます）" >&2; exit 2 ;;
+  [!\|]*) echo "引数を直して、もう一度叩いてください（TO= は 手元 だけです）" >&2; exit 2 ;;
   '|' | '|'*[!0-9]* | [!\|]*) echo "引数を直して、もう一度叩いてください（PR= には pull request の番号を書きます）" >&2; exit 2 ;;
 esac
 
@@ -76,6 +79,11 @@ verdict() {
       else
         echo "- ${label}: 判断票がありません"
       fi
+      return
+      ;;
+    開いた\ pull\ request\ があります。*)
+      echo "- ${label}: 開いた pull request があります。PR= を付けて叩き直してください"
+      OPENED=1
       return
       ;;
     前の判断票があります。* | 前の判断票はありますが、遷移表を読めません。*)
@@ -194,6 +202,7 @@ verdict 実装 実装レビュー
 echo
 
 if [ -n "$TO" ]; then
+  if [ -n "$OPENED" ]; then exit 0; fi
   echo "- pull request: まだありません（実装レビューが収まったあとに作ります）"
   exit 0
 fi

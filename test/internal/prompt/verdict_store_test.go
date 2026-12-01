@@ -492,3 +492,31 @@ func TestVerdictStore_読めないときは貼らずに止まる(t *testing.T) {
 		t.Errorf("読めないのに貼ったか、移しています（%d）: %s", code, out)
 	}
 }
+
+// 目的: 突然止まった機械だけが進めた周が、別の機械が完成させた判断票に勝たないことを固定する。
+//
+// 与える情報: A が1周目を issue へ貼り、置き場だけで2・3周目を書いて止まる。B は取り込んで2周目で収まり、
+// pull request へ貼る。A へ戻る。
+// 成功条件: A は何も貼らず、pull request の判断票は B の2周の1件のまま、次の周は3周目である。
+func TestVerdictStore_枝分かれした古い判断票は貼らない(t *testing.T) {
+	st := newVerdictStore(t)
+	a, b := newVerdictMachine(t, st), newVerdictMachine(t, st)
+	a.post("| 0 | 1 | 0 | 0 |")
+	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	a.post("| 0 | 2 | 0 | 0 |")
+	a.post("| 0 | 3 | 0 | 0 |")
+	if found := b.post("| 0 | 0 | 0 | 0 |"); !strings.Contains(found, "今回は 2 周目です") {
+		t.Fatalf("B が2周目から数えていません: %s", found)
+	}
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	if out, code := b.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr"); code != 0 {
+		t.Fatalf("B が貼れません: %s", out)
+	}
+	out, _ := a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr")
+	if !strings.Contains(out, "貼るものがありません") || len(a.remote("pr")) != 1 {
+		t.Errorf("A の古い判断票が pull request の最新になっています: %s", out)
+	}
+	if found, _ := a.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=7"); !strings.Contains(found, "今回は 3 周目です") {
+		t.Errorf("次の周が3周目ではありません: %s", found)
+	}
+}

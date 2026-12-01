@@ -15346,9 +15346,9 @@ continuo とエージェントの pane が別の `TZ` で動いている構成�
 | writing-plan | 計画を書く前の3つの問い・計画を書く・人間の確認を受ける | 3-2 の前置き・段1・段2 |
 | running-review-loop | 設計レビューを回す・判断票を貼ってから実装に入る・pull request のレビューの前置きと「計画のレビューとの違い」・レビューの回し方・どの subagent へレビューを頼むか | 3-2 の段3・段4・3-6 の一部・5-6・7-4 の一部 |
 | briefing-subagents | subagent へ渡すもの | 5-7 |
-| posting-review-verdict | 判断票の貼り方・判断票を貼る・貼ったら、検査を回し直す | 3-2 の一部・3-6 の一部 |
-| implementing-and-pushing | 実装する・commit して push する・worktree と branch は切り替えない・pull request を出す の段1と段2・base にする branch など（決めていないこと） | 3-3・3-4・3-5 の段1と段2・7-1・7-4 の一部 |
-| finishing-pull-request | 題名と本文を書き直す・設計のレビューを飛ばす断りを、自分で書かない・別のリポジトリへ pull request を出すとき・収まったら draft を外す・draft のまま人間へ渡すか（決めていないこと） | 3-5 の段3・3-6 の一部・7-3・7-4 の一部 |
+| posting-review-verdict | 判断票の貼り方・判断票を貼る・pull request ができる前の判断票・貼ったら、検査を回し直す | 3-2 の一部・3-6 の一部 |
+| implementing-and-pushing | 実装する・commit して push する・手元でテストを全部通す・worktree と branch は切り替えない・pull request を出す の段0〜段3・base にする branch など（決めていないこと） | 3-3・3-4・3-5 の段1と段2・7-1・7-4 の一部 |
+| finishing-pull-request | 旧い版の途中の本文を書き直す・設計のレビューを飛ばす断りを、自分で書かない・別のリポジトリへ pull request を出すとき・収まったら draft を外す・draft のまま人間へ渡すか（決めていないこと） | 3-5 の段3・3-6 の一部・7-3・7-4 の一部 |
 | reporting-progress | N分以上黙らない・レートリミットのマージンを切ったら、切り上げる | 5-3・5-8 |
 | writing-comments-for-humans | 人間へ質問・報告するコメントの書き方 | 5-5 |
 | finishing-run | runの終了を宣言する・まとめて直したとき・判断に迷ったら止める | 3-7・7-2・5-4 |
@@ -15625,7 +15625,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | **着手のときの取り込み** | remote の同じ名前の branch（`git ls-remote` で確かめる）を、分岐元より先に取り込む。条件は付けない。確かめられないときは途中のコードなしで進まない。衝突の扱いは分岐元と同じ。continuo が作る worktree は途中のコードを持たず、取り込まずに push すると `non-fast-forward` で断られた（issue #365 の測定） |
 | **手元のテスト** | 探す順は、このプロジェクトの決まり → リポジトリの文書 → CI の定義（テスト・lint・build の段だけ）。赤いままで pull request を作らない。この機械で走らせられないものと、分岐元でも同じ文面で赤いものだけ、判断票に理由を書いて除く |
 | **判断票の置き場** | `git rev-parse --absolute-git-dir` の下の `continuo-review-verdicts/`。pull request のコメントと同じ本文を1コメント1ファイルで持つ。`TO=手元` を明示したときだけ使い、`PR=` の空は今までどおり断る（書き忘れの守り） |
-| **新旧の決め方** | 判断票に系列の印（`<!-- continuo:verdict-series … -->`。作った時刻）を入れ、（系列、最後の周の番号）の大きいものを正とする。同じなら 開いた pull request → 置き場 → issue。正が開いた pull request か issue のものなら、正より古い置き場のファイルは `superseded/` へ移し、貼らない（正が置き場なら、数え直し前の系列のファイルも順に貼る）。この branch の最後に終わった pull request より前の系列は使わない。スクリプト `verdict-sync.sh` が1か所で決める |
+| **新旧の決め方** | 判断票に系列の印（`<!-- continuo:verdict-series … -->`。作った時刻）を入れ、（系列、最後の周の番号）の大きいものを正とする。同じなら 開いた pull request → 置き場 → issue。正が開いた pull request か issue のものなら、issue から取り込んだ判断票は、取り込んだ側で新しい系列にする（突然止まった機械だけが進めた周が、別の機械の完成した判断票に勝たないようにするため）。正より古い置き場のファイルは `superseded/` へ移し、貼らない（正が置き場なら、数え直し前の系列のファイルも順に貼る）。この branch の最後に終わった pull request より前の系列は使わない。スクリプト `verdict-sync.sh` が1か所で決める |
 | **完成時・止まるとき** | `publish-verdict.sh TO=pr` が置き場の判断票を全部貼り、貼り終えるまで draft を外さない。止まるときは push のあと `TO=issue` が issue へ新しく1件貼る（1行目 `<!-- code-review-result -->`）。push できなければ貼らない。issue の公開範囲がコードのリポジトリより広いときは件数の表だけ |
 | **計画の前の判定** | 頼まれていない2つ目の pull request なら、計画の前に止まる。release などの使える頼み・答えるだけの頼み・成果が worktree の外には当てない |
 | **結びつけ** | `link-branch.sh` を消した。向け先が既定でない pull request では、結びつけてもつながらなかった（測定） |
@@ -15646,7 +15646,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 
 - 突然止まったとき・担当外し・待ち上限・人間の Status 変更で continuo が止めたときは、件数しか残らず、レビューはやり直しになる。切り上げの文面（`writeMarginCutContinuation`）だけで切り上げた run も判断票を残さない
 - 系列の時刻は機械の時計で決めるので、時計が進んだ機械の系列は、終わった pull request より後に見えて捨てられない。ふだんは、見えている最新の系列より必ず後にして補う
-- マージの頼みがあるとき、着手時に取り込んだ commit は、頼みより前の報告に書かれた hash でなければ確認の節で訊く（trusting-instructions）
+- マージの頼みがあるとき、頼みより後に branch へ入った push（GitHub の activity）のうち、エージェントの報告・途中経過に書かれた hash でないものは、確認の節で訊く（trusting-instructions）
 - 公開範囲が違うと、件数だけが機械をまたぐ。置き場に書けない権限の設定では止まって報告する
 - 終わった pull request の branch が remote に残っていると、取り消されたコードも取り込まれる。消してよければ remote の branch を消す
 - 完成のあとに CI が赤くなったときは、人間が Ready へ戻して直させる

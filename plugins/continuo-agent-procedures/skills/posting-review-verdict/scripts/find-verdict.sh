@@ -49,7 +49,7 @@ if [ -z "$ERR" ]; then
   esac
 fi
 if [ -z "$ERR" ]; then
-  case "$ISSUE_URL|$ISSUE_REPO|$PRREPO" in
+  case "$ISSUE_URL|$ISSUE_REPO|$PRREPO|$HEAD" in
     *'<'* | *'>'*) ERR="置き換え語（<…>）が残っています。システムプロンプトの値で埋めてください" ;;
   esac
 fi

@@ -15,6 +15,8 @@
 #   published-<番号>/  pull request へ貼り終えた判断票
 #
 # 鍵は（系列、最後の周の番号）である。系列は本文の `<!-- continuo:verdict-series … -->`（無ければ `-`。いちばん古い）。
+# issue から取り込んだ判断票は、取り込んだ側で新しい系列にする。同じ系列を2台が別々に進めたとき（前の機械が突然止まり、
+# その機械だけが周を進めていたとき）に、周の番号の大きいほうが無条件に勝つのを防ぐため。
 # 大きいほうが新しく、同じなら 開いた pull request → 置き場 → issue の順に正とする。
 # この branch の最後に終わった（マージか close の）pull request より前の系列は、置き場でも issue でも使わない。
 #
@@ -46,9 +48,12 @@ GITDIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || GITDIR=
 DIR=$GITDIR/continuo-review-verdicts
 mkdir -p "$DIR/superseded" 2>/dev/null || fail "判断票の置き場に書けません"
 
-# fork の同じ名前の branch から出た pull request は数えない。
-PRS=$(gh pr list --repo "$PRREPO" --head "$HEAD" --state all --limit 100 --json number,isCrossRepository,mergedAt,closedAt \
-  --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.mergedAt // .closedAt // "open")"' 2>/dev/null) \
+# 他人の fork の同じ名前の branch から出た pull request は数えない。
+# PRREPO が issue のリポジトリと違うときは、issue のリポジトリの branch から出たものを数える
+# （GitHub は、それを isCrossRepository と言う）。
+case "$ISSUE_REPO" in *[!A-Za-z0-9._/-]*) fail "ISSUE_REPO= の形が違います" ;; esac
+PRS=$(gh pr list --repo "$PRREPO" --head "$HEAD" --state all --limit 100 --json number,isCrossRepository,headRepository,headRepositoryOwner,mergedAt,closedAt \
+  --jq '.[] | select((.isCrossRepository | not) or ((.headRepositoryOwner.login + "/" + .headRepository.name) == "'"$ISSUE_REPO"'")) | "\(.number) \(.mergedAt // .closedAt // "open")"' 2>/dev/null) \
   || fail "gh pr list が失敗しました"
 OPENPR=$(printf '%s\n' "$PRS" | awk '$2 == "open" { print $1; exit }')
 # 2026-12-01T02:07:10Z → 20261201T020710Z
@@ -102,6 +107,11 @@ S=${1:--}; R=${2:-000000}; W=${4:-none}; REF=$5
 # 新しく作る系列は、見えている最新の系列と、最後に終わった pull request の時刻より後にする。
 MAX=$(printf '%s\n%s\n' "$S" "${END:--}" | LC_ALL=C sort | tail -n 1)
 
+# 見えている最新の系列より必ず後にした、いまの時刻の系列。
+new_series() {
+  now=$(date -u +%Y%m%dT%H%M%SZ)
+  if [ "$now" != "$MAX" ] && [ "$(printf '%s\n%s\n' "$now" "$MAX" | LC_ALL=C sort | tail -n 1)" = "$now" ]; then printf '%s' "$now"; else printf '%s1' "$MAX"; fi
+}
 retire() {
   # 正より古い（pull request が正なら同じ鍵も）置き場のファイルを superseded/ へ移す。正が置き場なら、何も移さない。
   for f in "$DIR"/[0-9]*.md; do
@@ -124,7 +134,16 @@ case "$W" in
     retire
     n=$(ls "$DIR" "$DIR/superseded" "$DIR"/published-* 2>/dev/null | sed -n 's/^\(.*-\)\{0,1\}\([0-9][0-9]*\)\.md$/\2/p' | sort -n | tail -n 1)
     FILE=$(awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }')
-    mv "$BODY" "$DIR/$FILE.md" || fail "判断票の置き場に書けません"
+    S=$(new_series)
+    awk -v s="<!-- continuo:verdict-series $S -->" '
+      !d && /^<!-- continuo:verdict-series [0-9TZ]+ -->/ { print s; d = 1; next }
+      { print }
+    ' "$BODY" > "$BODY.new" || fail "判断票の置き場に書けません"
+    if ! grep -q "^<!-- continuo:verdict-series $S -->" "$BODY.new"; then
+      awk -v s="<!-- continuo:verdict-series $S -->" '{ print } NR == 3 { print s }' "$BODY" > "$BODY.new"
+    fi
+    mv "$BODY.new" "$DIR/$FILE.md" || fail "判断票の置き場に書けません"
+    mv "$BODY" "$DIR/superseded/adopted-source" 2>/dev/null
     printf '%s %s\n' "$S" "$R" > "$DIR/$FILE.issued"
     ;;
   local) FILE=$REF ;;
