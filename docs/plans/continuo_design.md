@@ -3525,7 +3525,7 @@ stderr にも安定した形では出ないので、**「回線が切れた」�
 **`origin/` を付けない生の名前**であり、リンクが1本でないときは空文字である。
 **push 先の既定ではない。**既定はいつでも `git push -u origin HEAD` であり、
 `.push_branch` は「別の名前へ出せと issue に書かれていたときの候補」として渡す。
-**base と push 先を同じものに固定すると、人間が「この branch へ出せ」と書いたときの出し先を書けなくなる。**（1つの issue に PR は1つである。5-3za）
+**base と push 先を同じものに固定すると、人間が「この branch へ出せ」と書いたときの出し先を書けなくなる。**（1つの issue に PR は1つである。5-3za。エージェントが branch を issue に結びつけることは無くなった。5-3zf）
 
 **`.push_branch` は base の門とは別の門を通る。**tracker 側の門（ちょうど1本・同じリポジトリ）
 だけを通った値であり、**workspace 側の門（正規化で名前が変わらないこと）は通っていない。**
@@ -10482,7 +10482,7 @@ tracker:
 | --- | --- |
 | **最後の進捗報告から18時間** | ほかの機械が「担当を外してよい」と判定する |
 | **そのあと** | 担当者を外し、入札をやり直す。**勝った機械が新しい担当者になる** |
-| **新しい機械の着手** | **branch は同じ名前**（issue から一意に決まる）。**前の機械が push していれば、その続きから始まる** |
+| **新しい機械の着手** | **branch は同じ名前**（issue から一意に決まる）。**前の機械が push していれば、エージェントが remote の同じ名前の branch を取り込んで続ける**（continuo が作る worktree は途中のコードを持たない。5-3zf） |
 | **会話の文脈** | **引き継げない。**新しいセッションで最初からになる |
 
 **担当を外された機械は、その branch へ push してはならない。**
@@ -14811,7 +14811,7 @@ push できる状態のときだけ**である。
 
 **言いたいこと。**`review` を出す前に PR を作らせる。**置き場所は組み込みのプロンプトで、雛形ではない。**
 雛形が文書へ向ける1文を置くのは「base にする branch」と「付けるラベル」の2つで、案内のコメントが本文に書く例として挙げるのは「draft のまま人間へ渡すか」である（5-3d）。
-**作る時機は、最初に commit を push した直後である**（5-3w）。`review` の前まで待たない。
+**作る時機は、実装レビューが収まり、手元のテストが全部通ったあとの1回である**（5-3zf）。
 
 **この仕組みで人間がするのは4つである。**
 
@@ -14827,7 +14827,7 @@ push できる状態のときだけ**である。
 **採る形。**当時は `builtin.md` の作業の手順の中に `## 3-5. pull request を出す` を置いた。
 **ここは組み込みの前半である**（目印の行より上）。**本文より前に読まれる。**
 **`## 3-7. 終わりを書く`（表明の1行）より前に置く。**後ろだと、`review` を出したあとに目に入る。
-**いまはスキル [implementing-and-pushing](../../plugins/continuo-agent-procedures/skills/implementing-and-pushing/SKILL.md) の「pull request を出す」（段1・段2）と、スキル [finishing-pull-request](../../plugins/continuo-agent-procedures/skills/finishing-pull-request/SKILL.md)（題名と本文を書き直す・draft を外す）にある**（issue #288）。フローチャートでは G・H の箱が、表明の1行（L の箱）より前に来る。
+**いまはスキル [implementing-and-pushing](../../plugins/continuo-agent-procedures/skills/implementing-and-pushing/SKILL.md) の「pull request を出す」（段1・段2）と、スキル [finishing-pull-request](../../plugins/continuo-agent-procedures/skills/finishing-pull-request/SKILL.md)（題名と本文を書き直す・draft を外す）にある**（issue #288）。フローチャートでは H（push して draft の pull request を作る）・P の箱が、表明の1行（L の箱）より前に来る。
 
 | 何を書くか | なぜ |
 | --- | --- |
@@ -14837,7 +14837,7 @@ push できる状態のときだけ**である。
 | **既にあると断られたら、それを行き先にする** | 判定が外れたときの出口が `blocked` だけだと、**PR はあるのに人間待ちで止まる** |
 | **別のリポジトリへ出すときは `Closes <owner>/<repo>#<番号>`** | `Closes #<番号>` は、**PR を出したリポジトリの同じ番号の issue を指す** |
 | **本文へ `Closes #<番号>` を入れさせる** | `## 4-2. 紐づく pull request を読む` の1つ目のコマンドが `closingIssuesReferences` で探す。**入れないと、次の turn がレビューの指摘を読む先を失う** |
-| **push してから叩かせる** | push していない branch で `gh pr create` を叩くと、**gh が push 先を対話で聞いて止まる**（`gh pr create --help` に記載。gh 2.97.0 で確認）。**ただし最初の push は、branch を issue に結びつけたあとに行う**（5-3za。先に push すると結びつけられない） |
+| **push してから叩かせる** | push していない branch で `gh pr create` を叩くと、**gh が push 先を対話で聞いて止まる**（`gh pr create --help` に記載。gh 2.97.0 で確認）。**branch を issue に結びつける段は無くした**（5-3zf） |
 | **作れなかったら `blocked`** | push だけして黙って終えると、人間はどこを見ればよいか分からない |
 
 **なぜ雛形ではなく組み込みか。**
@@ -15094,7 +15094,7 @@ Claude Code を手で使うときの1往復とは値段が違う。
 | **人間確認** | 計画を書いたら、3-7 の報告のコメント（印は `<!-- continuo:agent -->` の1行だけ）で「了承なら、そうコメントしてから `Ready` へ戻して」と訊き、`blocked` で止まる。**自分の問いより後に人間のはっきりした了承があるときだけ進む。Status の変更だけでは了承とみなさない** |
 | **再開** | 着手したら（再開でも）、会話と issue・pull request のコメントから、どこまで進んでいたかを判断して続きから始める。問いより後に了承も答えも無い（`Ready` へ戻っただけの）ときは、そう書いて `blocked` で止まる |
 | **打ち切り** | 3-2 と 3-6 のどちらでも、周の途中で人間に訊くことが出たら、その周を打ち切り、報告のコメントで質問して `blocked` で止まる。回答が次にすることを明示していなければ、設計だけを見直し、回し直してよいかを同じように訊いて止まる |
-| **draft を外す** | 実装レビューを回した pull request は、誰が draft で作ったかを問わず、実装レビューループが収まって終わったら（10回目で収まったときも）必ず外してから次へ進む。`gh pr view --json isDraft` が `true` のときだけ `gh pr ready` を打つ。外さないのは、10周で収まらずに止まったとき・打ち切ったとき・`WORKFLOW.md` の本文（4-4）に「draft のまま人間へ渡す」とはっきり書いてあるときだけ。7-3 では `--repo` を出した先にする。失敗したら 3-7 の報告に書く |
+| **draft を外す** | 実装レビューループが収まって終わったら（10回目で収まったときも）、pull request を作り、判断票を貼り終えてから（5-3zf）、誰が draft で作ったかを問わず必ず外してから次へ進む。`gh pr view --json isDraft` が `true` のときだけ `gh pr ready` を打つ。外さないのは、10周で収まらずに止まったとき・打ち切ったとき・`WORKFLOW.md` の本文（4-4）に「draft のまま人間へ渡す」とはっきり書いてあるとき・判断票を貼り終えられなかったとき（5-3zf）だけ。7-3 では `--repo` を出した先にする。失敗したら 3-7 の報告に書く |
 | **「実装レビューが終わったら」の読み方** | 人間の「実装レビューが終わったら必ず draft を外せ」を「収まって終わったら」と読む。10周で収まらずに止まったときと打ち切ったときは、CRITICAL か HIGH が残る pull request をマージ可能にしないため外さない。4-4 に「draft で作る」とだけ書いてあるときは、作るときの決まりなので外す。**作るときは 3-5 がいつも draft にするので（5-3w）、4-4 が決めるのは「draft のまま人間へ渡すか」だけである** |
 | **1つの run で書くコメント** | 特に理由のない限り1件（3-7 の報告）にする。「対応しない」と決めた理由と削除の要約は、その報告の `### 詳細` に書く。別のコメントにしてよいのは、計画・報告・途中経過（5-3j）・判断票・7-2 の説明だけで、理由を 5-5 の表に書く |
 | **判断票を1件にする** | 判断票は issue（計画）と pull request（実装）に1件ずつ置き、周ごとにその1件を書き換えて足す。毎周の最初に、`viewerDidAuthor` が真で本文が2行の印で始まる最新の1件を探し、遷移表の最後の行の番号に1を足して今回の周の番号にする。読み取り・確かめ・PATCH は1回の Bash の呼び出しで行う。新しく1件にするのは、数え直すとき・60,000 文字を超えるとき・前の判断票が見つからないか読めないとき・書き換えに失敗したときだけ |
@@ -15172,10 +15172,10 @@ Claude Code を手で使うときの1往復とは値段が違う。
 | **設定で切り替える** | 設定とコードが増える。文面だけで足りる |
 | **`git merge -X ours` / `-X theirs`** | 片方の変更を黙って捨てる |
 
-### 5-3w. エージェント自身に担当を確かめさせ、最初の push で draft の pull request を作らせる
+### 5-3w. エージェント自身に担当を確かめさせる（最初の push で draft を作る決まりは 5-3zf が置き換えた）
 
 **言いたいこと。**担当が別の機械へ移ったあとに、元のエージェントが push しないようにする。
-**あわせて、途中で止まっても次の機械が辿れるように、最初に commit を push した直後に draft の pull request を作らせる**（issue #251）。
+**あわせて、途中で止まっても次の機械が辿れるように、最初の push で draft の pull request を作らせていた**（issue #251）。**この部分は issue #365 で無くした（5-3zf）。**次の機械は、remote の branch と issue のコメントから続ける。担当を確かめる決まりは残る。
 
 **なぜエージェントにも確かめさせるか。**continuo 本体の確認（3-77c）は、本体が落ちているあいだは働かない。
 **エージェントの識別子はプロンプトへ埋め込まない。**`gh api user --jq .login` で引かせる（人間の指示。埋め込むと、issue から来た文字列と同じ土俵に並ぶ）。
@@ -15189,10 +15189,9 @@ Claude Code を手で使うときの1往復とは値段が違う。
 | **担当者が1人もいなかったら** | **止めない。push もする**（3-77d。本体もそう動く。誰の作業ともぶつからない） |
 | **確かめられなかったら** | 1回だけ叩き直す。着手のときと終わりの push の前なら、push せずに `blocked`。**途中の push（5-3）の前なら、その回を見送って作業を続ける。**「担当が移った」とは書かせない |
 | **見本の道具** | `gh` 内蔵の `--jq` とシェルの `case` だけ。**単体の `jq` は使わない**（組み込みのプロンプトは、ほかでも使っていない） |
-| **pull request を作る時機** | 最初に commit を push した直後。3-4 の push でも 5-3 の push でも同じ。**開いた PR がまだ無ければ、最初の push は「pull request を出す」の段0〜段3 で行い、push の前に branch を issue に結びつける**（5-3za）。**いつも draft**（4-4 に「draft で作らない」と書いてあっても。途中の作業をマージできる状態にしない）。draft を断られたリポジトリでだけ `--draft` を外す。差分が無いなどで作れなければ止まらず、次の push でもう一度試す |
-| **途中の本文** | 1行目に目印 `<!-- continuo:pull-request-in-progress -->`、「作業の途中です」、計画のコメントの URL、受け入れ目標・いまの作業・残りの節（5-3za）、`Closes #<番号>`。題名は issue の題名 |
-| **実装が終わったら** | いまの本文を読み、**目印の1行が残っていたら**題名と本文を書き直して目印を外す。残っていなければ触らない。`Closes` の行は全部残す |
-| **残っている手順** | 途中経過のコメント（5-3）の1行に書かせる。pull request の本文の「残り」は、目印が残っているあいだの書き直しのときだけ更新する（5-3za） |
+| **pull request を作る時機・途中の本文** | 5-3zf が置き換えた。途中の目印 `<!-- continuo:pull-request-in-progress -->` は、旧い版が作った pull request にだけ付いている |
+| **実装が終わったら** | 目印の1行が残っている（旧い版の）pull request だけ、題名と本文を書き直して目印を外す。残っていなければ触らない。`Closes` の行は全部残す |
+| **残っている手順** | 途中経過のコメント（5-3）の1行に書かせる |
 
 **目印 `<!-- continuo:pull-request-in-progress -->` を読むのは、エージェントだけである。**
 **continuo 本体も、CI（[.github/workflows/review-gate.yml](../../.github/workflows/review-gate.yml) と、利用者へ配る雛形）も、リリース前の検査も読まない。**
@@ -15211,7 +15210,7 @@ Claude Code を手で使うときの1往復とは値段が違う。
 - **continuo が動いていて、担当が移ってから `recheck_interval_ms` 以内にエージェントが先に気づいて `blocked` を出すと、元の機械の continuo が、移ったあとの issue の Status を引き渡しへ動かす**（[internal/orchestrator/lifecycle.go](../../internal/orchestrator/lifecycle.go) の `handleTurnEnd`。確かめ直しが期限前なら、表明をそのまま読む）。**新しい担当の機械は、それを見て worker を止める**（[internal/orchestrator/reconcile.go](../../internal/orchestrator/reconcile.go)）。**`after_run` に `git push` を書いている機械では、そのとき本体が push する**（`finishRunClaimed` は担当を見ない。3-77h の手当ては、本体が自分で気づいた経路だけである）。**この窓は、この決定の前から在る**（同じ窓でエージェントが `review` や `blocked` を出せば、同じことが起きていた）。窓を閉じるには、turn の終わりで毎回担当を確かめ直すことになり、hook を受けた run の扱いに触るので、ここでは入れていない。**起きるのは、走っている run の担当を人間が手で付け替えたときである。**付け替える前に元の機械を止めれば起きない。
 - **`tracker.provider.token_source: env` で、`gh` とは別のアカウントのトークンを渡している構成では、毎回「別の人が担当」になる**（3-65。担当者に入るのはトークンの持ち主である）。
 - **push せずに止まった commit は、その機械の worktree にしか無い。**既定（`cleanup.require_pushed: true`）では片付けが見送られて残る。
-- **カンバンの自動化（`Pull request linked to issue`）が Status を書き換える時機も、実装の途中へ動く。**5-3za で、向け先が既定の branch でない PR も branch のリンク経由で issue に結びつくようになったので、これまで発火していなかったそういう project でも発火する（測ったのは向け先が既定の branch の PR だけである）。`tracker.automated_state_rewrite` が空のカンバンでは、continuo の知らない Status になってから `tracker.unknown_state_grace_ms`（既定10分）のあと、実装の途中で run が止まる。この決定の前は、実装が終わって pull request を作った直後に止まっていた。
+- **カンバンの自動化（`Pull request linked to issue`）が Status を書き換える時機は、5-3zf で完成のあとへ移った。以下は、最初の push で作っていたころの記録である。**5-3za で、向け先が既定の branch でない PR も branch のリンク経由で issue に結びつくようになったので、これまで発火していなかったそういう project でも発火する（測ったのは向け先が既定の branch の PR だけである）。`tracker.automated_state_rewrite` が空のカンバンでは、continuo の知らない Status になってから `tracker.unknown_state_grace_ms`（既定10分）のあと、実装の途中で run が止まる。この決定の前は、実装が終わって pull request を作った直後に止まっていた。
 - **この決まりが届くのは、continuo が起動した Claude Code の会話だけである。**
 
 ### 5-3x. レビュワーと直す側の両方に、検討の経緯を読ませる（差分を読む役を除く）
@@ -15235,7 +15234,7 @@ issue #346 で、差分を読む役だけを外した。人間の決定である
 | **計画のレビュー** | 同じく渡さない（人間の決定）。計画の本文はそのまま渡すので、本文の中の引用は届く |
 | **逆戻りの見張り** | 経緯を読む関連処理まで見る役が受け持つ。差分を読む役の指摘は、メインが毎周経緯と突き合わせる（「経緯を渡せないレビュワー」の決まりを広げたもの。これは AI の設計） |
 | **4つ目の分類** | 差分を読む役の指摘はメインが分ける。実装レビューは前の周の commit と、計画のレビューは前の周の判断票と突き合わせ、どちらとも言えなければ「分類できない」 |
-| **pull request の番号だけを受け取るレビュワー** | 経緯も本番の決まりの1行も渡せない。経緯を読むかはそのレビュワー次第で、エージェントからは止められない（限界） |
+| **pull request の番号だけを受け取るレビュワー** | push していない commit が在るあいだは使わない（直す前のコードを見るため。5-3zf）。経緯も本番の決まりの1行も渡せない。経緯を読むかはそのレビュワー次第で、エージェントからは止められない（限界） |
 
 **なぜか。**人間の方針である（2026-09-28）。
 
@@ -15358,7 +15357,7 @@ continuo とエージェントの pane が別の `TZ` で動いている構成�
 
 #### フローチャートと2つの表
 
-**フローチャートは、人間が確定させた指示書の流れ図（commit 68596d21 の `builtin.md`）の箱と矢印をそのまま使い、各箱にその箱の入口のスキルの名前を足す。**途中経過の点線の箱だけを「どの段でも」の箱に置き換えた。
+**フローチャートは、人間が確定させた指示書の流れ図（commit 68596d21 の `builtin.md`）の箱と矢印を使い、各箱にその箱の入口のスキルの名前を足す。**issue #365 の人間の指示で、G（手元のテストと commit）・I（実装レビュー）・H（push と pull request の作成）・P（判断票を貼って draft を外す）の順に並べ替えた（5-3zf）。途中経過の点線の箱だけを「どの段でも」の箱に置き換えた。
 **フローチャート・対応表・操作の前に読むスキルの表は、[internal/prompt/flow.go](../../internal/prompt/flow.go) の1つの定義から生成する。**別々に書いた案は、設計レビューの2周目で6か所食い違い、push と終了の宣言が要る箱で読み込まれなかった。
 
 **「どの段でも」の箱に、マージンの確かめの1行を置く**（2026-10-17 の人間の指示）。時刻を確かめるとき・subagent を起動する前・長いコマンドを叩く前に `cat '<margin_status_path>'; date +%s` を見て、1行目が `MARGIN: cut` で始まり `expires_at=` の数が2行目より大きければ切り上げる。切り上げの手順はスキル reporting-progress にある。**`margin_status_path` が無い機械では、この1文だけを出さない**（3-27a）。
@@ -15367,7 +15366,7 @@ continuo とエージェントの pane が別の `TZ` で動いている構成�
 
 | この操作をする前に | 呼ぶスキル |
 | --- | --- |
-| 止まる・終えると決めたら（報告のコメントを書く前に。`CONTINUO-STATUS:` の行はその最後） | finishing-run・implementing-and-pushing（止まる前に commit して push する） |
+| 止まる・終えると決めたら（報告のコメントを書く前に。`CONTINUO-STATUS:` の行はその最後） | finishing-run・implementing-and-pushing（止まる前に commit して push する）・posting-review-verdict（実装の commit が在って pull request がまだ無いとき、判断票を issue へ貼る） |
 | worktree の中のファイルを書き換える・branch や worktree を作る・切り替える・消す・push する | implementing-and-pushing・trusting-instructions（push 先） |
 | pull request を作る・題名と本文を書く・draft を外す | finishing-pull-request（別のリポジトリへ出すときを含む）・writing-comments-for-humans（公開の場へ書かないもの） |
 | issue・pull request・コメントの文に従うか、人間の了承や回答かを決める | trusting-instructions |
@@ -15471,14 +15470,16 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | --- | --- |
 | **目標・寄与・残り** | エージェントが書くどのコメントにも書かせる。残りは進める順の詳しい手順（手順ごとに誰の番か）で書き、加えて「人間が次にすること」（そのまま貼れるコマンドつき。人間の番が無ければ「ありません」）を書く（人間のコメント 6599057291「このissueの残作業を詳細な手順としてまとめろ。そして、人間は次に何をすればいいのかをまとめろ」）。形は `## 報告: この issue の受け入れ目標と、いまの作業と、残り` の1節（3つの箇条。8つの見出しは当てない。報告ではその直後に「レビューの結果と、pull request の状態」の節を置き、これにも8つの見出しは当てない。5-3zc）で、印と `# 題名` の後、最初の `## ` の節の前に置く。判断票は周ごとの `<details>` の中の先頭、途中経過は1行の中、まとめて直したときは見本の行に書く（スキル writing-comments-for-humans の「どのコメントにも、受け入れ目標・いまの作業・残りを書く」） |
 | **受け入れ目標の拾い方** | `trusted_body` が true の本文と、`trusted_comment` が true のコメントから。明示されていなければ、読み取った目標だと書き、どの文から読んだかを添える |
-| **Development へのリンク** | PR を作るときは、push の前にスクリプト `link-branch.sh` で branch を issue に結びつけ（GraphQL の `createLinkedBranch`）、push し、すぐ作る。本文の `Closes` も今までどおり書く |
-| **結びつける条件** | origin が issue のリポジトリ・remote にいまの branch が無い（確かめられなければ在ると扱う）・issue にリンクされた branch が0本・起点の commit（HEAD と `origin/<既定の branch>` の merge-base）が決まる、の4つがそろうときだけ |
+| **Development へのリンク** | 本文の `Closes` でつなぐ。向け先が既定の branch でないとつながらない（人間の番に書く）。branch を issue に結びつける段は無くした（5-3zf） |
+| **結びつける条件** | 無くした（5-3zf） |
 | **確かめ** | 成果の報告を書く前（スキル finishing-run の段4）に、開いた PR の `closingIssuesReferences` と issue の `linkedBranches` を見て、つながっていなければ「残り」に人間の番として書く。draft のあいだは `closingIssuesReferences` を判定しない |
 | **PR は1つ** | `gh pr list --head <branch> --state all` で探し、開いた PR が在ればそれが行き先。マージ済みか close 済みだけが在るときは、そのあとに人間（trusted_comment）が新しい作業を頼んだコメントがあるときだけ、同じ branch で2つ目を作り、本文に前の PR とそのコメントの URL を書く。無ければ作らずに push だけして `blocked`。2つ目を別の名前の branch で出す許可は外した |
 | **受け入れ目標の確かめ** | 着手のとき（スキル starting-run の「受け入れ目標を確かめる」）に目標を番号付きで並べ直す。PR を作る前（implementing-and-pushing の「pull request を出す」の段0）と draft を外す前（finishing-pull-request の段0）に、全部達成できるか・したかを1つずつ確かめる。達成できない目標は目標が間違っている可能性があるので、AI が黙って変えたり外したり別の PR へ回したりせず、人間に確かめて `blocked`（人間のコメント 6597530623） |
 | **例外なし** | PR の本文にも同じ節を置き（作るときと、目印が残っているあいだの書き直しのとき。目印が無ければ触らない）、目標ごとにどこで達成したかを書く。人間が自分で起動する Claude Code 向けの plugin `continuo-issue-comments` にも同じ決まりを足す（continuo の印があるリポジトリだけ。人間のコメント 6597530623「例外なし」）。**continuo 本体が書くコメント（`<!-- continuo:self -->` など）は対象の外。**Go のコードが書くもので、この issue の「スキルを修正して」の外であり、本体はどの issue の目標も知らない |
-| **PR を作らずに止まるとき** | 段0 か段1 の表が「作らずに止まる」と決めたら、branch を issue に結びつけずに `git push -u origin HEAD` だけ叩いて止まる。あとで作る PR は `Closes` だけでリンクされる（限界） |
+| **PR を作らずに止まるとき** | `git push -u origin HEAD` だけ叩いて止まる（5-3zf） |
 | **2つ目の原因を止める** | レビューで直さないと決めた指摘を「直してほしければコメントを」と人間に投げない。「残り」にも入れない |
+
+**branch のリンクは issue #365 で無くした（5-3zf）。**向け先が既定でない pull request では、結びつけても `Development` につながらなかった（issue #365 の測定、2026-12-01、private のテスト用リポジトリ）。以下は当時の記録である。
 
 **なぜ branch のリンクか。**`Closes #<番号>` は、PR の向け先が既定の branch のときだけ GitHub に読まれる（GitHub の文書）。2026-11-02 に、向け先が既定でない project の continuo の PR が、人間の手でつなぐまでリンクされていなかった。AI が叩ける API で PR を直接 issue へリンクする手段は見つかっていない。GitHub の文書「Creating a branch for an issue」は、リンクした branch から作った PR が自動で issue にリンクされると書いている。
 
@@ -15548,7 +15549,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 
 | 何 | 決めたこと |
 | --- | --- |
-| **節を置く条件** | この branch の開いた pull request があるとき（スキル finishing-run の段4 の確かめの1つ目のコマンドが何かを出したとき）。`review` でも `blocked` でも置く。切り上げの報告（スキル reporting-progress の段2 の4）にも置く。計画のコメントと、まとめて直したときのほかの issue への説明には置かない |
+| **節を置く条件** | この branch の開いた pull request があるとき（スキル finishing-run の段4 の確かめの1つ目のコマンドが何かを出したとき）か、手元の置き場に実装の判断票が在るとき（`TO=手元`。5-3zf）。`review` でも `blocked` でも置く。切り上げの報告（スキル reporting-progress の段2 の4）にも置く。計画のコメントと、まとめて直したときのほかの issue への説明には置かない |
 | **スクリプトが出すもの** | 事実だけ。設計と実装の判断票の遷移表と削除の行、収まったか（最後の周の CRITICAL と HIGH が0件で、その周の削除が無い）、draft か、必須の検査と全部の検査の pass / fail / pending / skipping / cancel の件数と落ちた検査の名前、`reviewDecision`、`mergeable`、`mergeStateStatus` と意味。残りの手順は出さない |
 | **判断票の探し方** | 同じ plugin の find-verdict.sh を呼び、出力の文から `ID=` を拾う（探す条件を1か所に保つ）。知らない文なら「読めませんでした」と出し、「無い」とは言わない。計画の判断票が無く、pull request に OWNER / MEMBER / COLLABORATOR が理由つきで貼った `<!-- design-review-skipped -->` があれば「飛ばした」 |
 | **検査の数え方** | 終了コードではなく、出力の行（タブ区切りの2列目の区分）から数える。gh は pull request が見つからないときも、検査に fail があるときと同じ終了コード 1 を返すため（gh 2.103.3 で実測、2026-11-06）。出力が空なら、標準エラーの文で「必須の検査なし」「検査なし」「読めませんでした」を分ける |
@@ -15569,7 +15570,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | `mergeStateStatus` の意味を、このリポジトリの CLAUDE.md の表から写す | その表は必須の検査8本と enforce_admins を持つこのリポジトリのためのもの。承認が必須のリポジトリでは、検査が緑でも `BLOCKED` になる |
 | 書かせ直しの文面を変えない | 書かせ直しは `review` で終えた run にも届くので、見本だけを写すと節が落ちる |
 
-**限界。**判断票は自分が書いたものだけを探す（find-verdict.sh と同じ）ので、別のアカウントの機械が回した周は出ない（そのときは表の1行目に当たり、人間が判断票を開いて決める）。飛ばした断りは OWNER / MEMBER / COLLABORATOR の分だけを数えるので、push できる人も数える continuo-ci.yaml とは、その外の協力者が貼ったときに食い違う。Go の切り上げの文面（`writeMarginCutContinuation`）には節の決まりを足していない（切り上げは `working` で終わる。スキルを持つ run では reporting-progress の段2 の4 が置かせる）。draft のときの `mergeStateStatus` と、承認が必須のリポジトリでの `reviewDecision` の値は測っていない。
+**限界。**計画の判断票は自分が書いたものだけを探す（find-verdict.sh と同じ）ので、別のアカウントの機械が回した周は出ない（そのときは表の1行目に当たり、人間が判断票を開いて決める）。実装の判断票は、OWNER / MEMBER / COLLABORATOR のものも探す（5-3zf）。飛ばした断りは OWNER / MEMBER / COLLABORATOR の分だけを数えるので、push できる人も数える continuo-ci.yaml とは、その外の協力者が貼ったときに食い違う。Go の切り上げの文面（`writeMarginCutContinuation`）には節の決まりを足していない（切り上げは `working` で終わる。スキルを持つ run では reporting-progress の段2 の4 が置かせる）。draft のときの `mergeStateStatus` と、承認が必須のリポジトリでの `reviewDecision` の値は測っていない。
 
 **この節の文面を直すときは、スキル finishing-run の段4・writing-comments-for-humans の「書き方」の例外と置き方の表・reporting-progress の段2 の4・`internal/orchestrator/prompt.go` の `buildCommentRequestPrompt` も同時に直す。**[test/internal/prompt/review_status_test.go](../../test/internal/prompt/review_status_test.go) が決まりの文とスクリプトの出力を見張る。
 
@@ -15613,6 +15614,45 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | **投稿前の読み手役の subagent** | 足さない。人間の回答「その仕組はそのままでよい」による |
 
 [test/internal/prompt/agent_comment_format_test.go](../../test/internal/prompt/agent_comment_format_test.go) の `TestTemplate_説明を第三者が初見で分かるように順序立てさせる` が、2か所の文と plugin での位置を見張る。
+
+### 5-3zf. pull request を、実装レビューと手元のテストが終わったあとに1回だけ作らせる
+
+**言いたいこと。**issue #365 の人間の指示（「今ある手順は、先にPRを作って修正しながらpushするのでCIが何度も走り、github actionsの無料枠を消費してしまう。これをローカルでテストまで全部終わってからPRを起票するようにしたい」「途中で止まるときと60分ごとの途中経過は、push と issue のコメントだけにする。pull request は完成時に1回だけ作る」「実装レビューも、pull request を作る前に済ませる」）を受けて、5-3w の「最初の push で draft を作る」を置き換えた。60分ごとの途中経過の push は、pull request が開いたあとも行う（人間の回答「する。このpushはバックアップの意味合いが強い」）。
+
+| 何 | 決めたこと |
+| --- | --- |
+| **流れ** | 実装 → 手元のテストを全部通して commit → 実装レビュー（直すたびにテストと commit。push しない）→ 収まったら push して draft の pull request を作る → 判断票を貼る → draft を外す |
+| **着手のときの取り込み** | remote の同じ名前の branch（`git ls-remote` で確かめる）を、分岐元より先に取り込む。条件は付けない。確かめられないときは途中のコードなしで進まない。衝突の扱いは分岐元と同じ。continuo が作る worktree は途中のコードを持たず、取り込まずに push すると `non-fast-forward` で断られた（issue #365 の測定） |
+| **手元のテスト** | 探す順は、このプロジェクトの決まり → リポジトリの文書 → CI の定義（テスト・lint・build の段だけ）。赤いままで pull request を作らない。この機械で走らせられないものと、分岐元でも同じ文面で赤いものだけ、判断票に理由を書いて除く |
+| **判断票の置き場** | `git rev-parse --absolute-git-dir` の下の `continuo-review-verdicts/`。pull request のコメントと同じ本文を1コメント1ファイルで持つ。`TO=手元` を明示したときだけ使い、`PR=` の空は今までどおり断る（書き忘れの守り） |
+| **新旧の決め方** | 判断票に系列の印（`<!-- continuo:verdict-series … -->`。作った時刻）を入れ、（系列、最後の周の番号）の大きいものを正とする。同じなら 開いた pull request → 置き場 → issue。正より古い置き場のファイルは `superseded/` へ移し、貼らない。この branch の最後に終わった pull request より前の系列は使わない。スクリプト `verdict-sync.sh` が1か所で決める |
+| **完成時・止まるとき** | `publish-verdict.sh TO=pr` が置き場の判断票を全部貼り、貼り終えるまで draft を外さない。止まるときは push のあと `TO=issue` が issue へ新しく1件貼る（1行目 `<!-- code-review-result -->`）。push できなければ貼らない。issue の公開範囲がコードのリポジトリより広いときは件数の表だけ |
+| **計画の前の判定** | 頼まれていない2つ目の pull request なら、計画の前に止まる。release などの使える頼み・答えるだけの頼み・成果が worktree の外には当てない |
+| **結びつけ** | `link-branch.sh` を消した。向け先が既定でない pull request では、結びつけてもつながらなかった（測定） |
+
+**なぜ `<!-- code-review-result -->` を1行目に置くか。**continuo が人間のコメントとしても成果の報告としても数えない（[internal/orchestrator/relay.go](../../internal/orchestrator/relay.go) の AI の印の一覧と、`hasRunComment` の先頭一致）。逆の並びだと成果の報告に数えられる（`FetchComments` を動かして確認）。
+
+**比較した案と、採らなかった理由。**
+
+| 案 | 採らなかった理由 |
+| --- | --- |
+| 止まるときに draft を作る | push とコメントで引き継げる。pull request を作ると CI が回る |
+| 完成まで1度も push しない | 引き継いだ側が最初からやり直す。人間も push を求めた |
+| 途中の commit に `[skip ci]` を付ける | 最後の commit に残すと必須の検査が回らない |
+| 置き場を `mktemp` にする | compaction でパスを見失う |
+| 新旧を時刻や中身で比べる | 数え直しと A→B→A の引き継ぎで向きが逆になる（設計レビュー3周目の HIGH） |
+
+**限界。**
+
+- 突然止まったとき・担当外し・待ち上限・人間の Status 変更で continuo が止めたときは、件数しか残らず、レビューはやり直しになる。切り上げの文面（`writeMarginCutContinuation`）だけで切り上げた run も判断票を残さない
+- 公開範囲が違うと、件数だけが機械をまたぐ。置き場に書けない権限の設定では止まって報告する
+- 終わった pull request の branch が remote に残っていると、取り消されたコードも取り込まれる。消してよければ remote の branch を消す
+- 完成のあとに CI が赤くなったときは、人間が Ready へ戻して直させる
+- `push` で CI を回すリポジトリでは、途中の push でも回る
+- カンバンの自動化 `Pull request linked to issue` で run が止まる時機は、完成のあと（draft の作成の約10分後）へ移る
+- 手元の時間と CPU を使い、同時に走る run が重なると遅くなる
+
+**この節の文面を直すときは、スキル starting-run・implementing-and-pushing・finishing-pull-request・running-review-loop・posting-review-verdict・reporting-progress・finishing-run・writing-comments-for-humans・briefing-subagents、[internal/prompt/flow.go](../../internal/prompt/flow.go)、`first_prompt.md` も同時に直す。**[test/internal/prompt/verdict_store_test.go](../../test/internal/prompt/verdict_store_test.go) が判断票のスクリプトを、偽の gh と本物の git で見張る。
 
 ### 5-4. 2回目以降のプロンプト
 

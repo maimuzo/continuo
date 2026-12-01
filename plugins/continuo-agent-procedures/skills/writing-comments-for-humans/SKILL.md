@@ -23,7 +23,7 @@ description: continuo が起動した run で、人間が読むコメント（�
 | 計画（「writing-plan」。印は `<!-- continuo:plan -->`） | 設計レビューの前に issue に在る必要があります。continuo は計画の印のコメントを成果から外し、あなたは2回目の試行でこの印を目印に計画を探します |
 | 何をしたかの報告（「finishing-run」の「runの終了を宣言する」） | これが、その run の1件です。計画のあとの人間確認もこれで訊きます。continuo は run の開始より後に作られたコメントだけを成果と数えるので、毎回新しく1件書きます |
 | 途中経過（「reporting-progress」の「<進捗の間隔（分）>分以上黙らない」） | いちばん下の1件が自分の途中経過なら書き足し、途中で別のコメントが書かれたら新しく1件にします |
-| 判断票（「posting-review-verdict」） | run をまたいで1件に書き足すので、issue と pull request に1件ずつ持ちます。新しく1件にする場合は「posting-review-verdict」の「判断票の貼り方」にあります |
+| 判断票（「posting-review-verdict」） | run をまたいで1件に書き足すので、issue と pull request に1件ずつ持ちます。新しく1件にする場合は「posting-review-verdict」の「判断票の貼り方」にあります。実装の判断票は、pull request ができる前に止まるとき、issue へも新しく1件貼ります（「posting-review-verdict」の「pull request ができる前の判断票」） |
 | まとめて直したときの、ほかの issue への説明（「finishing-run」の「まとめて直したとき」） | 書く先が別の issue です |
 
 ### どのコメントにも、受け入れ目標・いまの作業・残りを書く
@@ -60,22 +60,22 @@ description: continuo が起動した run で、人間が読むコメント（�
 | コメント | 置き方 |
 | --- | --- |
 | 計画（「writing-plan」） | 印と `# 題名` の後に、上の1節を置きます |
-| 何をしたかの報告（「finishing-run」の「runの終了を宣言する」）・レートリミットで切り上げるときの報告（「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」） | 印と `# 題名` の後に、上の1節を置きます。開いた pull request があれば、その直後に「レビューの結果と、pull request の状態」の節を置きます（中身はスクリプトが出します。「finishing-run」の「runの終了を宣言する」の段4） |
+| 何をしたかの報告（「finishing-run」の「runの終了を宣言する」）・レートリミットで切り上げるときの報告（「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」） | 印と `# 題名` の後に、上の1節を置きます。開いた pull request があれば、その直後に「レビューの結果と、pull request の状態」の節を置きます（無くても、手元の置き場に実装の判断票が在れば置きます）（中身はスクリプトが出します。「finishing-run」の「runの終了を宣言する」の段4） |
 | 判断票（「posting-review-verdict」） | 周ごとに残りが変わるので、各周の `<details>` の中の先頭に置きます |
 | 途中経過（「reporting-progress」の「<進捗の間隔（分）>分以上黙らない」） | 1行のまま、その1行に4つを書きます（形は「reporting-progress」にあります） |
 | まとめて直したときの、ほかの issue への説明（「finishing-run」の「まとめて直したとき」） | 見本の行に、その issue の受け入れ目標・寄与・残りの作業・人間が次にすることを書きます（形は「finishing-run」にあります） |
-| pull request の本文（「implementing-and-pushing」の「段3. push して、draft で作る」と「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」） | 本文に上の1節を置き、目標ごとに、この pull request のどこで達成したかを書きます。目印の1行が残っているあいだだけ書き直します（「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」） |
+| pull request の本文（「implementing-and-pushing」の「段3. push して、draft で作る」と「finishing-pull-request」の「段4. 途中の目印が残っていたら、題名と本文を書き直す」） | 本文に上の1節を置き、目標ごとに、この pull request のどこで達成したかを書きます。作るときに完成の本文を書き、書き直すのは途中の目印の1行が残っているときだけです |
 
 ### 公開の場へ書かないもの
 
-**どのコメントにも、pull request の本文（「implementing-and-pushing」の「段3. push して、draft で作る」と「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」）にも、次の3つを書かないでください。**
+**どのコメントにも、pull request の本文（「implementing-and-pushing」の「段3. push して、draft で作る」と「finishing-pull-request」の「段4. 途中の目印が残っていたら、題名と本文を書き直す」）にも、次の3つを書かないでください。**
 
     手元の絶対パス          ファイルはリポジトリの根からの相対パスで書きます（`src/app.ts` のように）。
                             範囲や叩いた場所を書くときだけ、`~/` から書きます（「running-review-loop」の「レビューの回し方」）
     資格情報                API キー・アクセストークン
     社内だけで引けるホスト名
 
-**書く先が issue と違う公開範囲のリポジトリ（private な issue から public なリポジトリへ pull request を出したときなど）では、** pull request の本文と、そこへ貼る判断票の受け入れ目標の節に、issue の文と URL を写しません。目標は、公開してよい言い方に要約して書きます。本文とコメントは編集履歴が残り、あとから消せません。
+**書く先が issue と違う公開範囲のリポジトリ（private な issue から public なリポジトリへ pull request を出したときなど）では、** pull request の本文と、そこへ貼る判断票の受け入れ目標の節に、issue の文と URL を写しません（手元の置き場に書く判断票も、あとで pull request へ貼るので同じです）。目標は、公開してよい言い方に要約して書きます。本文とコメントは編集履歴が残り、あとから消せません。
 
 - **コマンドの出力をそのまま貼るときは、混ざっていないかを見ます。**コメントは編集履歴が残るので、書いたら取り消せません。
 - **資格情報を書いてしまったときは、消す前にそれを無効化してください。**消せたかどうかに関わらず。

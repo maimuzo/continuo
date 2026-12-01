@@ -16,6 +16,8 @@ import (
 // **フローチャートの箱と矢印は、人間が確定させた指示書の流れ図（commit 68596d21 の builtin.md）をそのまま使う。**
 // 箱の文の括弧書き（節の名前での参照）を、その箱の入口のスキルの名前「」に置き換えた。
 // 途中経過の点線の箱だけを「どの段でも」の箱に置き換えた。
+// **issue #365 で、人間の指示により、push と pull request の作成（H）を実装レビュー（I）のあとへ動かし、
+// レビューの前と直すたびに手元のテストを通して commit する形に並べ替えた。**
 
 // スキルの名前である。**plugins/continuo-agent-procedures/skills/ の下のディレクトリの名前と同じである**
 // （テストが、ここに出る名前が全部実在することを確かめる）。
@@ -95,13 +97,13 @@ const anywhereText = "どの段でも（着手のときに呼び、以後は時�
 	"cat '{{.margin_status_path}}'; date +%s を見て、1行目が MARGIN: cut で始まり、その expires_at= の数が 2行目より大きければ切り上げる。{{end}}" +
 	"「" + SkillReportingProgress + "」。判断に迷ったら止める（止めるときは操作の前の表のとおり）"
 
-// reviewFixText は、レビューの指摘を直す箱の文である（設計と実装で同じ）。
+// reviewFixText は、レビューの指摘を直す箱の文である（設計と実装に共通の部分。実装の側だけ、テストと commit を足す）。
 const reviewFixText = "使い捨てのプランファイルに指摘をまとめ、関連処理への影響と一緒に直す箇所を並べてから直す"
 
 // FlowNodes はフローチャートの箱である。**並びは、mermaid に書く順である。**
 var FlowNodes = []FlowNode{
 	{ID: "Y", Text: "担当が自分のままかを確かめる", Skill: SkillStartingRun},
-	{ID: "Z", Text: "worktree の分岐元を取り込む", Skill: SkillStartingRun},
+	{ID: "Z", Text: "remote の同じ名前の branch を取り込み、次に worktree の分岐元を取り込む", Skill: SkillStartingRun},
 	{ID: "A", Text: "issue と、紐づく pull request を読む", Skill: SkillStartingRun},
 	{ID: "B", Text: "関連するプランファイルと過去の issue を読む", Skill: SkillStartingRun},
 	{ID: "C", Text: "設計: 計画を書き、計画のコメントとして issue へ書く", Skill: SkillWritingPlan},
@@ -109,13 +111,13 @@ var FlowNodes = []FlowNode{
 	{ID: "D", Text: "設計レビューループ", Skill: SkillRunningReviewLoop},
 	{ID: "DP", Text: reviewFixText, Skill: SkillRunningReviewLoop},
 	{ID: "F", Text: "実装する", Skill: SkillImplementingAndPushing},
-	{ID: "G", Text: "commit して push する（最初の push で、draft の pull request を作る）", Skill: SkillImplementingAndPushing},
-	{ID: "H", Text: "pull request の題名と本文を書き直す", Skill: SkillFinishingPullRequest},
+	{ID: "G", Text: "手元でテストを全部通して commit する", Skill: SkillImplementingAndPushing},
 	{ID: "I", Text: "実装レビューループ", Skill: SkillRunningReviewLoop},
-	{ID: "IP", Text: reviewFixText, Skill: SkillRunningReviewLoop},
+	{ID: "IP", Text: reviewFixText + "、手元でテストを全部通して commit する", Skill: SkillRunningReviewLoop},
+	{ID: "H", Text: "push して、draft の pull request を作る（開いたものが在れば、それに push する）", Skill: SkillImplementingAndPushing},
 	{
 		ID:          "P",
-		Text:        "実装レビューを回した pull request が draft なら、必ず外す（外さない3つの場合は「" + SkillFinishingPullRequest + "」）",
+		Text:        "置き場に残った判断票を pull request へ貼り、draft なら必ず外す（外さない4つの場合は「" + SkillFinishingPullRequest + "」）",
 		Skill:       SkillFinishingPullRequest,
 		SkillInText: true,
 	},
@@ -148,11 +150,11 @@ var FlowEdges = []FlowEdge{
 	{From: "DP", To: "D"},
 	{From: "D", To: "F", Label: "収まった"},
 	{From: "F", To: "G"},
-	{From: "G", To: "H"},
-	{From: "H", To: "I"},
+	{From: "G", To: "I"},
 	{From: "I", To: "IP", Label: "収まっていない"},
 	{From: "IP", To: "I"},
-	{From: "I", To: "P", Label: "収まった"},
+	{From: "I", To: "H", Label: "収まった"},
+	{From: "H", To: "P"},
 	{From: "P", To: "J2"},
 	{From: "J2", To: "K"},
 	{From: "K", To: "L"},
@@ -179,8 +181,11 @@ var FlowEdges = []FlowEdge{
 var OperationRules = []OperationRule{
 	{
 		Before: "止まる・終えると決めたら（報告のコメントを書く前に。`CONTINUO-STATUS:` の行はその最後）",
-		Skills: []string{SkillFinishingRun, SkillImplementingAndPushing},
-		Notes:  map[string]string{SkillImplementingAndPushing: "止まる前に commit して push する"},
+		Skills: []string{SkillFinishingRun, SkillImplementingAndPushing, SkillPostingReviewVerdict},
+		Notes: map[string]string{
+			SkillImplementingAndPushing: "止まる前に commit して push する",
+			SkillPostingReviewVerdict:   "実装の commit が在って pull request がまだ無いとき、判断票を issue へ貼る",
+		},
 	},
 	{
 		Before: "worktree の中のファイルを書き換える・branch や worktree を作る・切り替える・消す・push する",

@@ -101,7 +101,8 @@ func TestTemplate_pushしない場合は3つで担当者がいなければpush�
 		"書く前に、「starting-run」の「分岐元を取り込み、読む」の見本で担当を確かめます。",
 		"| 「止まります」 | 途中経過のコメントも push もせず、「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりに止まります（「finishing-run」の「runの終了を宣言する」の報告は書きます） |",
 		"| 「確かめられませんでした」 | 途中経過のコメントは書き、今回の push だけを見送って作業を続けます。",
-		"この branch の開いた pull request がまだ無ければ、ここで push せず、「implementing-and-pushing」の「pull request を出す」の段0 から進み、そこで push して draft で作ります",
+		"push するだけです。pull request は作りません（作るのは、実装レビューが収まったあとです。",
+		"次に引き継ぐ機械は、remote の同じ名前の branch を取り込んで続けます",
 		"<いま何をしていて、あと何が残っているか>",
 	} {
 		if !strings.Contains(progress, want) {
@@ -110,7 +111,7 @@ func TestTemplate_pushしない場合は3つで担当者がいなければpush�
 	}
 }
 
-// 目的: pull request を最初の push で draft として作らせ、実装が終わったら書き直させることを固定する（issue #251）。
+// 目的: pull request を、完成したときに draft で作らせ、旧い版の途中の本文だけを書き直させることを固定する（issue #251・#365）。
 //
 // **書き直すかどうかは、言語に依らない目印の1行で決める。**本文を書く言語は WORKFLOW.md の本文が決めるので、
 // 日本語の文で判定すると、英語で書かせている利用者では見つからなくなる。
@@ -118,27 +119,23 @@ func TestTemplate_pushしない場合は3つで担当者がいなければpush�
 //
 // 与える情報: instructionsText(t) の「pull request を出す」の節と「この指示書が決めていないこと」の節。
 // 成功条件: draft で作る見本・目印・書き直す段・`Closes` を残す決まり・作れなかったときの扱いが在ること。
-func TestTemplate_最初のpushでdraftのpullrequestを作り実装のあとに書き直す(t *testing.T) {
+func TestTemplate_完成のときにdraftのpullrequestを作り途中の目印だけを書き直す(t *testing.T) {
 	body := instructionsText(t)
 	section := sectionOf(t, body, pullRequestHeading)
 
 	for _, want := range []string{
-		// **「最初に push したら」と「すぐ draft で作る」は、間に括弧の注記を挟んで1文になっている。**
-		// **最初の push は「pull request を出す」の段0〜段3 で行い、push したらすぐ作る**（issue #321。
-		// 先に push すると、branch を issue に結びつけられなくなる）。
-		"最初に commit を push する前に（",
-		"push したらすぐこの issue の pull request を draft で作ります。",
+		// **作るのは、実装レビューと手元のテストのあとの1回である**（issue #365）。
+		"**作るのは、実装レビューが収まり、手元のテストが全部通ったあとの1回です**",
 		`gh pr create --draft --title "$(cat "$T")" --body-file "$F"`,
 		"<!-- continuo:pull-request-in-progress -->",
 		// **起きたことごとの扱いは表の行で書いてある。**行の頭と、すること の欄を続けて見る。
 		"| 「このプロジェクトの決まり」に「draft で作らない」と書いてある | それでも draft で作ります",
-		"| draft を作れないリポジトリだと断られた | `--draft` を外して作ります |",
-		"止まらずに作業を続け、次に push したときにもう一度試します。",
+		"| draft を作れないリポジトリだと断られた | `--draft` を外して作り、判断票を貼ったあとに検査を回し直します",
+		"それでも作れなければ、",
 		"| 目印の1行が残っている | 題名と本文を書き直し、目印の1行を外します。",
 		"| 目印の1行が無い | 誰かが書き直しています。書き直しません（受け入れ目標の節も触りません。",
 		"**`Closes` で始まる行は、全部そのまま残してください。**",
 		`gh pr edit <PR番号> --repo <issue のリポジトリ> --title "$(cat "$T")" --body-file "$F"`,
-		"訳さずにそのまま入れます。",
 		// **別のリポジトリへ出したとき（「別のリポジトリへ pull request を出すとき」）に `--repo` を置き換えさせないと、
 		// issue のリポジトリに在る同じ番号の無関係な pull request を読み書きする。**
 		"**下の「別のリポジトリへ pull request を出すとき」で別のリポジトリへ出したときは、`gh pr view` と `gh pr edit` の `--repo` を、出した先のリポジトリに置き換えてください。**",
@@ -156,7 +153,7 @@ func TestTemplate_最初のpushでdraftのpullrequestを作り実装のあとに
 	}
 	for _, want := range []string{
 		"    draft のまま人間へ渡すかどうか\n",
-		"| 実装の途中で、ほかの理由で作れなかった | 上の「pull request を出す」のとおり",
+		"| 実装が終わったあと、ほかの理由で作れなかった |",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("「この指示書が決めていないこと」に %q がありません（issue #251）", want)

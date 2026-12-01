@@ -1,9 +1,9 @@
 ---
 name: posting-review-verdict
-description: continuo が起動した run で、設計レビューと実装レビューの判断票を探す前・貼る前（レビューループの毎周の段0 と段5）と、実装の判断票を貼ったあとに検査を回し直す前に呼ぶ。判断票の形・2行の印・スクリプトの叩き方・検査の回し直し方。
+description: continuo が起動した run で、設計レビューと実装レビューの判断票を探す前・貼る前（レビューループの毎周の段0 と段5）と、実装の判断票を貼ったあとに検査を回し直す前と、止まるときに判断票を issue へ貼る前・完成時に判断票を pull request へ貼る前に呼ぶ。判断票の形・2行の印・スクリプトの叩き方・検査の回し直し方。
 ---
 
-判断票の本文の先頭には、2行の印をこの順で置きます。計画は `<!-- continuo:agent -->` → `<!-- design-review-result -->`（issue のコメント）、実装は `<!-- code-review-result -->` → `<!-- continuo:agent -->`（pull request のコメント）。
+判断票の本文の先頭には、2行の印をこの順で置きます。計画は `<!-- continuo:agent -->` → `<!-- design-review-result -->`（issue のコメント）、実装は `<!-- code-review-result -->` → `<!-- continuo:agent -->`（pull request のコメント。pull request ができる前は手元の置き場。下の「pull request ができる前の判断票」）。
 周ごとに新しいコメントを足さず、前の周の判断票へ書き足します。探すのは段0 の find-verdict.sh、貼るのは段5 の post-verdict.sh で、段5 は1つの周で1回だけ叩きます。
 Claude Code の Edit で判断票を書き換えません。
 
@@ -210,7 +210,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/post-verdict.sh' \
 
 ### 判断票を貼る
 
-貼る先は pull request のコメントです。issue へ貼っても、レビュー機能で投稿しても数えられません。`gh pr comment` で貼ります。
+pull request ができたあとの貼る先は、pull request のコメントです（できる前は、下の「pull request ができる前の判断票」）。issue へ貼っても、レビュー機能で投稿しても数えられません。`gh pr comment` で貼ります。
 
 - 上の「判断票の貼り方」の2つのスクリプトで貼ります。どちらも `KIND=計画` を `KIND=実装` に変え、`PR=` の右に、実装レビューを回している pull request の番号を書きます。
 - 周ごとに新しいコメントを足さず、その pull request の前の周の判断票へ書き足します（理由と、新しく1件にする場合は「判断票の貼り方」と同じです）。
@@ -241,11 +241,52 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/post-verdict.sh' \
 
 CI が数える条件は、目印が1行目にあることと、投稿者がこのリポジトリの OWNER / MEMBER / COLLABORATOR のどれかであることです。`continuo init` が置く `continuo-ci.yaml` は、どれでもない投稿者でも、このリポジトリへ push できれば数えます。自分の立場は、貼ったあとに `gh pr view <PR番号> --json comments` の `authorAssociation` で分かります（「starting-run」の「紐づく pull request を読む」の2つ目のコマンド。issue を読んでも出てきません）。
 
+### pull request ができる前の判断票
+
+実装レビューは pull request を作る前に回すので、判断票は手元の置き場（worktree の git の管理ディレクトリの中。commit に混ざりません）に、pull request のコメントと同じ本文で1コメント1ファイルで持ちます。段0 と段5 の叩き方は同じで、`KIND=実装`・`PR=` を空のまま、`TO=手元` を足します。`PR=` の書き忘れを止める守りは残っています（`TO=手元` を足さなければ断ります）。
+
+| いつ | 使うもの |
+| --- | --- |
+| 開いた pull request がまだ無い | `TO=手元`。段0 が出す `ID=` は置き場のファイルの番号です |
+| 開いた pull request が在る | 先に `publish-verdict.sh TO=pr` を叩き（「貼るものがありません」なら何も起きません）、`TO=` を付けず `PR=<番号>` で、今までどおり pull request へ書き足します |
+| 数え直すとき | 段0 を飛ばし、`ID=` を空のまま `NO=1` で叩きます |
+| push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、3つのスクリプト（find・post・publish）に同じ値で足します |
+
+判断票には、いつ始めた系列かの印（`<!-- continuo:verdict-series … -->`）がスクリプトで入ります。手で書き足したり、消したりしません。段0 が、置き場・issue・開いた pull request の3つのうちいちばん新しいものを自動で選びます。
+
+**完成時。**pull request を作ったら、draft を外す前に、置き場の判断票を全部貼ります。
+
+```bash
+sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh' \
+  TO=pr PRREPO='<issue のリポジトリ>' \
+  ISSUE_URL='<issue の URL>' ISSUE_REPO='<issue のリポジトリ>'
+```
+
+| 出た文 | すること |
+| --- | --- |
+| 「貼りました」 | 次へ進みます。再開したときに開いた pull request が在れば、毎回叩きます |
+| 「貼るものがありません（pull request の判断票がいちばん新しい）」 | 次へ進みます |
+| 「貼るものがありません（判断票がどこにもありません）」 | 実装レビューをやり直します（pull request へ貼る道で） |
+| 「貼れませんでした」 | 残りは置き場に在ります。draft を外さず、「finishing-run」の「runの終了を宣言する」のとおり、理由を報告に書いて `CONTINUO-STATUS: blocked` で止まります。もう一度叩くと残りだけを貼ります |
+
+**止まるとき。**実装の commit が在って push できたときだけ、報告の前に issue へ貼ります。別の機械が続きの周から数えるためです。
+
+```bash
+sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh' \
+  TO=issue PRREPO='<issue のリポジトリ>' \
+  ISSUE_URL='<issue の URL>' ISSUE_REPO='<issue のリポジトリ>'
+```
+
+- push できなかったとき（担当が移った・担当を確かめられない・push が断られた・成果が worktree の外）は貼りません。未 push のコードの判断票が残ると、別の機械が違うコードの続きを数えます。
+- issue の公開範囲がコードのリポジトリより広いときは、件数だけを貼ります（スクリプトがそうします）。
+- 開いた pull request が在るときは貼りません（判断票は pull request に在ります）。「貼るものがありません」が出ます。
+- 突然止まったとき・continuo が止めたときは、件数の行しか残らず、レビューはやり直しになります。
+
 ### 貼ったら、検査を回し直す
 
 レビュー結果を数える検査は、pull request の `opened` / `synchronize` / `reopened` / `ready_for_review` でしか走りません。コメントを貼っても回り直さず、赤いままになります。
 
-「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外（判断票を書き足したときも）は段1から行います。段3は、どちらのときも毎周行います。
+「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外は段1から行います。**pull request が開いている run では、周ごとではなく、収まったあとに1回だけ行います**（周のあいだは push もコメントも検査を増やすだけなので、行いません）。pull request ができる前の周では、叩く相手がないので行いません。
 
 段1. 回し直す run を選びます。
 
