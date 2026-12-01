@@ -132,6 +132,31 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 
 ---
 
+## v0.3.3 から次の版へ
+
+**増えたキーはありません。**消えたキーもありません。`WORKFLOW.md` に足さなければならないものも、消すものもありません。入れ替えたあとに continuo を起動し直すと効きます。
+
+### pull request が、実装レビューのあとに1回だけ作られるようになりました — **既定の動きが変わります**
+
+**v0.3.3 まで。**エージェントは最初の push のときに draft の pull request を作り、そのあとで実装レビューを回していました。指摘を直して push するたびに CI が回り、private リポジトリでは GitHub Actions の無料枠を使っていました。
+
+**次の版から。**エージェントは、実装・手元のテスト・実装レビューを済ませてから push し、draft の pull request を1回だけ作ります。判断票を貼り、draft を外します。途中経過の時刻（既定60分）と止まるときの push は、これまでどおり行います。
+
+| あなたの運用 | どうなるか |
+| --- | --- |
+| **`push` で CI を回している** | 途中の push でも回ります。減りません |
+| **`pull_request` で CI を回している** | 1つの issue につき、完成のときの1回に減ります（そのあとの直しの push は別です。`ready_for_review` でも走る検査は、draft を外すときにもう1回） |
+| **`WORKFLOW.md` の本文で、pull request の番号だけを受け取るレビュワー（`/code-review <PR番号>` など）を指定している** | pull request ができる前（push していない commit が在るあいだ）は使われず、差分を渡せる subagent に替わります。差分を渡せる subagent の名前を書いておくと、それが使われます |
+| **pull request の画面で途中の差分を見ていた** | 止まったときの報告に、比較ページの URL が書かれます。意見は issue のコメントに書いてください |
+| **`WORKFLOW.md` に「draft で作らない」と書いている** | 作るときだけ draft になり、判断票を貼り終えると外れます |
+| **カンバンの自動化 `Pull request linked to issue` を有効にしていて、`tracker.automated_state_rewrite` が空** | 止まる時機が、完成して pull request を作ったあとへ移ります |
+
+**branch を issue に結びつける段は無くなりました。**向け先が既定の branch なら `Closes` でつながります。既定でない branch では、結びつけてもつながらないことが分かったためです。つながらなかったときは、エージェントの報告に従って `Development` から手でつないでください。
+**`WORKFLOW.md` の「pull request の決まり」の雛形のコメントも直しました。**あなたの `WORKFLOW.md` は書き換わりません。
+詳しくは [FAQ.md](FAQ.md) の「pull request が、実装レビューのあとに1回だけ作られる」にあります。
+
+---
+
 ## v0.3.2 から v0.3.3 へ
 
 **要点だけを読みたいときは、[FAQ.md](FAQ.md) の「v0.3.2 から v0.3.3 へ上げるとき」を先に読んでください。**
@@ -370,6 +395,8 @@ claude plugin update continuo-issue-comments@continuo
 
 ### pull request が、issue の Development にリンクされます
 
+**この節の動きは v0.3.3 までのものです。次の版で、branch を結びつける段は無くなりました**（上の「v0.3.3 から次の版へ」）。
+
 **誰に関係があるか。**pull request の向け先を既定の branch 以外（`develop` など）にしている人です。
 
 これまで、エージェントは pull request の本文に `Closes #<番号>` を書くだけでした。GitHub はこのキーワードを、向け先が既定の branch のときにしか読まないので、`develop` へ向けた pull request は issue にリンクされませんでした。
@@ -548,7 +575,7 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 | **エージェントが書く時刻が、機械のタイムゾーンになりました** | 要りません |
 | **終わりの報告の前に、エージェントが受けた指示を読み直して分けます** | 要りません |
 | **レビュワーと、直しを任せる subagent が、issue と pull request のコメントを全部読みます** | 要りません。**レートリミットの減りが増えます** |
-| **pull request が、最初の push のときに draft で作られます** | 要りません。**本文に「draft で作らない」と書いていても、作業中は draft になります** |
+| **pull request が、最初の push のときに draft で作られます**（v0.3.3 まで） | 要りません。**本文に「draft で作らない」と書いていても、作業中は draft になります** |
 | **エージェントが、push の前に issue の担当を確かめます** | 要りません。**`gh` とカンバンのトークンが別のアカウントの人は、揃えてください** |
 
 ### エージェントへ送る指示が、システムプロンプトと plugin のスキルに分かれました — **Claude Code を 2.1.304 以上へ上げてください**
@@ -714,6 +741,8 @@ Bash を持たない subagent（`WORKFLOW.md` の本文の「レビューを頼�
 
 ### pull request が、最初の push のときに draft で作られます
 
+**この節の動きは v0.3.3 までのものです。次の版からは、実装レビューのあとに1回だけ作られます**（上の「v0.3.3 から次の版へ」）。
+
 **v0.2.1 まで。**pull request は、実装が終わってから作っていました。途中で担当が別の機械へ移ると、次の機械に見えるのは branch の commit だけでした。
 
 **v0.3.0 から。**エージェントは、最初に commit を push した直後に、pull request を draft で作ります。実装が終わると、題名と本文を書き直します。
@@ -731,7 +760,7 @@ v0.2.1 までは、同じカンバンで、実装が終わって pull request �
 直し方は [FAQ.md](FAQ.md) の「エージェントが PR を作った直後に止まる（automated_state_rewrite）」にあります。`continuo doctor` が、対応表が空であることを出します。
 
 **雛形の「pull request の決まり」のコメントも、この形に合わせて直しました。**あなたの `WORKFLOW.md` は書き換わりません。直さなくても動きます。
-CI への影響と、途中の本文の扱いは [FAQ.md](FAQ.md) の「pull request が、実装の途中なのに作られている」にあります。
+CI への影響と、途中の本文の扱いは、次の版で変わりました（[FAQ.md](FAQ.md) の「pull request が、実装レビューのあとに1回だけ作られる」）。
 
 ### エージェントが、push の前に issue の担当を確かめます
 
@@ -1249,7 +1278,7 @@ grep -n -E "^ *(direct_chat_state|relay_trusted_comments|refresh_interval_ms|wee
 **「対応しない」と決めた理由も、別のコメントではなく、何をしたかの報告に入ります。**1つの run で書くコメントは、原則1件になります。
 
 **実装レビューが収まったら、エージェントは draft を必ず外します。**誰が draft で作ったかは問いません。
-外さないのは、10周で収まらずに止まったとき・質問で打ち切ったとき・`WORKFLOW.md` の本文に「draft のまま人間へ渡す」とはっきり書いてあるときだけです。
+外さないのは、10周で収まらずに止まったとき・質問で打ち切ったとき・`WORKFLOW.md` の本文に「draft のまま人間へ渡す」とはっきり書いてあるときだけです（次の版からは、判断票を貼り終えられなかったときも外しません）。
 **「draft で作る」とだけ書いてある場合は、外します。**draft のまま受け取りたいなら、そうはっきり書いてください。
 
 **`WORKFLOW.md` の本文で判断票の形を自分で指示している場合は、そちらも直してください。**
@@ -1625,7 +1654,7 @@ grep -c 'OWNER / MEMBER / COLLABORATOR が「この branch へ出せ」と' ~/co
 
 **実装レビューが収まると、エージェントは pull request の draft を必ず外します。**誰が draft で作ったかは問いません。
 `WORKFLOW.md` の 4-4 やリポジトリの決まりに「draft で作る」とだけ書いていた場合も同じです。
-**外さないのは、10周で収まらずに止まったとき・質問で打ち切ったとき・4-4 に「draft のまま人間へ渡す」とはっきり書いてあるときだけです。**
+**外さないのは、10周で収まらずに止まったとき・質問で打ち切ったとき・4-4 に「draft のまま人間へ渡す」とはっきり書いてあるときだけです**（次の版からは、判断票を貼り終えられなかったときも外しません）。
 
 詳しくは [docs/FAQ.md](FAQ.md) の「計画を書いたところで、どの issue も `Blocked` になる」にあります。
 
@@ -2685,7 +2714,7 @@ continuo prompt --show --builtin | grep -c '<!-- continuo:progress -->'
 continuo prompt --show --builtin | grep -cF 'continuo-agent-procedures'
 ```
 
-**`1` 以上なら v0.3.0 以降で、入っています。**この指示はいまスキル「implementing-and-pushing」の「pull request を出す」（文面は「すぐこの issue の pull request を draft で作ります」に変わりました）にあり、`--show` には出ません。**下の行は叩かないでください**（v0.3.0 以降では、入っていても `0` が返ります）。
+**`1` 以上なら v0.3.0 以降で、入っています。**この指示はいまスキル「implementing-and-pushing」の「pull request を出す」（次の版で、実装レビューのあとに1回だけ作る形に変わりました）にあり、`--show` には出ません。**下の行は叩かないでください**（v0.3.0 以降では、入っていても `0` が返ります）。
 **`0` なら v0.2.1 以前です。次の行で確かめます。**
 
 ```bash

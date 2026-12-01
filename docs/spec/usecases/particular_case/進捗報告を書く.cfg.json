@@ -3,12 +3,12 @@
   "usecase_name": "進捗報告を書く",
   "source": {
     "file": "docs/spec/usecases/particular_case/進捗報告を書く.rucm.md",
-    "rucm_block_sha256": "f18f6a61d87b72957da790a248457a2dd6b278055f551490e2e3bd091c52564f"
+    "rucm_block_sha256": "985e7c5bc646e2be6b1ac1f16894bdaf008d500e246d7b47b080feebd56cc57b"
   },
   "root": "BASIC FLOW-1",
   "flows": {
     "BASIC FLOW": {
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。"
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。"
     },
     "別の人が担当になっている": {
       "rfs": {
@@ -102,13 +102,6 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 8,
-      "statement": "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。"
-    },
-    {
-      "id": "BASIC FLOW-9",
-      "type": "action",
-      "flow": "BASIC FLOW",
-      "step": 9,
       "statement": "エージェントはいまの時刻を控え直す。"
     },
     {
@@ -267,11 +260,6 @@
       "kind": "seq"
     },
     {
-      "from": "BASIC FLOW-8",
-      "to": "BASIC FLOW-9",
-      "kind": "seq"
-    },
-    {
       "from": "別の人が担当になっている-1",
       "to": "別の人が担当になっている-2",
       "kind": "seq"
@@ -337,7 +325,7 @@
       "id": "P001",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -346,8 +334,7 @@
         "BASIC FLOW-5",
         "BASIC FLOW-6",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -357,7 +344,6 @@
         "エージェントは VALIDATES THAT 読んだ本文に進捗報告の印が入っている。",
         "エージェントは読んだ本文の末尾に、いま何をしていて、あと何が残っているかの1行を足して書き戻す。",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     },
@@ -365,7 +351,7 @@
       "id": "P002",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -376,8 +362,7 @@
         "進捗報告の本文を読めない-2",
         "進捗報告の本文を読めない-3",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -390,7 +375,6 @@
         "エージェントは進捗報告の印を付けたコメントを新しく投稿する。",
         "RESUME STEP 7",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     },
@@ -398,7 +382,7 @@
       "id": "P003",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -406,8 +390,7 @@
         "進捗報告を新しく投稿する-1",
         "進捗報告を新しく投稿する-2",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -417,7 +400,6 @@
         "エージェントは進捗報告の印を付けたコメントを新しく投稿する。",
         "RESUME STEP 7",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     },
@@ -450,7 +432,7 @@
       "id": "P005",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "担当を確かめられない-1",
@@ -461,8 +443,7 @@
         "BASIC FLOW-5",
         "BASIC FLOW-6",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -475,7 +456,6 @@
         "エージェントは VALIDATES THAT 読んだ本文に進捗報告の印が入っている。",
         "エージェントは読んだ本文の末尾に、いま何をしていて、あと何が残っているかの1行を足して書き戻す。",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     },
@@ -483,7 +463,7 @@
       "id": "P006",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "担当を確かめられない-1",
@@ -496,8 +476,7 @@
         "進捗報告の本文を読めない-2",
         "進捗報告の本文を読めない-3",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -513,7 +492,6 @@
         "エージェントは進捗報告の印を付けたコメントを新しく投稿する。",
         "RESUME STEP 7",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     },
@@ -521,7 +499,7 @@
       "id": "P007",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。push が通っていれば、いま居る branch の pull request がある。",
+      "postcondition": "この回では進捗報告のコメントは増えていない。進捗報告のコメントの最終更新日時が新しくなっている。push できる commit は remote に載っている。この回では pull request は作られていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "担当を確かめられない-1",
@@ -531,8 +509,7 @@
         "進捗報告を新しく投稿する-1",
         "進捗報告を新しく投稿する-2",
         "BASIC FLOW-7",
-        "BASIC FLOW-8",
-        "BASIC FLOW-9"
+        "BASIC FLOW-8"
       ],
       "steps": [
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
@@ -545,15 +522,14 @@
         "エージェントは進捗報告の印を付けたコメントを新しく投稿する。",
         "RESUME STEP 7",
         "エージェントは、push できる状態であり、今回の push を見送っていなければ、commit を push する。",
-        "エージェントは、push が通っていて、いま居る branch の pull request がまだ無ければ、pull request を draft で作る。",
         "エージェントはいまの時刻を控え直す。"
       ]
     }
   ],
   "coverage": {
-    "nodes_total": 22,
-    "nodes_covered": 22,
-    "edges_total": 24,
-    "edges_covered": 24
+    "nodes_total": 21,
+    "nodes_covered": 21,
+    "edges_total": 23,
+    "edges_covered": 23
   }
 }

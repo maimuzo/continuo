@@ -432,8 +432,9 @@ git worktree remove "$ROLLBACK"
   | どのレビュー | 差分を読む役 | 関連処理まで見る役 |
   | --- | --- | --- |
   | **設計レビュー** | `maimuzo-from-ecc:architect`（設計をファイルへ書いて、そのパスを渡す） | Bash を持つエージェント（`general-purpose` など） |
-  | **実装レビュー** | `/code-review <PR 番号>` | Bash を持つエージェント（`general-purpose` など） |
+  | **実装レビュー** | pull request を作る前は、base との差分を渡す（`/code-review origin/main...HEAD` のような差分の範囲か、差分を書いたファイルを `general-purpose` などへ）。作ったあとの直しは `/code-review <PR 番号>` でもよい | Bash を持つエージェント（`general-purpose` など） |
 
+  **`/code-review` に差分の範囲を渡せるかは、呼んだときの出力の冒頭で確かめる。**渡せなければ、差分のファイルを渡す。
   **architect は `git` を叩けないので、実装レビューと、関連処理まで見る役には使わない**
 - **設計レビューを飛ばしてよいのは、文書だけの変更と、1行の修正で他に影響しないことが明らかなもの（定数の値・typo）だけである。迷ったら飛ばさない**
 - **MEDIUM と LOW は、簡単に直るならその issue の中で直す。設計に触るなら放置する。新しい issue へ切り出さない。**直さないと決めた理由は判断票に書く。**判断票に「保留」は置かない**（直すか直さないかのどちらか）
@@ -459,22 +460,24 @@ git worktree remove "$ROLLBACK"
 
 ## PR を出すときの絶対条件
 
-**PR を出すときは、必ず `/code-review` でレビューする。**
+**PR を出す前に、必ず `/code-review` などでレビューする。**
 **レビューを通していないものを、マージ可能な状態にしてはならない。**
 
 | 状態 | レビュー |
 | --- | --- |
-| **draft の PR** | **通していなくてよい** |
+| **draft の PR** | **通してから作る** |
 | **draft を外した PR**（マージ可能な状態） | **必ず通してあること** |
 
 **手順。**
 
-1. **まず draft で作る**（`gh pr create --draft`）
-2. **`/code-review` を通す**
-3. **レビュー結果と、指摘ごとの対応表を、その PR のコメントに貼る。**
+**レビューとテストは、PR を作る前に手元で済ませる。**直すたびに push して CI を回すと、private リポジトリの GitHub Actions の枠を使うためである（issue #365。人間の決定）。
+
+1. **手元でテストを全部通す**（`sh scripts/test-like-ci.sh`）
+2. **PR を作る前に、base との差分でレビューする。**差分は `git diff origin/main...HEAD` で作る（上の「レビュワーの割り当て」）。**収まるまで繰り返し、直すたびにテストを通して commit する。push しない。**周ごとの判断票は、会話ごとの作業用ディレクトリのファイルへ書く
+3. **push して、draft で作り**（`gh pr create --draft`）、**レビュー結果と、指摘ごとの対応表を、その PR のコメントに貼る**（周ごとのファイルを、順にまとめて貼る）。
    **コメントの先頭に `<!-- code-review-result -->` を置く**（CI とリリース前の検査がこの目印を数える）。
    **判断票の中身は [posting-review-verdict](plugins/continuo-agent-procedures/skills/posting-review-verdict/SKILL.md) の「判断票の貼り方」と、[running-review-loop](plugins/continuo-agent-procedures/skills/running-review-loop/SKILL.md) の「レビューの回し方」にある**
-4. **指摘に対応する。収まるまで 2〜4 を繰り返す。**「収まっている」の定義（CRITICAL と HIGH が0件）・収まったあと何周回すか・
+4. **指摘への対応は、2 の繰り返しで済ませる。**「収まっている」の定義（CRITICAL と HIGH が0件）・収まったあと何周回すか・
    連続10回で完全に止まることは、[running-review-loop](plugins/continuo-agent-procedures/skills/running-review-loop/SKILL.md) の「レビューの回し方」の「何周回すか」にある。
    **重さは、受けた側が同じ「レビューの回し方」の4段で付け直してから数える**
 5. **`gh pr ready` で draft を外す**
@@ -529,12 +532,12 @@ git worktree remove "$ROLLBACK"
 **「draft を外した pull request は必ずレビューを通してある」は、規則としては生きているが、
 実行の前に止める機械の裏付けは失った。**
 
-**エージェントが作る PR にも同じ規則を当てる。**continuo が作った PR も、
-レビューを通すまで draft のままにする。
+**エージェントが作る PR にも同じ規則を当てる。**continuo が起動したエージェントは、レビューを通してから draft の PR を作り、
+判断票を貼り終えるまで draft のままにする。
 
 ### `/code-review` とマージの細部
 
-- **`/code-review` には PR 番号を必ず渡す。**渡さないと、その worktree の `HEAD` からの差分がレビューされる。**出力の冒頭で、対象が PR になっていることを確かめる**
+- **`/code-review` には、対象（PR を作る前は差分の範囲、作ったあとは PR 番号）を必ず渡す。**渡さないと、その worktree の `HEAD` からの差分がレビューされる。**出力の冒頭で、対象が意図したものになっていることを確かめる**
 - **`/code-review ultra` は、人間が明示的に指示したときだけ使う。**レートリミットを大きく使う
 - **`gh pr ready` を打ったら、新しく立った run の完了を待ってからマージへ進む。**直後は1つ前の結果が出る
 - **合否は `gh pr view <番号> --json mergeable,mergeStateStatus` の1行だけで決める。**検査の一覧を自分で数えて決めない（必須の検査が1本も報告していないと、一覧にそもそも出てこない）
@@ -590,12 +593,12 @@ git worktree remove "$ROLLBACK"
 
 | 何を | どこへ | 1行目 |
 | --- | --- | --- |
-| **実装レビューの判断票** | **その pull request のコメント** | `<!-- code-review-result -->` |
+| **実装レビューの判断票** | **その pull request のコメント**（作る前は手元のファイル） | `<!-- code-review-result -->` |
 | **設計レビューの判断票** | **その pull request が閉じる issue のコメント** | `<!-- design-review-result -->`（continuo が起動したエージェントは、1行目を `<!-- continuo:agent -->`、2行目をこの目印にする） |
 | **設計レビューを飛ばしてよい変更**（文書だけ・1行の修正） | **その pull request のコメント** | `<!-- design-review-skipped -->`。**2行目に理由を書く** |
 
 **CI が数えるので、1行目を変えない。**判断票の列と何周目かの書き方は [posting-review-verdict](plugins/continuo-agent-procedures/skills/posting-review-verdict/SKILL.md) の「判断票の貼り方」、直す前の計画は [running-review-loop](plugins/continuo-agent-procedures/skills/running-review-loop/SKILL.md) の「レビューの回し方」の「直す前に書くこと」にある。
-**判断票は、直す前に貼る。**貼らずに直したものは、レビューを実施していないものとして扱う。
+**判断票は、直す前に書く。**pull request ができる前は、手元のファイルへ書いた時点で「貼った」と数え、PR を作ったあとに全部貼る。書かずに直したものは、レビューを実施していないものとして扱う。
 
 **判断票をプランファイルへ書かない。**指摘ごとの可否は修正の履歴そのもので、プランファイルは修正の履歴を持たない（`docs-standard` スキル）。
 

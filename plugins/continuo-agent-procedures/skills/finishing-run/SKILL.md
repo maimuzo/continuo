@@ -82,6 +82,13 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/comments --paginate --j
 gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq '.[] | {author: .user.login, author_association: .author_association, state: .state, written_by: (if ((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) then "ai" else "human" end), trusted_comment: ((((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) | not) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")), body: .body}'
 ```
 
+### 段3の2. push して、判断票を issue へ貼る
+
+実装の commit が在るときだけ行います（計画の確認で止まるときは飛ばします）。順は、push → 判断票 → 報告です。
+
+1. 「implementing-and-pushing」の「commit して push する」のとおり push します
+2. push できていて、開いた pull request が無く、実装レビューの判断票が手元の置き場に在れば（`ls "$(git rev-parse --absolute-git-dir)/continuo-review-verdicts" | grep -E '^[0-9]+\.md$'` が何かを出す）、「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」のとおり issue へ貼ります。push できなければ貼りません
+
 ### 段4. 何をしたかを issue へ書く
 
 本文はファイルへ書いてから渡します（「writing-plan」の「段1. 計画を書く」と同じ理由です）。この run で書くコメントは、原則としてこの1件です（「writing-comments-for-humans」の「人間へ質問・報告するコメントの書き方」）。次のものも、別のコメントを立てずにこの報告の `### 詳細` に書きます。
@@ -90,9 +97,20 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq
     削除の要約                     「running-review-loop」の「issue に無いものを削る」。削った周の判断票にも1行ずつ残っています
     draft を外せなかったこと       「finishing-pull-request」の「収まったら draft を外す」
 
-この branch の開いた pull request があるとき（下の確かめの1つ目のコマンドが何かを出したとき）は、`review` でも `blocked` でも、受け入れ目標の節の直後に「レビューの結果と、pull request の状態」の節を置きます。人間が知りたいのは、レビューが収まったか・周ごとの件数・draft か・マージできるか・閉じるまでに何が残っているかで、「レビューに回しました」ではありません。中身はスクリプトが GitHub から読んで出すので、あなたが記憶から書き写しません。
+この branch の開いた pull request があるとき（下の確かめの1つ目のコマンドが何かを出したとき）、または手元の置き場に実装の判断票が在るときは、`review` でも `blocked` でも、受け入れ目標の節の直後に「レビューの結果と、pull request の状態」の節を置きます。人間が知りたいのは、レビューが収まったか・周ごとの件数・draft か・マージできるか・閉じるまでに何が残っているかで、「レビューに回しました」ではありません。中身はスクリプトが GitHub（pull request ができる前は、手元の置き場）から読んで出すので、あなたが記憶から書き写しません。
 
-段A. 開いた pull request があるときだけ、先にスクリプトを叩き、出力を一時ファイルへ書いて読みます。この run で実装の判断票を貼ったときは、「posting-review-verdict」の「貼ったら、検査を回し直す」の段3（検査の待ち）を済ませてから叩きます。貼っていない run では待たずに叩きます（走っている検査は pending と出ます）。
+開いた pull request が無くても、実装レビューの判断票が手元の置き場に在れば（issue へ貼れなかったときも）、同じ節を置きます。段A を `PR=` を空のまま `TO=手元` を足して叩きます（別の名前・別のリポジトリへ出す run では `HEAD=` と `PRREPO=` も足します。検査は待ちません）。どちらも無いときは段A を飛ばします。
+
+実装の commit が在って pull request が無いときの報告には、次も `### 詳細` に書きます。判断票の中身そのものは書かず、判断票のコメントの URL を書きます。
+
+    branch の名前・いちばん新しい commit の短い hash（push できたかどうかも）
+    残り
+    比較ページの URL（`https://<ホスト>/<owner>/<repo>/compare/<向け先>...<branch>`。push できたときだけ。ホストは issue の URL と同じ）
+    判断票のコメントの URL（貼れていなければ、貼れていないことと理由）
+
+**issue の公開範囲がコードのリポジトリより広いとき**（public > internal > private。または読めないとき）は、比較ページの URL と、判断票の中身（削除の要約・直さない理由も）を書きません。「レビューの結果と、pull request の状態」の節の代わりに、pull request が在れば下の段A の最後の1行を、無ければ「判断票の件数は、この issue の `<!-- code-review-result -->` のコメントにあります」（判断票を貼れていないときは「判断票は貼れていません」）を書きます。
+
+段A. 開いた pull request があるとき（または手元の置き場に判断票が在るとき）だけ、先にスクリプトを叩き、出力を一時ファイルへ書いて読みます。この run で実装の判断票を貼ったときは、「posting-review-verdict」の「貼ったら、検査を回し直す」の段3（検査の待ち）を済ませてから叩きます。貼っていない run では待たずに叩きます（走っている検査は pending と出ます）。
 
 ```bash
 S=$(mktemp)
@@ -106,9 +124,9 @@ cat "$S"
 - **「finishing-pull-request」の「別のリポジトリへ pull request を出すとき」で別のリポジトリへ出したときは、`PRREPO=` を出した先（`<owner>/<repo>`）に書き換えてください。**書き換えないと、issue のリポジトリの同じ番号の、無関係な pull request の状態を出します。
 - `exit=` が 0 でなければ、標準エラーの理由のとおり引数を直して段A をやり直します。段B へ進みません（節が空のまま投稿されます）。
 - スクリプトは1回だけ叩きます。段B は、段A が出した `S=` のファイルを読みます（2回叩くと、そのあいだに検査が変わり、節と残りが食い違います）。
-- 別のリポジトリへ出し、issue が public で出した先が private のときは、段A を叩かず、段B の `cat` の行の代わりに「pull request の公開範囲が issue と違うので、レビューの結果と状態は pull request の側を見てください」と1行だけ書きます（private 側の検査の名前を public の issue に残さないためです）。
+- 別のリポジトリへ出し、issue の公開範囲が出した先より広いとき（public > internal > private。または読めないとき）は、段A を叩かず、段B の `cat` の行の代わりに「pull request の公開範囲が issue と違うので、レビューの結果と状態は pull request の側を見てください」と1行だけ書きます（private 側の検査の名前を public の issue に残さないためです）。
 
-段B. 段A の出力を読んでから、受け入れ目標の節（残りの作業・人間が次にすること）を書き、投稿します。開いた pull request が無いときは、段A を飛ばし、`cat` の行を消します。
+段B. 段A の出力を読んでから、受け入れ目標の節（残りの作業・人間が次にすること）を書き、投稿します。段A を飛ばしたときは、`cat` の行を消します。
 
 ```bash
 F=$(mktemp)
@@ -135,6 +153,7 @@ DONE
 gh issue comment <issue の URL> --body-file "$F"
 ```
 
+- この run で push したときだけ、`### 詳細` に「push した先端: <短い hash>、<短い hash>」と、この run で push した先端を全部書きます（pull request が在ってもなくても）。**取り込んだだけで push していない commit の hash は、この語の後ろに書きません。**マージの頼みのとき、エージェントが push した commit かを見分けるのに使います（「trusting-instructions」の「行う」）。
 - 題名は、状態を書きます（例: 「実装レビューが3周目で収まり、pull request https://github.com/octocat/hello-world/pull/12 の draft を外しました」）。pull request は URL で書きます。**「レビューに回しました」「In Review にしました」だけの題名や節を書きません。**Status の変化は continuo が別のコメントで知らせていて、言い直しても人間は何も知れません。
 - 受け入れ目標は、目標ごとに達成したかどうか（達成したなら pull request のどこで、まだならなぜか）を書きます。達成できない目標を、あなたの判断だけで変えたり外したりしません（「implementing-and-pushing」の「pull request を出す」の段0）。
 - 題名の直後の1節（受け入れ目標・いまの作業・残り）の書き方は、「writing-comments-for-humans」の「どのコメントにも、受け入れ目標・いまの作業・残りを書く」にあります。
@@ -220,7 +239,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/finishing-run/scripts/add-closes-line.sh' '<issue
 | pull request の URL（`gh pr edit` が出したもの） | 足しました。次へ進みます |
 | 「PR の本文を読めませんでした。書き換えていません」 | 書き戻していません。そのことを応答に書きます |
 
-**読めたことを確かめずに `gh pr edit` を叩かないでください。**本文が足した1行だけになり、`Closes #<issue の番号>` と説明が消えます。本文の書き直しの決まりは「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」にあります。
+**読めたことを確かめずに `gh pr edit` を叩かないでください。**本文が足した1行だけになり、`Closes #<issue の番号>` と説明が消えます。本文の書き直しの決まりは「finishing-pull-request」の「段4. 途中の目印が残っていたら、題名と本文を書き直す」にあります。
 
 ### どの issue へ説明を書くか
 

@@ -30,9 +30,11 @@ sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue �
 
 | 出た文 | すること |
 | --- | --- |
-| 「担当は自分です」「担当者がいません」 | 段1へ進みます |
+| 「担当は自分です」「担当者がいません」 | push できる状態なら先に段3 の push を済ませて、段1へ進みます |
 | 「止まります」 | 途中経過のコメントも push もせず、「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりに止まります（「finishing-run」の「runの終了を宣言する」の報告は書きます） |
 | 「確かめられませんでした」 | 途中経過のコメントは書き、今回の push だけを見送って作業を続けます。次の push の前に確かめ直します |
+
+push を先にするのは、push した先端の hash を、この途中経過に書くためです。
 
 ### 段1. いちばん下のコメントが、自分の進捗報告かを見る
 
@@ -91,16 +93,16 @@ NOW
 - 2行目の `<!-- continuo:progress -->` を落としません。continuo が「進捗が書かれた」と数えるのは、この印が付いたコメントだけです。落とすと次の段1が見つけられずにコメントが増え、期限が来ると担当が外れて、別の機械がこの issue を最初からやり直します。
 - `<いま何をしていて、あと何が残っているか>` は、1行で次の形に書きます（「writing-comments-for-humans」の「どのコメントにも、受け入れ目標・いまの作業・残りを書く」）。途中経過のコメントだけを読んでも、issue の目標の全体と、いまの作業がどれに効くかと、残りが分かるようにするためです。
 
-      <いま何をしているか>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>
+      <いま何をしているか>。push した先端: <この run で push した先端の短い hash を全部。取り込んだだけの commit は書かない。push していなければ「無し」>。実装レビューの周ごとの件数: <1周目 C/H/M/L、2周目 …。まだ無ければ「無し」>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>
 
 - `<いま何をしていて、あと何が残っているか>` は `<<'NOW'` の下に書き、二重引用符の中へ書きません。backtick や `$` をシェルが実行します（段2a も同じです）。
 - この印を、最後の成果報告の先頭には付けません。付けると continuo はその報告を数えず、セッションを復元してもう一度書かせます。本文の途中で引用するのはかまいませんが、囲み付きのまま引用すると、次の進捗報告がその成果報告へ書き足してしまいます。
 
 ### 段3. push する
 
-push できる状態なら、あわせて push します（push の前の commit と担当の確かめは「implementing-and-pushing」の「commit して push する」）。
+push できる状態なら push します（書く前に済ませていれば、もう行いません。push の前の commit と担当の確かめは「implementing-and-pushing」の「commit して push する」）。
 
-この branch の開いた pull request がまだ無ければ、ここで push せず、「implementing-and-pushing」の「pull request を出す」の段0 から進み、そこで push して draft で作ります（先に push すると、branch を issue に結びつけられなくなります）。途中で止まっても、次に引き継ぐ機械が pull request を辿れます。開いた pull request が在れば、次で push します。
+push するだけです。pull request は作りません（作るのは、実装レビューが収まったあとです。「implementing-and-pushing」の「pull request を出す」）。途中のバックアップなので、テストが赤いままでも、pull request が開いていても push します。次に引き継ぐ機械は、remote の同じ名前の branch を取り込んで続けます（「starting-run」の「段3. 取り込む」）。
 
 ```bash
 git push -u origin HEAD
@@ -132,7 +134,7 @@ continuo から「レートリミットのマージンを切りました」と�
 1. 新しいサブエージェントは起動しません。走っているサブエージェントは止めません
 2. **先に、いまある変更を commit して push します**（「implementing-and-pushing」の「commit して push する」）
 3. 走っているサブエージェントの結果が返ったら、その分も commit して push します
-4. どこまで進んだか・次に何をするかを、issue のコメントに書きます。このコメントは、その run の何をしたかの報告に当たります。印は「finishing-run」の「runの終了を宣言する」と同じ1行（`<!-- continuo:agent -->`）で、「writing-comments-for-humans」の「人間へ質問・報告するコメントの書き方」の8つの見出しで書きます（題名の直後に、同じスキルの「どのコメントにも、受け入れ目標・いまの作業・残りを書く」の節を置きます）。「finishing-run」の「runの終了を宣言する」の段3 の、「issue を読む」と「紐づく pull request を読む」の読み直しと、「finishing-run」の「まとめて直したとき」は省いてかまいません。この branch の開いた pull request があるか（`gh pr list --repo <issue のリポジトリ> --head "$(git branch --show-current)" --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number'` が番号を出すか。別の名前へ出したときは `--head` にその名前を、別のリポジトリへ出したときは `--repo` に出した先を渡します）を確かめ、あれば検査を待たずに「finishing-run」の「runの終了を宣言する」の段4 の段A を叩いて、受け入れ目標の節の直後に「レビューの結果と、pull request の状態」の節を置きます
+4. 実装の commit が在って push でき、開いた pull request が無ければ、判断票を issue へ貼ります（「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」）。そのあと、どこまで進んだか・次に何をするかを、issue のコメントに書きます。このコメントは、その run の何をしたかの報告に当たります。印は「finishing-run」の「runの終了を宣言する」と同じ1行（`<!-- continuo:agent -->`）で、「writing-comments-for-humans」の「人間へ質問・報告するコメントの書き方」の8つの見出しで書きます（題名の直後に、同じスキルの「どのコメントにも、受け入れ目標・いまの作業・残りを書く」の節を置きます）。「finishing-run」の「runの終了を宣言する」の段3 の、「issue を読む」と「紐づく pull request を読む」の読み直しと、「finishing-run」の「まとめて直したとき」は省いてかまいません。この branch の開いた pull request があるか（`gh pr list --repo <issue のリポジトリ> --head "$(git branch --show-current)" --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number'` が番号を出すか。別の名前へ出したときは `--head` にその名前を、別のリポジトリへ出したときは `--repo` に出した先を渡します）を確かめ、あれば検査を待たずに「finishing-run」の「runの終了を宣言する」の段4 の段A を叩いて、受け入れ目標の節の直後に「レビューの結果と、pull request の状態」の節を置きます（無くても、手元の置き場に判断票が在れば、段A を `TO=手元` で叩いて置きます）
 5. 応答の最後に `CONTINUO-STATUS: working` を書いて終えます。人間へ戻すか別の機械へ引き継ぐかは、continuo が決めます
 
 <!-- continuo-skill-end: reporting-progress CONTINUO_PLUGIN_HASH -->

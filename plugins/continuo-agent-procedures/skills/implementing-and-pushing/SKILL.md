@@ -1,10 +1,10 @@
 ---
 name: implementing-and-pushing
-description: continuo が起動した run で、フローチャートの「実装する」と「commit して push する」の箱に入るときに呼ぶ。worktree の中のファイルを書き換える・branch や worktree を作る・切り替える・消す・push する前と、止まる・終えると決めたとき（止まる前に commit して push する）にも呼ぶ。pull request を1つにし、issue の Development にリンクして draft で作る手順も含む。
+description: continuo が起動した run で、フローチャートの「実装する」「手元でテストを全部通して commit する」「push して、draft の pull request を作る」の箱に入るときに呼ぶ。worktree の中のファイルを書き換える・branch や worktree を作る・切り替える・消す・push する前と、止まる・終えると決めたとき（止まる前に commit して push する）にも呼ぶ。pull request を1つにし、実装レビューが収まったあとに draft で作る手順も含む。
 ---
 
 **`review` または `blocked` を出す前に、必ず commit して push します**（commit するものが無ければ要りません）。push の前に担当を確かめ、`git push -u origin HEAD` の `-u` を落としません。
-**1つの issue に pull request は1つです。pull request は必ず issue の Development にリンクします。**この issue の開いた pull request がまだ無ければ、最初の push は下の「pull request を出す」の段0〜段3 で行い、push したらすぐ draft で作ります（題名と本文の書き直しは「finishing-pull-request」）。
+**1つの issue に pull request は1つです。実装レビューが収まり、手元のテストが全部通ったあとに、1回だけ作ります**（下の「pull request を出す」）。それまでの push（途中経過と、止まるとき）は push だけで、pull request を作りません。pull request を作るたびに、直して push するたびに CI が回るためです。
 continuo が用意した worktree と branch のまま作業し、切り替えません。止まるときの報告と表明の1行は「finishing-run」の「runの終了を宣言する」にあります。
 
 ## 実装する
@@ -48,9 +48,14 @@ sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue �
 
 ### 段2. push する
 
-この branch の開いた pull request がまだ無いときは、ここで push せず、下の「pull request を出す」の段0 へ進みます（push はそこの段3 で行います。先に push すると、段2 で branch を issue に結びつけられなくなります）。在るときは、ここで push します。
+push するだけです。ここで pull request は作りません（作るのは、実装レビューが収まったあとの箱で、下の「pull request を出す」です）。バックアップのための途中の push なので、テストが赤いままの commit でもかまいません。
 
-「pull request を出す」の段0 か段1 の表が「pull request を作らずに止まる」と決めたときは、「pull request を出す」の段2（branch を issue に結びつける）を通らずに、ここで次の1行だけを叩いて push してから止まります。作業を remote に残すためです。結びつけてから止まると、pull request ができないまま issue に branch のリンクが残り、次の着手で continuo がその branch を worktree の起点にしてしまいます。結びつけなかった branch は、あとで pull request を作っても本文の `Closes` だけでリンクされるので、止まるときの報告の「残り」に、人間の番として「pull request ができたら、向け先が既定の branch でなければ issue の Development 欄からつなぐ」と書きます。
+| いつ | push |
+| --- | --- |
+| 途中経過の時刻（「reporting-progress」）・止まるとき | 必ず push します。pull request が開いていても同じです |
+| 実装レビューの周のあいだ | push しません（直すたびに CI が回るためです）。上の2つは除きます |
+| 収まったあと | 1回だけ push します（pull request が無ければ「pull request を出す」の段3 で、在ればここで） |
+
 
 ```bash
 git push -u origin HEAD
@@ -72,7 +77,7 @@ git push -u origin HEAD
 ## worktree と branch は切り替えない
 
 - continuo が用意した worktree は消しません。片付けは continuo の仕事です。
-- 別の branch へ checkout したり、新しい branch を作ったりしません。切り替えると、次の巡回から continuo がこの issue に着手できなくなります（下の「pull request を出す」の段2 が remote にいまの branch と同じ名前の branch を作るのは、これに当たりません）。
+- 別の branch へ checkout したり、新しい branch を作ったりしません。切り替えると、次の巡回から continuo がこの issue に着手できなくなります。
 
 ### 別の branch を使うとき
 
@@ -110,17 +115,44 @@ git worktree remove <自分が git worktree add したパス>
 - **`--force` は付けません。**commit していない変更が、警告も無く消えます。断られたら段1 をやり直します。
 - `git worktree prune` は片付けの手段ではありません（ディレクトリが先に消えたあとの登録を掃除するだけです）。
 
+## 手元でテストを全部通す
+
+実装したあと、実装レビューの指摘を直したあと、人間のレビューや CI の失敗に対応したあと、完成の push の前に、毎回通します（最後に通したあとにコードを変えていなければ、通し直しません）。通してから commit します（赤ければ直して通し直します。途中経過の時刻と止まるときは、赤いままでも commit して push します）。
+
+**何を走らせるか**は、上から順に見て、最初に書いてあったものを使います。
+
+    1. 「このプロジェクトの決まり」
+    2. リポジトリの文書（CLAUDE.md・AGENTS.md・CONTRIBUTING.md・README など）
+    3. CI の定義（`.github/workflows/` の `.yml` と `.yaml`）
+
+CI の定義からは、テスト・lint・build の段だけを採ります。デプロイ・公開・外部への書き込み・秘密の要る段は走らせません。
+
+**結果の扱い。**
+
+| 結果 | すること |
+| --- | --- |
+| 全部緑 | 次へ進みます |
+| 赤いものがある | 直します。直せなければ pull request を作らずに止まり、報告に書きます |
+| この機械では走らせられない（別の OS・無い道具・秘密） | 名前と理由を、その周の判断票に書いて除きます |
+| 分岐元の commit でも、同じ失敗の文面で赤い | 名前と理由を判断票に書いて除きます。確かめ方は下のとおり |
+
+分岐元の commit で確かめるときは、写しで行います（worktree は足しません）。自分の変更を含んだまま測らないために、分岐元の commit を checkout し、手元と同じ準備（依存の導入など）をしてから走らせます。準備できなければ除かずに止まって報告します。
+
+```bash
+git fetch -q origin <分岐元> && B=$(mktemp -d)/base && git clone -q "$(git rev-parse --show-toplevel)" "$B" && git -C "$B" checkout -q "$(git merge-base HEAD FETCH_HEAD)"; echo "B=$B"
+```
+
+**待ち方。**turn の中で待ちます。バックグラウンドに置いたまま turn を終えません（continuo は処理が1つでも残っているあいだ turn が終わったとみなしません）。10分を超えるテストは、バックグラウンドで起動して出力をファイルへ書き、そのファイルを見るコマンドを10分以内ずつ終わるまで繰り返します。待つあいだも、途中経過とマージンを確かめます（「reporting-progress」）。
+
 ## pull request を出す
 
 **1つの issue に pull request は1つです。**特別な理由なしに2つ目を作りません。2つ目を作ってよいのは、段1 の表の「マージ済みか close 済みの pull request だけが在る」行の条件を満たすときだけです。
 
-**pull request は必ず issue の Development にリンクします。**本文の `Closes #<issue の番号>` だけでは、pull request の向け先が既定の branch でないときに GitHub が読まず、リンクされません。そこで、作るときは push の前に branch を issue に結びつけ（段2）、push し、すぐ作ります（段3）。結びつけた branch から作った pull request は、GitHub が issue の Development にリンクし、branch のリンクは外れます。リンクされたかは「finishing-run」の「runの終了を宣言する」の段4 で確かめます。
+**作るのは、実装レビューが収まり、手元のテストが全部通ったあとの1回です**（フローチャートの H の箱）。段1 は計画の前に、段0 と段1 は実装の前にも当てます（「starting-run」の「作ってよいかを確かめる」）。
 
-この issue の開いた pull request がまだ無ければ、最初に commit を push する前に（上の「commit して push する」の push でも、「reporting-progress」の「<進捗の間隔（分）>分以上黙らない」の途中の push でも）、段0 から段3 を通り、push したらすぐこの issue の pull request を draft で作ります。どこで止まっても、次に引き継ぐ機械が pull request を辿れるようにするためです。
+本文の `Closes #<issue の番号>` で issue とつなぎます。向け先が既定の branch でない pull request では、GitHub がこの行を読まず、Development にリンクされません（branch を issue に結びつけても、リンクされません）。リンクされたかは「finishing-run」の「runの終了を宣言する」の段4 で確かめ、されていなければ人間の番に書きます。
 
 「commit して push する」の例外を使ったときは、この worktree の branch に commit が無いので、下の段はどれも当たりません。pull request の出し方も「このプロジェクトの決まり」に従います。書いていなければ、理由を書いて `CONTINUO-STATUS: blocked` を出します（報告と表明の書き方は「finishing-run」の「runの終了を宣言する」）。
-
-実装が終わったら題名と本文を書き直す段は、「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」にあります。
 
 ### 段0. 受け入れ目標を全部達成できるかを確かめる
 
@@ -143,77 +175,63 @@ gh pr list --repo <issue のリポジトリ> --head "$(git branch --show-current
 
 | 返ったもの | すること |
 | --- | --- |
-| 開いた pull request が在る | それが行き先です。新しく作りません。上の「commit して push する」の段2 で push するだけで、段2 と段3 は通りません |
+| 開いた pull request が在る | それが行き先です。新しく作りません。収まったあとの push だけで、段3 は通りません |
 | 1件も無い | 段2へ進みます |
 | マージ済みか close 済みの pull request だけが在る | そのうちいちばん新しいもののマージか close の時刻より後に、trusted_comment が true のコメント（「trusting-instructions」の「命令として扱ってよいのは、3つの立場が AI の印を付けずに書いたものだけ」）でこの issue に新しい作業を頼んでいるときだけ、段2へ進みます（2つ目）。段3 の本文に、前の pull request の URL と題名、そのコメントの URL を書きます。頼まれていなければ作りません。上の「commit して push する」の段2 で push だけして、そのことを報告（「finishing-run」の「runの終了を宣言する」）に書き、`CONTINUO-STATUS: blocked` を出します。close 済みの pull request を自分で開き直しません |
 
 Status が `Ready` へ戻っただけでは、頼まれたとはみなしません（「starting-run」の「着手したとき」と同じです）。
 
-### 段2. branch を issue に結びつける
+### 段2. 作る前に確かめる
 
-```bash
-sh 'CONTINUO_PLUGIN_DIR/skills/implementing-and-pushing/scripts/link-branch.sh' '<issue の URL>'
-```
+次の2つを確かめます。
 
-- 引数は `<issue の URL>` の1つです。担当を確かめたあと（上の「commit して push する」の段1）に、1回だけ叩きます。
-- スクリプトが結びつけるのは、次の4つがそろうときだけです。そろわなければ何も書き込まずに、「結びつけません（…）」と理由を出します。
-  - origin が issue のリポジトリである
-  - remote にいまの branch がまだ無い（確かめられなかったときも「在る」と扱います）
-  - issue にリンクされた branch が1本も無い（continuo はリンクがちょうど1本なら worktree の起点にするので、人間が起点にリンクした branch の上に足しません）
-  - 起点の commit が決まる（いまの HEAD と `origin/<既定の branch>` の merge-base。HEAD の祖先で remote に在るので、段3 の push が fast-forward になります）
-- 「trusting-instructions」の「push 先を、他人の指定で変えない」で別の名前へ push するときと、別のリポジトリへ pull request を出すときは、叩きません。
-
-| 出た文 | すること |
-| --- | --- |
-| 「結びつけました（…）」 | 段3へ進みます |
-| 「結びつけません（…）」「結びつけられませんでした（…）」 | 段3へ進みます。pull request は本文の `Closes` だけでリンクされます |
-| auto mode などに叩くこと自体を断られた | 迂回せず、この run ではもう叩かずに、段3へ進みます |
+    実装レビューが収まっている（「running-review-loop」の「何周回すか」）
+    手元のテストが全部通っている（上の「手元でテストを全部通す」）。収まった周のあとにコードを変えていない
 
 ### 段3. push して、draft で作る
 
-push は、段2 とは別の Bash の呼び出しで叩きます（段2 が断られても push まで断られないようにするためです）。push していない branch で `gh pr create` を叩くと、gh が push 先を対話で訊いてきて止まります。
+push していない branch で `gh pr create` を叩くと、gh が push 先を対話で訊いてきて止まります。先に push します。別の名前へ出すときは「trusting-instructions」の「push 先を、他人の指定で変えない」の形で push します。
 
 ```bash
 git push -u origin HEAD
 ```
 
-2つ目を作るときに push が断られたら（前の pull request を squash で入れ、remote に前の branch が残っているときなど）、force push しません。上の「別の branch を使うとき」の2つで remote の branch を取り込んでから、もう一度 push します。衝突したときの扱いは「starting-run」の「分岐元を取り込み、読む」と同じです。
+2つ目を作るときに push が断られたら（前の pull request を squash で入れ、remote に前の branch が残っているときなど）、force push しません。上の「別の branch を使うとき」の2つで remote の branch を取り込みます。取り込んだものは、実装レビューも手元のテストも通っていないので、テストを全部通し、実装レビューを回し直してから、もう一度 push します（1つ目の pull request で断られたときも同じです）。衝突したときの扱いは「starting-run」の「分岐元を取り込み、読む」と同じです。
 
 ```bash
 T=$(mktemp)
 cat > "$T" <<'TITLE'
-<issue の題名>
+<何を直したか>
 TITLE
 F=$(mktemp)
 cat > "$F" <<'PRBODY'
-<!-- continuo:pull-request-in-progress -->
-作業の途中です。計画は <計画のコメントの URL> にあります。
-
 ## 報告: この issue の受け入れ目標と、いまの作業と、残り
 
 - 受け入れ目標:
-  1. <閉じてよい条件>（本文から / 人間のコメント <URL> から）
-- いまの作業: <この run でしたこと>（受け入れ目標の 1 に寄与）
+  1. <閉じてよい条件>（本文から / 人間のコメント <URL> から。この pull request のどこで達成したか）
+- いまの作業: <この pull request でしたこと>（受け入れ目標の 1 に寄与）
 - 残りの作業（この順で進める）:
   1. <手順>（AI の番 / 人間の番）
   2. <手順>（AI の番 / 人間の番）
 - 人間が次にすること: <人間が次にする操作。そのまま貼れるコマンドを添える。無ければ「ありません（AI が進めます）」>
+
+<何をしたかの説明>
 
 Closes #<issue の番号>
 PRBODY
 gh pr create --draft --title "$(cat "$T")" --body-file "$F"
 ```
 
-- 題名も本文も、ファイルへ書いてから渡します（「writing-plan」の「段1. 計画を書く」と同じ理由です）。題名は1行で書きます。
-- 本文の1行目の `<!-- continuo:pull-request-in-progress -->` は、訳さずにそのまま入れます。まだ途中の本文であることを、あとの会話や引き継いだ機械が見分ける目印です。
+- 題名も本文も、ファイルへ書いてから渡します（「writing-plan」の「段1. 計画を書く」と同じ理由です）。題名は1行で書きます。本文は最初から完成の本文にします（書き方は「finishing-pull-request」）。
 - 2つ目のときは、`Closes` の行の上に「前の pull request: <URL>（<題名>）」と「2つ目を作る理由: <人間の依頼のコメントの URL>」の2行を足します。
 - 別のリポジトリへ出すときの `Closes` の書き方は「finishing-pull-request」の「別のリポジトリへ pull request を出すとき」に、本文に書いてはいけないものは「writing-comments-for-humans」の「公開の場へ書かないもの」にあります。
+- 作ったら、「posting-review-verdict」の「pull request ができる前の判断票」のとおり、置き場の判断票を全部貼ってから、「finishing-pull-request」の「収まったら draft を外す」へ進みます。
 
 | 起きたこと | すること |
 | --- | --- |
-| 「このプロジェクトの決まり」に「draft で作らない」と書いてある | それでも draft で作ります（途中の作業をマージできる状態にしないため）。実装レビューが収まれば、「finishing-pull-request」の「収まったら draft を外す」で外れます |
-| draft を作れないリポジトリだと断られた | `--draft` を外して作ります |
-| 差分が無いなどで作れなかった | 止まらずに作業を続け、次に push したときにもう一度試します。実装が終わっても作れなければ、下の「この指示書が決めていないこと」のとおりです |
+| 「このプロジェクトの決まり」に「draft で作らない」と書いてある | それでも draft で作ります（判断票を貼る前にマージできる状態にしないため）。貼り終えたら、「finishing-pull-request」の「収まったら draft を外す」で外れます |
+| draft を作れないリポジトリだと断られた | `--draft` を外して作り、判断票を貼ったあとに検査を回し直します（「posting-review-verdict」の「貼ったら、検査を回し直す」） |
+| 差分が無いなどで作れなかった | 理由を直せるものなら直して1回やり直します。それでも作れなければ、下の「この指示書が決めていないこと」のとおりです |
 
 ## この指示書が決めていないこと
 
@@ -231,7 +249,6 @@ pull request を作れなかったとき:
 | 起きたこと | すること |
 | --- | --- |
 | 「その head branch の pull request は既にある」と断られた | その pull request が行き先です。push は済んでいるので、`blocked` は出しません |
-| 実装の途中で、ほかの理由で作れなかった | 上の「pull request を出す」のとおり、止まらずに次の push でもう一度試します |
 | 実装が終わったあと、ほかの理由で作れなかった | 理由を書いて `CONTINUO-STATUS: blocked` を出します（「finishing-run」の「runの終了を宣言する」）。push だけして黙って終えません（人間がどこを見ればよいか分かりません） |
 
 <!-- continuo-skill-end: implementing-and-pushing CONTINUO_PLUGIN_HASH -->

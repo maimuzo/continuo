@@ -85,7 +85,7 @@ func TestGoals_見本が目標の節を印のあとに置く(t *testing.T) {
 // 成功条件: 途中経過の1行の形と、まとめて直したときの review と blocked の見本の行が在ること。
 func TestGoals_途中経過とまとめて直したときの報告にも書かせる(t *testing.T) {
 	progress := skillText(t, "reporting-progress")
-	if !strings.Contains(progress, "<いま何をしているか>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>") {
+	if !strings.Contains(progress, "<いま何をしているか>。push した先端: <この run で push した先端の短い hash を全部。取り込んだだけの commit は書かない。push していなければ「無し」>。実装レビューの周ごとの件数: <1周目 C/H/M/L、2周目 …。まだ無ければ「無し」>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>") {
 		t.Error("reporting-progress に、途中経過の1行の形がありません。途中経過だけを読んでも目標と残りが分かりません")
 	}
 	finishing := skillText(t, "finishing-run")
@@ -103,33 +103,35 @@ func TestGoals_途中経過とまとめて直したときの報告にも書か�
 	}
 }
 
-// 目的: pull request を issue の Development にリンクさせ、確かめさせることを固定する。
+// 目的: pull request を、実装レビューとテストのあとに1回だけ作らせ、issue とつながったかを確かめさせることを固定する（issue #365）。
 //
-// **`Closes #<番号>` は、向け先が既定の branch でないと GitHub が読まない。**
-// branch を issue に結びつける段と、成果の報告の前に確かめる段の両方が要る。
-// **結びつける段は push より前でなければならない。**先に push すると、スクリプトは「remote に在る」で何もしない。
+// **途中の push で pull request を作ると、直して push するたびに CI が回る。**
+// branch を issue に結びつける段は無くした（issue #365 の測定で、向け先が既定でない pull request では効かない）。
+// つながったかを成果の報告の前に確かめる段は残す。
 //
 // 与える情報: スキル implementing-and-pushing・finishing-run・reporting-progress の全文。
-// 成功条件: 決まりの文・スクリプトの叩き方・push を後に回す文・確かめのコマンドが在ること。
-func TestGoals_pullrequestをDevelopmentにリンクさせる(t *testing.T) {
+// 成功条件: 作る時機の文・テストの節・確かめのコマンドが在り、結びつけの段が無いこと。
+func TestGoals_pullrequestをレビューのあとに1回だけ作らせる(t *testing.T) {
 	ip := skillText(t, "implementing-and-pushing")
 	section := sectionOf(t, instructionsText(t), pullRequestHeading)
 	for _, want := range []struct{ where, needle, why string }{
-		{section, "**pull request は必ず issue の Development にリンクします。**", "人間が「必ずissueにリンクしろ」と指示しています"},
-		{section, "CONTINUO_PLUGIN_DIR/skills/implementing-and-pushing/scripts/link-branch.sh", "結びつけるスクリプトの叩き方が無いと、リンクされません"},
-		{section, "### 段2. branch を issue に結びつける", "結びつける段が無いと、向け先が既定でない pull request はリンクされません"},
-		{section, "### 段3. push して、draft で作る", "push が段2 より後でないと、結びつけられません"},
-		{ip, "ここで push せず、下の「pull request を出す」の段0 へ進みます", "「commit して push する」で先に push すると、結びつけられません。段0 を通らないと、目標を確かめずに PR を作ります"},
-		{ip, "最初の push は下の「pull request を出す」の段0〜段3 で行い", "入口が段0 を指さないと、目標を確かめずに PR を作ります"},
-		{ip, "段0 から段3 を通り", "入口が段0 を指さないと、目標を確かめずに PR を作ります"},
-		{ip, "「pull request を作らずに止まる」と決めたときは、「pull request を出す」の段2（branch を issue に結びつける）を通らずに", "止まるときの push の道が無いと、PR を作る段へ戻るか、push せずに作業を失います"},
+		{section, "**作るのは、実装レビューが収まり、手元のテストが全部通ったあとの1回です**", "人間が「ローカルでテストまで全部終わってからPRを起票する」と指示しています"},
+		{section, "本文の `Closes #<issue の番号>` で issue とつなぎます", "Closes を書かせないと、pull request と issue がつながりません"},
+		{section, "### 段2. 作る前に確かめる", "収まりとテストを確かめずに作ると、CI が余計に回ります"},
+		{section, "### 段3. push して、draft で作る", "作る段がありません"},
+		{ip, "## 手元でテストを全部通す", "テストの決まりが無いと、pull request を作る前にテストが通りません"},
+		{ip, "ここで pull request は作りません", "途中の push で pull request を作ると、直して push するたびに CI が回ります"},
+		{ip, "| 途中経過の時刻（「reporting-progress」）・止まるとき | 必ず push します。pull request が開いていても同じです |", "途中経過の push はバックアップで、人間が「する」と決めました"},
 	} {
 		if !strings.Contains(want.where, want.needle) {
 			t.Errorf("implementing-and-pushing に %q がありません。%s", want.needle, want.why)
 		}
 	}
-	if !strings.Contains(skillText(t, "reporting-progress"), "ここで push せず、「implementing-and-pushing」の「pull request を出す」の段0 から進み") {
-		t.Error("reporting-progress の途中の push が、開いた pull request が無いときに先に push しています。結びつけられなくなります")
+	if strings.Contains(instructionsText(t), "link-branch") || strings.Contains(ip, "結びつけてから") {
+		t.Error("branch を issue に結びつける段が残っています（issue #365）")
+	}
+	if !strings.Contains(skillText(t, "reporting-progress"), "push するだけです。pull request は作りません") {
+		t.Error("reporting-progress の途中の push が、pull request を作らせています（issue #365）")
 	}
 	finishing := skillText(t, "finishing-run")
 	for _, want := range []string{
@@ -207,7 +209,7 @@ func TestGoals_着手とPRを作るときに受け入れ目標を確かめる(t 
 // 成功条件: それぞれの文が在ること。
 func TestGoals_作るときの本文とまとめて直すissueと人間向けのpluginにも目標を書かせる(t *testing.T) {
 	ip := skillText(t, "implementing-and-pushing")
-	m := strings.Index(ip, "<!-- continuo:pull-request-in-progress -->\n作業の途中です。")
+	m := strings.Index(ip, "cat > \"$F\" <<'PRBODY'\n")
 	if m < 0 || !strings.Contains(ip[m:], goalsSectionHeading) {
 		t.Error("implementing-and-pushing の段3 の本文の見本に、目標の節がありません。作ったときの PR の本文が例外になります")
 	}

@@ -3,45 +3,63 @@
   "usecase_name": "成果をpushしてpullrequestを出す",
   "source": {
     "file": "docs/spec/usecases/particular_case/成果をpushしてpullrequestを出す.rucm.md",
-    "rucm_block_sha256": "686473f184d0c477c59b4365c5107f263beff772331ae4cd5bcd772c10106183"
+    "rucm_block_sha256": "c65da1431cfcf12b33a6fd14d21ad2ac9c06b4c5ee747035dce2afeb13d1a1c8"
   },
   "root": "BASIC FLOW-1",
   "flows": {
     "BASIC FLOW": {
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。"
+      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。pull request の本文に途中の目印は無い。"
+    },
+    "受け入れ目標を達成できない": {
+      "rfs": {
+        "flow": "BASIC FLOW",
+        "steps": [
+          2
+        ]
+      },
+      "postcondition": "この run は pull request を作っていない。エージェントは目標を変えていない。commit は remote に載っている。issue に、達成できない目標と理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は目標をどうするかをコメントしてから Status を dispatch_state の選択肢へ戻す。"
     },
     "別の人が担当になっている": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          2
+          3
         ]
       },
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。"
+      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。"
     },
     "担当を確かめられない": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          2
+          3
         ]
       },
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。issue に、担当を確かめられなかったことと commit の在りかの報告のコメントがある。報告のコメントは「担当が移った」と書いていない。issue の Status は blocked の遷移先である。"
+      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、担当を確かめられなかったことと commit の在りかの報告のコメントがある。報告のコメントは「担当が移った」と書いていない。issue の Status は blocked の遷移先である。"
     },
     "既にあるpullrequestを使う": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          4
+          5
         ]
       },
       "postcondition": "pull request は1本のままである。push した内容は既にある pull request に入っている。"
+    },
+    "頼まれていない2つ目になる": {
+      "rfs": {
+        "flow": "BASIC FLOW",
+        "steps": [
+          6
+        ]
+      },
+      "postcondition": "エージェントは2つ目の pull request を作っていない。エージェントは close 済みの pull request を開き直していない。commit は remote に載っている。issue に理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者が新しい作業をコメントで頼んでから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を作る。"
     },
     "既にあると断られる": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          5
+          7
         ]
       },
       "postcondition": "pull request は1本のままである。エージェントは blocked を表明していない。"
@@ -50,28 +68,10 @@
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
-          5
-        ]
-      },
-      "postcondition": "エージェントは実装を終えている。pull request は出ていない。commit は remote に載っている。issue に理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は理由を読む。利用者が原因を直してから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を出し直す。"
-    },
-    "実装の途中で作れない": {
-      "rfs": {
-        "flow": "BASIC FLOW",
-        "steps": [
-          5
-        ]
-      },
-      "postcondition": "エージェントは実装の途中である。pull request は出ていない。commit は remote に載っている。エージェントは blocked を表明していない。エージェントは作業を続けている。"
-    },
-    "題名と本文を書き直さない": {
-      "rfs": {
-        "flow": "BASIC FLOW",
-        "steps": [
           7
         ]
       },
-      "postcondition": "pull request の題名と本文は、作ったときか、エージェントが読んだときのままである。実装の途中の場合は、pull request の本文に途中の目印が残っている。実装が終わっている場合は、誰かが本文を書き直していて、pull request の本文に途中の目印は無い。"
+      "postcondition": "エージェントは実装を終えている。pull request は出ていない。commit は remote に載っている。issue に判断票のコメントと理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は理由を読む。利用者が原因を直してから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を出し直す。"
     },
     "成果がworktreeの外にある": {
       "when": "信頼できる人間が「コードは別のリポジトリにある」と書いていて、WORKFLOW.md の本文に成果の出し方が書いてある場合",
@@ -108,49 +108,49 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 2,
-      "statement": "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。"
+      "statement": "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。"
     },
     {
       "id": "BASIC FLOW-3",
-      "type": "action",
+      "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "エージェントは commit を push する。"
+      "statement": "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。"
     },
     {
       "id": "BASIC FLOW-4",
-      "type": "condition",
+      "type": "action",
       "flow": "BASIC FLOW",
       "step": 4,
-      "statement": "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。"
+      "statement": "エージェントは commit を push する。"
     },
     {
       "id": "BASIC FLOW-5",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 5,
-      "statement": "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。"
+      "statement": "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。"
     },
     {
       "id": "BASIC FLOW-6",
-      "type": "action",
+      "type": "condition",
       "flow": "BASIC FLOW",
       "step": 6,
-      "statement": "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。"
+      "statement": "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。"
     },
     {
       "id": "BASIC FLOW-7",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 7,
-      "statement": "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。"
+      "statement": "エージェントは VALIDATES THAT issue を閉じる行を持つ完成の本文の pull request を作れる。"
     },
     {
       "id": "BASIC FLOW-8",
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 8,
-      "statement": "エージェントは pull request の題名と本文を書き直して、途中の目印の1行を外す。"
+      "statement": "エージェントは、行き先の pull request の本文に旧い版が置いた途中の目印の1行が残っていれば、題名と本文を書き直して目印の1行を外す。"
     },
     {
       "id": "BASIC FLOW-9",
@@ -158,6 +158,48 @@
       "flow": "BASIC FLOW",
       "step": 9,
       "statement": "エージェントは行き先の pull request の番号を控える。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-1",
+      "type": "action",
+      "flow": "受け入れ目標を達成できない",
+      "step": 1,
+      "statement": "エージェントは commit を push する。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-2",
+      "type": "action",
+      "flow": "受け入れ目標を達成できない",
+      "step": 2,
+      "statement": "エージェントは、push が通っていて open な pull request が無ければ、手元の置き場の判断票を issue へ貼る。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-3",
+      "type": "action",
+      "flow": "受け入れ目標を達成できない",
+      "step": 3,
+      "statement": "エージェントは、達成できない目標と理由と変えたい形を、報告のコメントとして issue へ書く。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-4",
+      "type": "action",
+      "flow": "受け入れ目標を達成できない",
+      "step": 4,
+      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-5",
+      "type": "action",
+      "flow": "受け入れ目標を達成できない",
+      "step": 5,
+      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+    },
+    {
+      "id": "受け入れ目標を達成できない-6",
+      "type": "abort",
+      "flow": "受け入れ目標を達成できない",
+      "step": 6,
+      "statement": "ABORT"
     },
     {
       "id": "別の人が担当になっている-1",
@@ -241,7 +283,42 @@
       "type": "resume",
       "flow": "既にあるpullrequestを使う",
       "step": 2,
-      "statement": "RESUME STEP 6"
+      "statement": "RESUME STEP 8"
+    },
+    {
+      "id": "頼まれていない2つ目になる-1",
+      "type": "action",
+      "flow": "頼まれていない2つ目になる",
+      "step": 1,
+      "statement": "エージェントは手元の置き場の判断票を issue へ貼る。"
+    },
+    {
+      "id": "頼まれていない2つ目になる-2",
+      "type": "action",
+      "flow": "頼まれていない2つ目になる",
+      "step": 2,
+      "statement": "エージェントは、2つ目の pull request を作らずに push だけしたことを、報告のコメントとして issue へ書く。"
+    },
+    {
+      "id": "頼まれていない2つ目になる-3",
+      "type": "action",
+      "flow": "頼まれていない2つ目になる",
+      "step": 3,
+      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+    },
+    {
+      "id": "頼まれていない2つ目になる-4",
+      "type": "action",
+      "flow": "頼まれていない2つ目になる",
+      "step": 4,
+      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+    },
+    {
+      "id": "頼まれていない2つ目になる-5",
+      "type": "abort",
+      "flow": "頼まれていない2つ目になる",
+      "step": 5,
+      "statement": "ABORT"
     },
     {
       "id": "既にあると断られる-1",
@@ -255,63 +332,42 @@
       "type": "resume",
       "flow": "既にあると断られる",
       "step": 2,
-      "statement": "RESUME STEP 6"
+      "statement": "RESUME STEP 8"
     },
     {
       "id": "pullrequestを作れない-1",
       "type": "action",
       "flow": "pullrequestを作れない",
       "step": 1,
-      "statement": "エージェントは pull request を作れなかった理由を報告のコメントとして issue へ書く。"
+      "statement": "エージェントは手元の置き場の判断票を issue へ貼る。"
     },
     {
       "id": "pullrequestを作れない-2",
       "type": "action",
       "flow": "pullrequestを作れない",
       "step": 2,
-      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+      "statement": "エージェントは pull request を作れなかった理由を報告のコメントとして issue へ書く。"
     },
     {
       "id": "pullrequestを作れない-3",
       "type": "action",
       "flow": "pullrequestを作れない",
       "step": 3,
-      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
     },
     {
       "id": "pullrequestを作れない-4",
-      "type": "abort",
+      "type": "action",
       "flow": "pullrequestを作れない",
       "step": 4,
-      "statement": "ABORT"
+      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
     },
     {
-      "id": "実装の途中で作れない-1",
-      "type": "action",
-      "flow": "実装の途中で作れない",
-      "step": 1,
-      "statement": "エージェントは、次に push したときにもう一度試すと決める。"
-    },
-    {
-      "id": "実装の途中で作れない-2",
+      "id": "pullrequestを作れない-5",
       "type": "abort",
-      "flow": "実装の途中で作れない",
-      "step": 2,
+      "flow": "pullrequestを作れない",
+      "step": 5,
       "statement": "ABORT"
-    },
-    {
-      "id": "題名と本文を書き直さない-1",
-      "type": "action",
-      "flow": "題名と本文を書き直さない",
-      "step": 1,
-      "statement": "エージェントは pull request の題名と本文を書き直さない。"
-    },
-    {
-      "id": "題名と本文を書き直さない-2",
-      "type": "resume",
-      "flow": "題名と本文を書き直さない",
-      "step": 2,
-      "statement": "RESUME STEP 9"
     },
     {
       "id": "成果がworktreeの外にある-1",
@@ -386,81 +442,107 @@
       "from": "BASIC FLOW-2",
       "to": "BASIC FLOW-3",
       "kind": "true",
-      "condition": "issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "受け入れ目標を全部達成できる"
     },
     {
       "from": "BASIC FLOW-2",
+      "to": "受け入れ目標を達成できない-1",
+      "kind": "false",
+      "condition": "NOT 受け入れ目標を全部達成できる"
+    },
+    {
+      "from": "BASIC FLOW-3",
+      "to": "BASIC FLOW-4",
+      "kind": "true",
+      "condition": "issue の担当が自分であるか、担当者が1人もいない"
+    },
+    {
+      "from": "BASIC FLOW-3",
       "to": "別の人が担当になっている-1",
       "kind": "false",
       "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
     },
     {
-      "from": "BASIC FLOW-2",
+      "from": "BASIC FLOW-3",
       "to": "担当を確かめられない-1",
       "kind": "false",
       "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
     },
     {
-      "from": "BASIC FLOW-3",
-      "to": "BASIC FLOW-4",
-      "kind": "seq"
-    },
-    {
       "from": "BASIC FLOW-4",
       "to": "BASIC FLOW-5",
-      "kind": "true",
-      "condition": "いま居る branch の open な pull request がまだ無い"
-    },
-    {
-      "from": "BASIC FLOW-4",
-      "to": "既にあるpullrequestを使う-1",
-      "kind": "false",
-      "condition": "NOT いま居る branch の open な pull request がまだ無い"
+      "kind": "seq"
     },
     {
       "from": "BASIC FLOW-5",
       "to": "BASIC FLOW-6",
       "kind": "true",
-      "condition": "issue を閉じる行と途中の目印を本文に持つ pull request を作れる"
+      "condition": "いま居る branch の open な pull request がまだ無い"
     },
     {
       "from": "BASIC FLOW-5",
-      "to": "既にあると断られる-1",
+      "to": "既にあるpullrequestを使う-1",
       "kind": "false",
-      "condition": "NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる"
-    },
-    {
-      "from": "BASIC FLOW-5",
-      "to": "pullrequestを作れない-1",
-      "kind": "false",
-      "condition": "NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる"
-    },
-    {
-      "from": "BASIC FLOW-5",
-      "to": "実装の途中で作れない-1",
-      "kind": "false",
-      "condition": "NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる"
+      "condition": "NOT いま居る branch の open な pull request がまだ無い"
     },
     {
       "from": "BASIC FLOW-6",
       "to": "BASIC FLOW-7",
-      "kind": "seq"
+      "kind": "true",
+      "condition": "マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる"
+    },
+    {
+      "from": "BASIC FLOW-6",
+      "to": "頼まれていない2つ目になる-1",
+      "kind": "false",
+      "condition": "NOT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる"
     },
     {
       "from": "BASIC FLOW-7",
       "to": "BASIC FLOW-8",
       "kind": "true",
-      "condition": "実装が終わっていて、読んだ本文に途中の目印の1行が残っている"
+      "condition": "issue を閉じる行を持つ完成の本文の pull request を作れる"
     },
     {
       "from": "BASIC FLOW-7",
-      "to": "題名と本文を書き直さない-1",
+      "to": "既にあると断られる-1",
       "kind": "false",
-      "condition": "NOT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている"
+      "condition": "NOT issue を閉じる行を持つ完成の本文の pull request を作れる"
+    },
+    {
+      "from": "BASIC FLOW-7",
+      "to": "pullrequestを作れない-1",
+      "kind": "false",
+      "condition": "NOT issue を閉じる行を持つ完成の本文の pull request を作れる"
     },
     {
       "from": "BASIC FLOW-8",
       "to": "BASIC FLOW-9",
+      "kind": "seq"
+    },
+    {
+      "from": "受け入れ目標を達成できない-1",
+      "to": "受け入れ目標を達成できない-2",
+      "kind": "seq"
+    },
+    {
+      "from": "受け入れ目標を達成できない-2",
+      "to": "受け入れ目標を達成できない-3",
+      "kind": "seq"
+    },
+    {
+      "from": "受け入れ目標を達成できない-3",
+      "to": "受け入れ目標を達成できない-4",
+      "kind": "seq"
+    },
+    {
+      "from": "受け入れ目標を達成できない-4",
+      "to": "受け入れ目標を達成できない-5",
+      "kind": "seq"
+    },
+    {
+      "from": "受け入れ目標を達成できない-5",
+      "to": "受け入れ目標を達成できない-6",
       "kind": "seq"
     },
     {
@@ -510,8 +592,28 @@
     },
     {
       "from": "既にあるpullrequestを使う-2",
-      "to": "BASIC FLOW-6",
+      "to": "BASIC FLOW-8",
       "kind": "resume"
+    },
+    {
+      "from": "頼まれていない2つ目になる-1",
+      "to": "頼まれていない2つ目になる-2",
+      "kind": "seq"
+    },
+    {
+      "from": "頼まれていない2つ目になる-2",
+      "to": "頼まれていない2つ目になる-3",
+      "kind": "seq"
+    },
+    {
+      "from": "頼まれていない2つ目になる-3",
+      "to": "頼まれていない2つ目になる-4",
+      "kind": "seq"
+    },
+    {
+      "from": "頼まれていない2つ目になる-4",
+      "to": "頼まれていない2つ目になる-5",
+      "kind": "seq"
     },
     {
       "from": "既にあると断られる-1",
@@ -520,7 +622,7 @@
     },
     {
       "from": "既にあると断られる-2",
-      "to": "BASIC FLOW-6",
+      "to": "BASIC FLOW-8",
       "kind": "resume"
     },
     {
@@ -539,19 +641,9 @@
       "kind": "seq"
     },
     {
-      "from": "実装の途中で作れない-1",
-      "to": "実装の途中で作れない-2",
+      "from": "pullrequestを作れない-4",
+      "to": "pullrequestを作れない-5",
       "kind": "seq"
-    },
-    {
-      "from": "題名と本文を書き直さない-1",
-      "to": "題名と本文を書き直さない-2",
-      "kind": "seq"
-    },
-    {
-      "from": "題名と本文を書き直さない-2",
-      "to": "BASIC FLOW-9",
-      "kind": "resume"
     },
     {
       "from": "成果がworktreeの外にある-1",
@@ -601,7 +693,7 @@
       "id": "P001",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
+      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。pull request の本文に途中の目印は無い。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -615,13 +707,13 @@
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "エージェントは pull request の題名と本文を書き直して、途中の目印の1行を外す。",
+        "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
+        "エージェントは VALIDATES THAT issue を閉じる行を持つ完成の本文の pull request を作れる。",
+        "エージェントは、行き先の pull request の本文に旧い版が置いた途中の目印の1行が残っていれば、題名と本文を書き直して目印の1行を外す。",
         "エージェントは行き先の pull request の番号を控える。"
       ]
     },
@@ -629,7 +721,7 @@
       "id": "P002",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
+      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。pull request の本文に途中の目印は無い。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -638,116 +730,55 @@
         "BASIC FLOW-5",
         "BASIC FLOW-6",
         "BASIC FLOW-7",
-        "題名と本文を書き直さない-1",
-        "題名と本文を書き直さない-2",
-        "BASIC FLOW-9"
-      ],
-      "steps": [
-        "エージェントは手元の変更を commit する。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "エージェントは commit を push する。",
-        "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "CONDITION: NOT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている",
-        "エージェントは pull request の題名と本文を書き直さない。",
-        "RESUME STEP 9",
-        "エージェントは行き先の pull request の番号を控える。"
-      ]
-    },
-    {
-      "id": "P003",
-      "terminal": "end",
-      "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
-      "node_ids": [
-        "BASIC FLOW-1",
-        "BASIC FLOW-2",
-        "BASIC FLOW-3",
-        "BASIC FLOW-4",
-        "BASIC FLOW-5",
         "既にあると断られる-1",
         "既にあると断られる-2",
-        "BASIC FLOW-6",
-        "BASIC FLOW-7",
         "BASIC FLOW-8",
         "BASIC FLOW-9"
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "CONDITION: NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる",
+        "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
+        "エージェントは VALIDATES THAT issue を閉じる行を持つ完成の本文の pull request を作れる。",
+        "CONDITION: NOT issue を閉じる行を持つ完成の本文の pull request を作れる",
         "エージェントは同じ head branch の pull request を行き先にする。",
-        "RESUME STEP 6",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "エージェントは pull request の題名と本文を書き直して、途中の目印の1行を外す。",
+        "RESUME STEP 8",
+        "エージェントは、行き先の pull request の本文に旧い版が置いた途中の目印の1行が残っていれば、題名と本文を書き直して目印の1行を外す。",
         "エージェントは行き先の pull request の番号を控える。"
       ]
     },
     {
-      "id": "P004",
-      "terminal": "end",
-      "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
-      "node_ids": [
-        "BASIC FLOW-1",
-        "BASIC FLOW-2",
-        "BASIC FLOW-3",
-        "BASIC FLOW-4",
-        "BASIC FLOW-5",
-        "既にあると断られる-1",
-        "既にあると断られる-2",
-        "BASIC FLOW-6",
-        "BASIC FLOW-7",
-        "題名と本文を書き直さない-1",
-        "題名と本文を書き直さない-2",
-        "BASIC FLOW-9"
-      ],
-      "steps": [
-        "エージェントは手元の変更を commit する。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "エージェントは commit を push する。",
-        "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "CONDITION: NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる",
-        "エージェントは同じ head branch の pull request を行き先にする。",
-        "RESUME STEP 6",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "CONDITION: NOT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている",
-        "エージェントは pull request の題名と本文を書き直さない。",
-        "RESUME STEP 9",
-        "エージェントは行き先の pull request の番号を控える。"
-      ]
-    },
-    {
-      "id": "P005",
+      "id": "P003",
       "terminal": "abort",
       "terminal_flow": "pullrequestを作れない",
-      "postcondition": "エージェントは実装を終えている。pull request は出ていない。commit は remote に載っている。issue に理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は理由を読む。利用者が原因を直してから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を出し直す。",
+      "postcondition": "エージェントは実装を終えている。pull request は出ていない。commit は remote に載っている。issue に判断票のコメントと理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は理由を読む。利用者が原因を直してから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を出し直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
         "BASIC FLOW-4",
         "BASIC FLOW-5",
+        "BASIC FLOW-6",
+        "BASIC FLOW-7",
         "pullrequestを作れない-1",
         "pullrequestを作れない-2",
         "pullrequestを作れない-3",
-        "pullrequestを作れない-4"
+        "pullrequestを作れない-4",
+        "pullrequestを作れない-5"
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "CONDITION: NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる",
+        "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
+        "エージェントは VALIDATES THAT issue を閉じる行を持つ完成の本文の pull request を作れる。",
+        "CONDITION: NOT issue を閉じる行を持つ完成の本文の pull request を作れる",
+        "エージェントは手元の置き場の判断票を issue へ貼る。",
         "エージェントは pull request を作れなかった理由を報告のコメントとして issue へ書く。",
         "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
         "システムはカンバンの issue の Status に blocked の遷移先を書く。",
@@ -755,103 +786,76 @@
       ]
     },
     {
-      "id": "P006",
+      "id": "P004",
       "terminal": "abort",
-      "terminal_flow": "実装の途中で作れない",
-      "postcondition": "エージェントは実装の途中である。pull request は出ていない。commit は remote に載っている。エージェントは blocked を表明していない。エージェントは作業を続けている。",
+      "terminal_flow": "頼まれていない2つ目になる",
+      "postcondition": "エージェントは2つ目の pull request を作っていない。エージェントは close 済みの pull request を開き直していない。commit は remote に載っている。issue に理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者が新しい作業をコメントで頼んでから Status を dispatch_state の選択肢へ戻すと、次の run が pull request を作る。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
         "BASIC FLOW-4",
         "BASIC FLOW-5",
-        "実装の途中で作れない-1",
-        "実装の途中で作れない-2"
+        "BASIC FLOW-6",
+        "頼まれていない2つ目になる-1",
+        "頼まれていない2つ目になる-2",
+        "頼まれていない2つ目になる-3",
+        "頼まれていない2つ目になる-4",
+        "頼まれていない2つ目になる-5"
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "エージェントは VALIDATES THAT issue を閉じる行と途中の目印を本文に持つ pull request を作れる。",
-        "CONDITION: NOT issue を閉じる行と途中の目印を本文に持つ pull request を作れる",
-        "エージェントは、次に push したときにもう一度試すと決める。",
+        "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
+        "CONDITION: NOT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる",
+        "エージェントは手元の置き場の判断票を issue へ貼る。",
+        "エージェントは、2つ目の pull request を作らずに push だけしたことを、報告のコメントとして issue へ書く。",
+        "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
+        "システムはカンバンの issue の Status に blocked の遷移先を書く。",
         "ABORT"
       ]
     },
     {
-      "id": "P007",
+      "id": "P005",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
+      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。pull request の本文に途中の目印は無い。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
         "BASIC FLOW-4",
+        "BASIC FLOW-5",
         "既にあるpullrequestを使う-1",
         "既にあるpullrequestを使う-2",
-        "BASIC FLOW-6",
-        "BASIC FLOW-7",
         "BASIC FLOW-8",
         "BASIC FLOW-9"
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "CONDITION: NOT いま居る branch の open な pull request がまだ無い",
         "エージェントは既にある pull request を行き先にする。",
-        "RESUME STEP 6",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "エージェントは pull request の題名と本文を書き直して、途中の目印の1行を外す。",
+        "RESUME STEP 8",
+        "エージェントは、行き先の pull request の本文に旧い版が置いた途中の目印の1行が残っていれば、題名と本文を書き直して目印の1行を外す。",
         "エージェントは行き先の pull request の番号を控える。"
       ]
     },
     {
-      "id": "P008",
-      "terminal": "end",
-      "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
+      "id": "P006",
+      "terminal": "abort",
+      "terminal_flow": "別の人が担当になっている",
+      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
-        "BASIC FLOW-4",
-        "既にあるpullrequestを使う-1",
-        "既にあるpullrequestを使う-2",
-        "BASIC FLOW-6",
-        "BASIC FLOW-7",
-        "題名と本文を書き直さない-1",
-        "題名と本文を書き直さない-2",
-        "BASIC FLOW-9"
-      ],
-      "steps": [
-        "エージェントは手元の変更を commit する。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "エージェントは commit を push する。",
-        "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
-        "CONDITION: NOT いま居る branch の open な pull request がまだ無い",
-        "エージェントは既にある pull request を行き先にする。",
-        "RESUME STEP 6",
-        "エージェントは、実装が終わっていれば、行き先の pull request のいまの本文を読む。",
-        "エージェントは VALIDATES THAT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている。",
-        "CONDITION: NOT 実装が終わっていて、読んだ本文に途中の目印の1行が残っている",
-        "エージェントは pull request の題名と本文を書き直さない。",
-        "RESUME STEP 9",
-        "エージェントは行き先の pull request の番号を控える。"
-      ]
-    },
-    {
-      "id": "P009",
-      "terminal": "abort",
-      "terminal_flow": "別の人が担当になっている",
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。",
-      "node_ids": [
-        "BASIC FLOW-1",
-        "BASIC FLOW-2",
         "別の人が担当になっている-1",
         "別の人が担当になっている-2",
         "別の人が担当になっている-3",
@@ -860,6 +864,7 @@
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
         "エージェントは commit を push しない。",
@@ -870,13 +875,14 @@
       ]
     },
     {
-      "id": "P010",
+      "id": "P007",
       "terminal": "abort",
       "terminal_flow": "担当を確かめられない",
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。issue に、担当を確かめられなかったことと commit の在りかの報告のコメントがある。報告のコメントは「担当が移った」と書いていない。issue の Status は blocked の遷移先である。",
+      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、担当を確かめられなかったことと commit の在りかの報告のコメントがある。報告のコメントは「担当が移った」と書いていない。issue の Status は blocked の遷移先である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
+        "BASIC FLOW-3",
         "担当を確かめられない-1",
         "担当を確かめられない-2",
         "担当を確かめられない-3",
@@ -885,6 +891,7 @@
       ],
       "steps": [
         "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
         "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
         "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
         "エージェントは commit を push しない。",
@@ -895,10 +902,37 @@
       ]
     },
     {
-      "id": "P011",
+      "id": "P008",
+      "terminal": "abort",
+      "terminal_flow": "受け入れ目標を達成できない",
+      "postcondition": "この run は pull request を作っていない。エージェントは目標を変えていない。commit は remote に載っている。issue に、達成できない目標と理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は目標をどうするかをコメントしてから Status を dispatch_state の選択肢へ戻す。",
+      "node_ids": [
+        "BASIC FLOW-1",
+        "BASIC FLOW-2",
+        "受け入れ目標を達成できない-1",
+        "受け入れ目標を達成できない-2",
+        "受け入れ目標を達成できない-3",
+        "受け入れ目標を達成できない-4",
+        "受け入れ目標を達成できない-5",
+        "受け入れ目標を達成できない-6"
+      ],
+      "steps": [
+        "エージェントは手元の変更を commit する。",
+        "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
+        "CONDITION: NOT 受け入れ目標を全部達成できる",
+        "エージェントは commit を push する。",
+        "エージェントは、push が通っていて open な pull request が無ければ、手元の置き場の判断票を issue へ貼る。",
+        "エージェントは、達成できない目標と理由と変えたい形を、報告のコメントとして issue へ書く。",
+        "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
+        "システムはカンバンの issue の Status に blocked の遷移先を書く。",
+        "ABORT"
+      ]
+    },
+    {
+      "id": "P009",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。エージェントは実装を終えている。pull request の本文に途中の目印は残っていない。",
+      "postcondition": "commit は remote に載っている。行き先の pull request が1本ある。pull request の本文に issue を閉じる行がある。pull request の本文に途中の目印は無い。",
       "node_ids": [
         "BASIC FLOW-1",
         "成果がworktreeの外にある-1",
@@ -918,7 +952,7 @@
       ]
     },
     {
-      "id": "P012",
+      "id": "P010",
       "terminal": "abort",
       "terminal_flow": "出し方が書かれていない",
       "postcondition": "pull request は出ていない。issue に理由の報告のコメントがある。issue の Status は blocked の遷移先である。利用者は WORKFLOW.md の本文に pull request の出し方を書いてから Status を dispatch_state の選択肢へ戻す。",
@@ -945,9 +979,9 @@
     }
   ],
   "coverage": {
-    "nodes_total": 39,
-    "nodes_covered": 39,
-    "edges_total": 42,
-    "edges_covered": 42
+    "nodes_total": 47,
+    "nodes_covered": 47,
+    "edges_total": 49,
+    "edges_covered": 49
   }
 }

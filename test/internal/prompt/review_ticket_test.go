@@ -68,7 +68,7 @@ func TestTemplate_実装レビューが収まったらdraftを必ず外させる
 	}
 	flow := false
 	for _, line := range strings.Split(body, "\n") {
-		if strings.Contains(line, `-- "収まった" --> P[`) {
+		if strings.Contains(line, `H --> P[`) {
 			flow = true
 			if !strings.Contains(line, "必ず外す") {
 				t.Errorf("流れ図の draft を外す段が「必ず外す」になっていません: %q", line)
@@ -76,7 +76,7 @@ func TestTemplate_実装レビューが収まったらdraftを必ず外させる
 		}
 	}
 	if !flow {
-		t.Error("流れ図に、実装レビューが収まったあとの段（P）がありません")
+		t.Error("流れ図に、pull request を作ったあとの段（P）がありません")
 	}
 }
 

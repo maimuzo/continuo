@@ -237,7 +237,7 @@ func buildCommentRequestPrompt(issueURL, marker string, escClosed bool) string {
 	// 書かせ直しは `review` で終えた run にも届く。下の見本だけを写すと、
 	// 人間が知りたい「レビューの結果と、pull request の状態」の節（スクリプトが出す）が報告から落ちる。
 	b.WriteString("報告の形は、スキル finishing-run の「runの終了を宣言する」の段4 のとおりです" +
-		"（開いた pull request があれば、段A のスクリプトが出す「レビューの結果と、pull request の状態」の節を置きます）。\n")
+		"（開いた pull request か、手元の置き場に実装の判断票があれば、段A のスクリプトが出す「レビューの結果と、pull request の状態」の節を置きます）。\n")
 	// **見本は囲みに入れ、中身を行頭から書く。**この文面は表示されず、文字列のまま届く。
 	// 字下げした見本をそのまま写すと、`DONE` の行が終わりと読まれず、後ろの `gh` まで本文に取り込まれて
 	// 何も投稿されないまま終了コード 0 で終わる（設計 5-3t）。
