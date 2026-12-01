@@ -2714,7 +2714,7 @@ continuo prompt --show --builtin | grep -c '<!-- continuo:progress -->'
 continuo prompt --show --builtin | grep -cF 'continuo-agent-procedures'
 ```
 
-**`1` 以上なら v0.3.0 以降で、入っています。**この指示はいまスキル「implementing-and-pushing」の「pull request を出す」（文面は「すぐこの issue の pull request を draft で作ります」に変わりました）にあり、`--show` には出ません。**下の行は叩かないでください**（v0.3.0 以降では、入っていても `0` が返ります）。
+**`1` 以上なら v0.3.0 以降で、入っています。**この指示はいまスキル「implementing-and-pushing」の「pull request を出す」（次の版で、実装レビューのあとに1回だけ作る形に変わりました）にあり、`--show` には出ません。**下の行は叩かないでください**（v0.3.0 以降では、入っていても `0` が返ります）。
 **`0` なら v0.2.1 以前です。次の行で確かめます。**
 
 ```bash

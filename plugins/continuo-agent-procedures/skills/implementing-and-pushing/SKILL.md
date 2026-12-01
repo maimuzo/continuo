@@ -77,7 +77,7 @@ git push -u origin HEAD
 ## worktree と branch は切り替えない
 
 - continuo が用意した worktree は消しません。片付けは continuo の仕事です。
-- 別の branch へ checkout したり、新しい branch を作ったりしません。切り替えると、次の巡回から continuo がこの issue に着手できなくなります（下の「pull request を出す」の段2 が remote にいまの branch と同じ名前の branch を作るのは、これに当たりません）。
+- 別の branch へ checkout したり、新しい branch を作ったりしません。切り替えると、次の巡回から continuo がこの issue に着手できなくなります。
 
 ### 別の branch を使うとき
 
@@ -139,7 +139,7 @@ CI の定義からは、テスト・lint・build の段だけを採ります。�
 分岐元の commit で確かめるときは、写しで行います（worktree は足しません）。自分の変更を含んだまま測らないために、分岐元の commit を checkout し、手元と同じ準備（依存の導入など）をしてから走らせます。準備できなければ除かずに止まって報告します。
 
 ```bash
-git fetch -q origin <分岐元>; B=$(mktemp -d)/base; git clone -q . "$B" && git -C "$B" checkout -q "$(git merge-base HEAD FETCH_HEAD)"
+git fetch -q origin <分岐元> && B=$(mktemp -d)/base && git clone -q "$(git rev-parse --show-toplevel)" "$B" && git -C "$B" checkout -q "$(git merge-base HEAD FETCH_HEAD)"; echo "B=$B"
 ```
 
 **待ち方。**turn の中で待ちます。バックグラウンドに置いたまま turn を終えません（continuo は処理が1つでも残っているあいだ turn が終わったとみなしません）。10分を超えるテストは、バックグラウンドで起動して出力をファイルへ書き、そのファイルを見るコマンドを10分以内ずつ終わるまで繰り返します。待つあいだも、途中経過とマージンを確かめます（「reporting-progress」）。

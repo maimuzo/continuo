@@ -460,3 +460,35 @@ func TestVerdictStore_状態の節は手元の判断票から出る(t *testing.T
 		t.Errorf("手元の絶対パスが出ています: %s", out)
 	}
 }
+
+// 目的: 開いた pull request が在るときの TO=issue が、issue へ貼らないことを固定する。
+//
+// 与える情報: 置き場に判断票が在り、pull request 7 が開いている。
+// 成功条件: 「貼るものがありません」で終わり、issue にコメントが増えない。
+func TestVerdictStore_開いたpullrequestが在ればissueへ貼らない(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	out, code := m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	if code != 0 || !strings.Contains(out, "貼るものがありません") || len(m.remote("issue")) != 0 {
+		t.Errorf("開いた pull request が在るのに issue へ貼っています（%d）: %s", code, out)
+	}
+}
+
+// 目的: pull request の判断票を読めないときに、二重に貼ったり、貼らずに移したりしないことを固定する。
+//
+// 与える情報: pull request に自分の判断票が在り、`gh api` が失敗する。
+// 成功条件: 非 0 で終わり、置き場のファイルが残る。
+func TestVerdictStore_読めないときは貼らずに止まる(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	writeFile(t, filepath.Join(st, "pr", "200.md"), strings.Replace(m.files("")["01.md"], "1周目", "0周目", 1))
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	writeFile(t, filepath.Join(st, "fail"), "api repos/o/r/issues/comments/200")
+	out, code := m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr")
+	if code == 0 || len(m.files("")) != 1 {
+		t.Errorf("読めないのに貼ったか、移しています（%d）: %s", code, out)
+	}
+}

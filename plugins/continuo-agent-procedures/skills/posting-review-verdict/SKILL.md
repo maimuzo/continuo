@@ -109,7 +109,7 @@ gh issue view <issue の番号> --repo <issue のリポジトリ> --json comment
 段0 と段5 は、「running-review-loop」の「レビューの回し方」の「毎周やること」の段の番号です。
 
 毎周の最初（レビュワーを走らせる前）に叩きます。1周目でも飛ばしません（前の試行が貼った判断票があれば、今回はその続きです）。
-探すのは、あなたが書いた判断票のうち、本文が2行の印で始まる最新の1件です（計画は `<!-- continuo:agent -->` と `<!-- design-review-result -->`、実装は `<!-- code-review-result -->` と `<!-- continuo:agent -->`）。**1行目だけで探しません。**同じアカウントで人間が貼った判断票に当たります。
+探すのは、本文が2行の印で始まる最新の1件です。計画の判断票はあなたが書いたもの、実装の判断票は、あなたが書いたものか、書いた人の立場が OWNER / MEMBER / COLLABORATOR のものです（計画は `<!-- continuo:agent -->` と `<!-- design-review-result -->`、実装は `<!-- code-review-result -->` と `<!-- continuo:agent -->`）。**1行目だけで探しません。**同じアカウントで人間が貼った判断票に当たります。
 
 ```bash
 sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/find-verdict.sh' \
@@ -123,7 +123,8 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/find-verdict.sh' \
 
 | 出た文 | すること |
 | --- | --- |
-| 「今回は1周目です」「今回は … 周目です」 | 出た `ID=` と `NO=` で段5 を叩きます |
+| 「今回は1周目です」「今回は … 周目です」 | 出た `ID=` と `NO=`（と `OWN=no`）で段5 を叩きます。`OWN=no` は、別のアカウントの判断票なので書き換えず、遷移表を写して新しく貼るという意味です。落とすと他人のコメントを書き換えます |
+| 「開いた pull request があります」（`TO=手元` のとき） | `publish-verdict.sh TO=pr` を叩いてから、`TO=` を付けず `PR=<番号>` で段0 をやり直します |
 | 「遷移表を読めません」 | 出た `ID=` と、あなたが数えている今回の周の番号で段5 を叩きます |
 | 「判断票を探せませんでした」 | **段5 へ進みません。**前の判断票が無いのではなく、探せなかっただけです。1周目として貼ると、続きが別のコメントに分かれ、周の番号も1に戻ります。`PR=` と `PRREPO=` を確かめてもう一度叩き、それでも出るなら「finishing-run」の「runの終了を宣言する」の報告の `### 詳細` に書いて `CONTINUO-STATUS: blocked` で止まります |
 
@@ -133,7 +134,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/find-verdict.sh' \
 
 ### 段5. 判断票を貼る
 
-**囲みの中身を、1回の Bash の呼び出しでそのまま叩きます。**書き換えるのは、`ID=` と `NO=` の右と、3つのヒアドキュメントの中身だけです（実装の判断票では `KIND=` と `PR=` も。別のリポジトリへ出したときは `PRREPO=` も、段0 と同じ値に）。山括弧の `<issue の URL>` と `<issue のリポジトリ>` は、システムプロンプトの「この issue の値」で埋めます。
+**囲みの中身を、1回の Bash の呼び出しでそのまま叩きます。**書き換えるのは、`ID=` と `NO=` の右と、3つのヒアドキュメントの中身だけです（段0 が `OWN=no` を出したら足し、`TO=手元` のときはそれも足します）（実装の判断票では `KIND=` と `PR=` も。別のリポジトリへ出したときは `PRREPO=` も、段0 と同じ値に）。山括弧の `<issue の URL>` と `<issue のリポジトリ>` は、システムプロンプトの「この issue の値」で埋めます。
 
 | ヒアドキュメント | 中身 |
 | --- | --- |
@@ -199,7 +200,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/post-verdict.sh' \
 
 | 出た文 | すること |
 | --- | --- |
-| 「前の判断票へ書き足しました」「新しく1件貼りました」 | 次へ進みます |
+| 「前の判断票へ書き足しました」「新しく1件貼りました」「手元の置き場へ書きました」 | 次へ進みます |
 | 「NO= に今回の周の番号を書いてから」 | `NO=` を直して、もう一度叩きます |
 | 「引数を直して、もう一度叩いてください」 | 括弧の中の理由のとおりに引数を直して、もう一度叩きます。このときは何も読まず、何も書いていません |
 | 「貼れませんでした」 | 「finishing-run」の「runの終了を宣言する」の報告の `### 詳細` に書き、`CONTINUO-STATUS: blocked` で止まります |
@@ -250,7 +251,7 @@ CI が数える条件は、目印が1行目にあることと、投稿者がこ�
 | 開いた pull request がまだ無い | `TO=手元`。段0 が出す `ID=` は置き場のファイルの番号です |
 | 開いた pull request が在る | 先に `publish-verdict.sh TO=pr` を叩き（「貼るものがありません」なら何も起きません）、`TO=` を付けず `PR=<番号>` で、今までどおり pull request へ書き足します |
 | 数え直すとき | 段0 を飛ばし、`ID=` を空のまま `NO=1` で叩きます |
-| push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、3つのスクリプト（find・post・publish）に同じ値で足します |
+| push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、4つのスクリプト（find・post・publish・「finishing-run」の review-status）に同じ値で足します。`TO=手元` の find と review-status も、置き場を整理します（古くなったファイルを `superseded/` へ移し、issue の新しい判断票を取り込みます） |
 
 判断票には、いつ始めた系列かの印（`<!-- continuo:verdict-series … -->`）がスクリプトで入ります。手で書き足したり、消したりしません。段0 が、置き場・issue・開いた pull request の3つのうちいちばん新しいものを自動で選びます。
 
@@ -279,7 +280,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh
 
 - push できなかったとき（担当が移った・担当を確かめられない・push が断られた・成果が worktree の外）は貼りません。未 push のコードの判断票が残ると、別の機械が違うコードの続きを数えます。
 - issue の公開範囲がコードのリポジトリより広いときは、件数だけを貼ります（スクリプトがそうします）。
-- 開いた pull request が在るときは貼りません（判断票は pull request に在ります）。「貼るものがありません」が出ます。
+- 開いた pull request が在るときは貼りません（判断票は pull request へ `TO=pr` で貼ります）。「貼るものがありません」が出ます。
 - 突然止まったとき・continuo が止めたときは、件数の行しか残らず、レビューはやり直しになります。
 
 ### 貼ったら、検査を回し直す

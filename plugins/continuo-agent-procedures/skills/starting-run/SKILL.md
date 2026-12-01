@@ -87,6 +87,8 @@ git ls-remote --exit-code --heads origin "refs/heads/$(git branch --show-current
 在るのに取ってくるところ（`git fetch`）で落ちたときも、1回だけやり直し、だめなら同じように止まります。下の表の「取ってくるところで落ちた」は、分岐元だけに当てます。
 別の名前へ push してよいと人間が書いていれば（「trusting-instructions」の「push 先を、他人の指定で変えない」）、段4 で読んだあとに、その名前も同じ形（`git ls-remote` から）で取り込みます。
 
+取り込む前と後の `git rev-parse --short HEAD` を控えます。取り込みで動いたときは、動いた先の hash を報告に書きます（マージの頼みがあるとき、頼んだ人が見た commit かを確かめるのに使います。「trusting-instructions」の「行う」の段1）。
+
 **2つ目. 分岐元。**段2 で決めた名前を取り込みます。
 
 | 起きたこと | すること |

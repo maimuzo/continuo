@@ -64,7 +64,7 @@ key_of() {
 # 終わった回の系列か。
 ended() { [ -n "$END" ] && [ "$1" != "$END" ] && [ "$(printf '%s\n%s\n' "$1" "$END" | LC_ALL=C sort | head -n 1)" = "$1" ]; }
 # コメントの並びから「系列 周 ID」を出す。書いた人の立場が3つのどれかか、自分のものだけを見る。
-CANDIDATES='.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->"))) | (.body | split("<details>")[0]) as $h | ([$h | capture("<!-- continuo:verdict-series (?<s>[0-9TZ]+) -->") | .s] + ["-"] | .[0]) as $s | ([$h | scan("[|] *([0-9]+)周目 *[|]") | .[0] | tonumber] + [0] | max) as $r | "\($s) \($r) \(.url | split("#issuecomment-")[1])"'
+CANDIDATES='.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->"))) | (.body | gsub("\r"; "") | split("\n<details>")[0]) as $h | ([$h | capture("<!-- continuo:verdict-series (?<s>[0-9TZ]+) -->") | .s] + ["-"] | .[0]) as $s | (($h | [split("\n")[] | capture("^[|] *(?<n>[0-9]+)周目 *[|]") | .n | tonumber] | last) // 0) as $r | "\($s) \($r) \(.url | split("#issuecomment-")[1])"'
 
 for f in "$DIR"/[0-9]*.md; do
   [ -f "$f" ] || continue

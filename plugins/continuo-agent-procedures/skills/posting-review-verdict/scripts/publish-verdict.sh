@@ -7,7 +7,7 @@
 #
 #   TO=pr     開いた pull request へ、置き場のファイルを古い順に貼り、貼り終えたものを published-<番号>/ へ移す。
 #             同じ本文の判断票が既に在れば、貼らずに移す。1つでも貼れなければそこで止まり、非 0 で終わる
-#   TO=issue  issue へ、前に貼ったときから周の進んだファイルだけを、新しいコメントで貼る（書き換えない）。
+#   TO=issue  開いた pull request が無いときだけ。issue へ、前に貼ったときから周の進んだファイルだけを、新しいコメントで貼る（書き換えない）。
 #             issue の公開範囲がコードのリポジトリ（PRREPO）より広いか読めないときは、件数の表だけを貼る
 #   PRREPO=   pull request を出すリポジトリ。省くか空なら ISSUE_REPO と同じ
 #   HEAD=     push 先の branch の名前。省くか空なら、いまの branch
@@ -82,9 +82,11 @@ if [ "$TO" = pr ]; then
   mkdir -p "$DIR/published-$OPENPR" || { echo "貼れませんでした（置き場に書けません）"; exit 1; }
   for n in $FILES; do
     sed -e 's/[[:space:]]*$//' "$DIR/$n.md" | awk '{ l[NR] = $0 } NF { last = NR } END { for (i = 1; i <= last; i++) print l[i] }' > "$TMP"
+    if [ ! -s "$TMP" ]; then echo "貼れませんでした（ファイル $n を読めません。残りは置き場に在ります）"; exit 1; fi
     dup=
     for id in $IDS; do
-      gh api "repos/$PRREPO/issues/comments/$id" --jq .body 2>/dev/null | tr -d '\r' | sed -e 's/[[:space:]]*$//' \
+      RAW=$(gh api "repos/$PRREPO/issues/comments/$id" --jq .body 2>/dev/null) || { echo "貼れませんでした（pull request の判断票 $id を読めず、二重に貼らないか確かめられません）"; exit 1; }
+      printf '%s\n' "$RAW" | tr -d '\r' | sed -e 's/[[:space:]]*$//' \
         | awk '{ l[NR] = $0 } NF { last = NR } END { for (i = 1; i <= last; i++) print l[i] }' > "$NEWEST"
       if cmp -s "$TMP" "$NEWEST"; then dup=1; break; fi
     done
@@ -96,6 +98,11 @@ if [ "$TO" = pr ]; then
     [ ! -f "$DIR/$n.issued" ] || mv "$DIR/$n.issued" "$DIR/published-$OPENPR/$n.issued"
   done
   echo "貼りました（$COUNT 件。pull request ${OPENPR}）"
+  exit 0
+fi
+
+if [ -n "$OPENPR" ]; then
+  echo "貼るものがありません（開いた pull request ${OPENPR} が在ります。TO=pr で貼ります）"
   exit 0
 fi
 

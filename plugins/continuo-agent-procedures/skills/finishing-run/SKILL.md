@@ -87,7 +87,7 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq
 実装の commit が在るときだけ行います（計画の確認で止まるときは飛ばします）。順は、push → 判断票 → 報告です。
 
 1. 「implementing-and-pushing」の「commit して push する」のとおり push します
-2. push できていて、実装レビューの判断票が手元の置き場に在れば、「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」のとおり issue へ貼ります。push できなければ貼りません
+2. push できていて、開いた pull request が無く、実装レビューの判断票が手元の置き場に在れば（`ls "$(git rev-parse --absolute-git-dir)/continuo-review-verdicts"/*.md`）、「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」のとおり issue へ貼ります。push できなければ貼りません
 
 ### 段4. 何をしたかを issue へ書く
 
@@ -99,7 +99,7 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq
 
 この branch の開いた pull request があるとき（下の確かめの1つ目のコマンドが何かを出したとき）、または手元の置き場に実装の判断票が在るときは、`review` でも `blocked` でも、受け入れ目標の節の直後に「レビューの結果と、pull request の状態」の節を置きます。人間が知りたいのは、レビューが収まったか・周ごとの件数・draft か・マージできるか・閉じるまでに何が残っているかで、「レビューに回しました」ではありません。中身はスクリプトが GitHub から読んで出すので、あなたが記憶から書き写しません。
 
-開いた pull request が無くても、実装レビューの判断票が手元の置き場に在れば（上の段3の2 の2番で貼ったとき）、同じ節を置きます。段A を `PR=` を空のまま `TO=手元` を足して叩きます。どちらも無いときは段A を飛ばします。
+開いた pull request が無くても、実装レビューの判断票が手元の置き場に在れば（issue へ貼れなかったときも）、同じ節を置きます。段A を `PR=` を空のまま `TO=手元` を足して叩きます（別の名前・別のリポジトリへ出す run では `HEAD=` と `PRREPO=` も足します。検査は待ちません）。どちらも無いときは段A を飛ばします。
 
 実装の commit が在って pull request が無いときの報告には、次も `### 詳細` に書きます。判断票の中身そのものは書かず、判断票のコメントの URL を書きます。
 
@@ -238,7 +238,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/finishing-run/scripts/add-closes-line.sh' '<issue
 | pull request の URL（`gh pr edit` が出したもの） | 足しました。次へ進みます |
 | 「PR の本文を読めませんでした。書き換えていません」 | 書き戻していません。そのことを応答に書きます |
 
-**読めたことを確かめずに `gh pr edit` を叩かないでください。**本文が足した1行だけになり、`Closes #<issue の番号>` と説明が消えます。本文の書き直しの決まりは「finishing-pull-request」の「段4. 実装が終わったら、題名と本文を書き直す」にあります。
+**読めたことを確かめずに `gh pr edit` を叩かないでください。**本文が足した1行だけになり、`Closes #<issue の番号>` と説明が消えます。本文の書き直しの決まりは「finishing-pull-request」の「段4. 途中の目印が残っていたら、題名と本文を書き直す」にあります。
 
 ### どの issue へ説明を書くか
 

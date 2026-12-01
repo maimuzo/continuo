@@ -14827,7 +14827,7 @@ push できる状態のときだけ**である。
 **採る形。**当時は `builtin.md` の作業の手順の中に `## 3-5. pull request を出す` を置いた。
 **ここは組み込みの前半である**（目印の行より上）。**本文より前に読まれる。**
 **`## 3-7. 終わりを書く`（表明の1行）より前に置く。**後ろだと、`review` を出したあとに目に入る。
-**いまはスキル [implementing-and-pushing](../../plugins/continuo-agent-procedures/skills/implementing-and-pushing/SKILL.md) の「pull request を出す」（段1・段2）と、スキル [finishing-pull-request](../../plugins/continuo-agent-procedures/skills/finishing-pull-request/SKILL.md)（題名と本文を書き直す・draft を外す）にある**（issue #288）。フローチャートでは H（push して draft の pull request を作る）・P の箱が、表明の1行（L の箱）より前に来る。
+**いまはスキル [implementing-and-pushing](../../plugins/continuo-agent-procedures/skills/implementing-and-pushing/SKILL.md) の「pull request を出す」（段0〜段3）と、スキル [finishing-pull-request](../../plugins/continuo-agent-procedures/skills/finishing-pull-request/SKILL.md)（判断票を貼る・draft を外す・旧い版の途中の本文を書き直す）にある**（issue #288）。フローチャートでは H（push して draft の pull request を作る）・P の箱が、表明の1行（L の箱）より前に来る。
 
 | 何を書くか | なぜ |
 | --- | --- |
@@ -15506,7 +15506,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | 段0・段1 で PR を作らずに止まるときも、結びつけてから push する | **採らない。**PR ができないまま issue に branch のリンクが残り、次の着手で continuo がその branch を worktree の起点にする（限界の1つ目）。結びつけずに push し、報告の「残り」で人間に知らせる |
 | 2つ目を別の名前の branch で出す（前の決まり） | **採らない。**次の run はいまの branch 名で PR を探すので見つけられず、3つ目を作る |
 
-**この節の文面を直すときは、スキル writing-comments-for-humans・implementing-and-pushing・finishing-run・finishing-pull-request・starting-run・reporting-progress・trusting-instructions・writing-plan・posting-review-verdict と plugin `continuo-issue-comments` も同時に直す。**スクリプトの条件は [test/internal/prompt/link_branch_test.go](../../test/internal/prompt/link_branch_test.go) が偽の gh と git で見張る。
+**この節の文面を直すときは、スキル writing-comments-for-humans・implementing-and-pushing・finishing-run・finishing-pull-request・starting-run・reporting-progress・trusting-instructions・writing-plan・posting-review-verdict と plugin `continuo-issue-comments` も同時に直す。**（結びつけのスクリプトとその検査は、5-3zf で消した）
 
 ### 5-3zb. issue と pull request を URL で指させる
 
@@ -15625,7 +15625,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 | **着手のときの取り込み** | remote の同じ名前の branch（`git ls-remote` で確かめる）を、分岐元より先に取り込む。条件は付けない。確かめられないときは途中のコードなしで進まない。衝突の扱いは分岐元と同じ。continuo が作る worktree は途中のコードを持たず、取り込まずに push すると `non-fast-forward` で断られた（issue #365 の測定） |
 | **手元のテスト** | 探す順は、このプロジェクトの決まり → リポジトリの文書 → CI の定義（テスト・lint・build の段だけ）。赤いままで pull request を作らない。この機械で走らせられないものと、分岐元でも同じ文面で赤いものだけ、判断票に理由を書いて除く |
 | **判断票の置き場** | `git rev-parse --absolute-git-dir` の下の `continuo-review-verdicts/`。pull request のコメントと同じ本文を1コメント1ファイルで持つ。`TO=手元` を明示したときだけ使い、`PR=` の空は今までどおり断る（書き忘れの守り） |
-| **新旧の決め方** | 判断票に系列の印（`<!-- continuo:verdict-series … -->`。作った時刻）を入れ、（系列、最後の周の番号）の大きいものを正とする。同じなら 開いた pull request → 置き場 → issue。正より古い置き場のファイルは `superseded/` へ移し、貼らない。この branch の最後に終わった pull request より前の系列は使わない。スクリプト `verdict-sync.sh` が1か所で決める |
+| **新旧の決め方** | 判断票に系列の印（`<!-- continuo:verdict-series … -->`。作った時刻）を入れ、（系列、最後の周の番号）の大きいものを正とする。同じなら 開いた pull request → 置き場 → issue。正が開いた pull request か issue のものなら、正より古い置き場のファイルは `superseded/` へ移し、貼らない（正が置き場なら、数え直し前の系列のファイルも順に貼る）。この branch の最後に終わった pull request より前の系列は使わない。スクリプト `verdict-sync.sh` が1か所で決める |
 | **完成時・止まるとき** | `publish-verdict.sh TO=pr` が置き場の判断票を全部貼り、貼り終えるまで draft を外さない。止まるときは push のあと `TO=issue` が issue へ新しく1件貼る（1行目 `<!-- code-review-result -->`）。push できなければ貼らない。issue の公開範囲がコードのリポジトリより広いときは件数の表だけ |
 | **計画の前の判定** | 頼まれていない2つ目の pull request なら、計画の前に止まる。release などの使える頼み・答えるだけの頼み・成果が worktree の外には当てない |
 | **結びつけ** | `link-branch.sh` を消した。向け先が既定でない pull request では、結びつけてもつながらなかった（測定） |
@@ -15645,6 +15645,8 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 **限界。**
 
 - 突然止まったとき・担当外し・待ち上限・人間の Status 変更で continuo が止めたときは、件数しか残らず、レビューはやり直しになる。切り上げの文面（`writeMarginCutContinuation`）だけで切り上げた run も判断票を残さない
+- 系列の時刻は機械の時計で決めるので、時計が進んだ機械の系列は、終わった pull request より後に見えて捨てられない。ふだんは、見えている最新の系列より必ず後にして補う
+- マージの頼みがあるとき、着手時に取り込んだ commit は、頼みより前の報告に書かれた hash でなければ確認の節で訊く（trusting-instructions）
 - 公開範囲が違うと、件数だけが機械をまたぐ。置き場に書けない権限の設定では止まって報告する
 - 終わった pull request の branch が remote に残っていると、取り消されたコードも取り込まれる。消してよければ remote の branch を消す
 - 完成のあとに CI が赤くなったときは、人間が Ready へ戻して直させる

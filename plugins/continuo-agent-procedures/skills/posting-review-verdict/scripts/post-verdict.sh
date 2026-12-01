@@ -29,7 +29,7 @@
 #   前の判断票へ書き足せないので、遷移表を写して新しく1件貼りました  終了コード 0
 #   新しく1件貼りました（N周目から）                            終了コード 0
 #   NO= に今回の周の番号を書いてから、もう一度叩いてください       終了コード 1
-#   手元の置き場へ書きました（…）                               終了コード 0（TO=手元 のとき）
+#   手元の置き場へ書きました（…）                               終了コード 0（TO=手元 のとき。続けて上のどれか1行も出る）
 #   貼れませんでした                                            終了コード 1
 #   引数を直して、もう一度叩いてください（…）                    終了コード 2（何も読まず、何も書いていない）
 
@@ -98,8 +98,8 @@ if [ "$KIND" = 実装 ]; then
 else
   M1='<!-- continuo:agent -->'; M2='<!-- design-review-result -->'; TITLE='# レビューの判断票（計画）'
 fi
-# 実装の判断票を新しく始めるときの系列（1周目と数え直し）。開いた pull request が在る間も同じ印を付ける。
-# 見えている最新の系列（MAX）より必ず後にする。
+# 実装の判断票を新しく始めるときの系列（1周目と数え直し）。TO=手元 では、見えている最新の系列（MAX）より必ず後にする。
+# pull request へ新しく貼るときは、いまの時刻をそのまま使う（find-verdict.sh は最後の1件を採るので、時計のずれでは狂わない）。
 DIR=
 MAX=-
 SYNC=
@@ -111,7 +111,7 @@ if [ -n "$TO" ]; then
   SYNC=$(sh "$(dirname "$0")/verdict-sync.sh" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" HEAD="$HEAD" | tail -n 1)
   case "$SYNC" in
     'OPENPR= '*) MAX=${SYNC##* MAX=} ;;
-    OPENPR=*) echo "引数を直して、もう一度叩いてください（開いた pull request があります。TO= を付けず PR= を書きます）"; exit 2 ;;
+    OPENPR=*) echo "引数を直して、もう一度叩いてください（開いた pull request があります。publish-verdict.sh TO=pr を叩いてから、TO= を付けず PR= を書いて段0 からやり直します）"; exit 2 ;;
     *) echo "貼れませんでした（${SYNC#ERR }）"; exit 1 ;;
   esac
 fi
@@ -183,8 +183,8 @@ case "$ID" in
   *)
     if [ -n "$TO" ]; then
       if ! cat "$DIR/$(awk -v n="$ID" 'BEGIN { printf "%02d", n }').md" > "$OLD" 2>/dev/null; then
-        echo "貼れませんでした（置き場に ID= のファイルがありません。段0 からやり直してください）"
-        exit 1
+        echo "引数を直して、もう一度叩いてください（置き場に ID= のファイルがありません。段0 から叩き直します）"
+        exit 2
       fi
     else
       gh api "repos/$REPO/issues/comments/$ID" --jq .body | tr -d '\r' | sed '/[^[:space:]]/,$!d' > "$OLD"

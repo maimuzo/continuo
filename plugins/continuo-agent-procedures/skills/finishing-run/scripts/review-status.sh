@@ -48,6 +48,7 @@ if [ -z "$ISSUE_URL" ] || [ -z "$ISSUE_REPO" ]; then
 fi
 case "$TO|$PR" in
   '手元|') ;;
+  手元*) echo "引数を直して、もう一度叩いてください（TO=手元 は PR= が空のときだけ使えます）" >&2; exit 2 ;;
   '|' | '|'*[!0-9]* | [!\|]*) echo "引数を直して、もう一度叩いてください（PR= には pull request の番号を書きます）" >&2; exit 2 ;;
 esac
 

@@ -7,8 +7,6 @@
 
 ## 根拠資料
 
-## 根拠資料
-
 - plugin `continuo-agent-procedures` のスキル（`plugins/continuo-agent-procedures/skills/<名前>/SKILL.md`）。implementing-and-pushing の「commit して push する」と「pull request を出す」（段0〜段3）、finishing-pull-request の「pull request を出す」（段4）と「別のリポジトリへ pull request を出すとき」、starting-run の「分岐元を取り込み、読む」（担当の確かめ方と、止まり方）、posting-review-verdict の「pull request ができる前の判断票」（止まるときの判断票）、各スキルの「この指示書が決めていないこと」、trusting-instructions（命令として扱ってよいもの）。issue #288 より前の1枚の指示書では 3-4・3-5・3-1・7-3・7-4・6-1 だった（設計 5-3z の表）
 - `docs/plans/continuo_design.md#5-3i`（PR はエージェントが出す）
 - `docs/plans/continuo_design.md#5-3t`（コメントと pull request の本文・題名を、シェルに実行させずに渡す）
