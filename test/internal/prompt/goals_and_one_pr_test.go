@@ -85,7 +85,7 @@ func TestGoals_見本が目標の節を印のあとに置く(t *testing.T) {
 // 成功条件: 途中経過の1行の形と、まとめて直したときの review と blocked の見本の行が在ること。
 func TestGoals_途中経過とまとめて直したときの報告にも書かせる(t *testing.T) {
 	progress := skillText(t, "reporting-progress")
-	if !strings.Contains(progress, "<いま何をしているか>。push した先端: <この run で push した先端の短い hash。取り込んだだけの commit は書かない。push していなければ「無し」>。実装レビューの周ごとの件数: <1周目 C/H/M/L、2周目 …。まだ無ければ「無し」>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>") {
+	if !strings.Contains(progress, "<いま何をしているか>。push した先端: <この run で push した先端の短い hash を全部。取り込んだだけの commit は書かない。push していなければ「無し」>。実装レビューの周ごとの件数: <1周目 C/H/M/L、2周目 …。まだ無ければ「無し」>。受け入れ目標「<目標を全部短く並べる>」のうち「<いまの作業が寄与するもの>」に寄与。残りの作業: <進める順に、誰の番かを添えて>。人間が次にすること: <無ければ「ありません」>") {
 		t.Error("reporting-progress に、途中経過の1行の形がありません。途中経過だけを読んでも目標と残りが分かりません")
 	}
 	finishing := skillText(t, "finishing-run")

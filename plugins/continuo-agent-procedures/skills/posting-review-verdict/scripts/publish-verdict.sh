@@ -81,9 +81,9 @@ COUNT=0
 
 if [ "$TO" = pr ]; then
   if [ -z "$OPENPR" ]; then echo "貼れませんでした（開いた pull request がありません）"; exit 1; fi
-  # 自分が貼った判断票の ID。前に貼ったあと、移す前に落ちたときに、二重に貼らないため。
+  # 既に貼られた判断票の ID（自分のものか、立場が3つのどれか）。前に貼ったあと、移す前に落ちたときに、二重に貼らないため。
   IDS=$(gh pr view "$OPENPR" --repo "$PRREPO" --json comments \
-    --jq '.comments[] | select(.viewerDidAuthor and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->"))) | .url | split("#issuecomment-")[1]') \
+    --jq '.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->"))) | .url | split("#issuecomment-")[1]') \
     || { echo "貼れませんでした（gh pr view が失敗しました）"; exit 1; }
   mkdir -p "$DIR/published-$OPENPR" || { echo "貼れませんでした（置き場に書けません）"; exit 1; }
   for n in $FILES; do

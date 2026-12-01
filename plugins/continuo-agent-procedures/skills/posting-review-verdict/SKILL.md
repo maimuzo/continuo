@@ -132,7 +132,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/find-verdict.sh' \
 
 出た番号（遷移表の最後の行の番号に1を足したもの）で、レビュワーへ渡す「何周目か」（「briefing-subagents」）と、「running-review-loop」の「レビューの回し方」の「何周回すか」を数えます。
 
-人間が方針を変えて数え直すとき（「running-review-loop」の「レビューの回し方」の「何周回すか」）だけは、段0 を飛ばし、段5 を `ID=` を空のまま `NO=1` で叩いて、判断票を新しく1件にします。前の判断票の遷移表に、区切りの行を足しません。
+人間が方針を変えて数え直すとき（「running-review-loop」の「レビューの回し方」の「何周回すか」）だけは、段0 を飛ばし、段5 を `ID=` を空のまま `NO=1`（`TO=手元` のときは `RESET=1` も）で叩いて、判断票を新しく1件にします。前の判断票の遷移表に、区切りの行を足しません。
 
 ### 段5. 判断票を貼る
 
@@ -253,7 +253,7 @@ CI が数える条件は、目印が1行目にあることと、投稿者がこ�
 | 開いた pull request がまだ無い | `TO=手元`。段0 が出す `ID=` は置き場のファイルの番号です |
 | 開いた pull request が在る | 先に `publish-verdict.sh TO=pr` を叩き（「貼るものがありません」なら何も起きません）、`TO=` を付けず `PR=<番号>` で、今までどおり pull request へ書き足します |
 | 数え直すとき | 段0 を飛ばし、`ID=` を空のまま `NO=1 RESET=1` で叩きます（pull request へ書くときは `RESET=1` は要りません） |
-| push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、4つのスクリプト（find・post・publish・「finishing-run」の review-status）に同じ値で足します。`TO=手元` の find と review-status も、置き場を整理します（古くなったファイルを `superseded/` へ移し、issue の新しい判断票を取り込みます） |
+| push 先が別の名前・別のリポジトリ | `HEAD=<別の名前>` と `PRREPO=<出した先>` を、4つのスクリプト（find・post・publish・「finishing-run」の review-status）に同じ値で足します。公開範囲の守り（下の「止まるとき」）は `PRREPO=` で比べるので、別のリポジトリへ出すときは必ず書き換えます。途中で人間の指示により push 先が変わったら、最初の段0（find）だけに `RETARGET=1` を足します（書き忘れのときは足しません。違う値のまま叩くと止まります）。`TO=手元` の find と review-status も、置き場を整理します（古くなったファイルを `superseded/` へ移し、issue の新しい判断票を取り込みます） |
 
 段0・段5・publish は毎回、公開された判断票（開いた pull request の最後の1件。無ければ issue の最後の1件）を読み、手元の置き場がそこから続いていれば手元を、続いていなければ公開されたものを正にします（続いていない置き場のファイルは `superseded/` へ移り、貼られません）。手で置き場のファイルを動かしません。
 
@@ -283,7 +283,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh
 
 - 出た文は「貼りました」か「貼るものがありません」（次へ進みます）・「貼れませんでした」（1回だけやり直し、同じなら報告に書いてそのまま止まります）です。
 - push できなかったとき（担当が移った・担当を確かめられない・push が断られた・成果が worktree の外）は貼りません。未 push のコードの判断票が残ると、別の機械が違うコードの続きを数えます。
-- issue の公開範囲がコードのリポジトリより広いときは、件数だけを貼ります（スクリプトがそうします）。
+- 別のリポジトリへ出し、issue の公開範囲がそのリポジトリより広いときは、件数だけを貼ります（スクリプトが `PRREPO=` と比べてそうします。書き換え忘れると全文が貼られます）。
 - 開いた pull request が在るときは貼りません（判断票は pull request へ `TO=pr` で貼ります）。「貼るものがありません」が出ます。
 - 突然止まったとき・continuo が止めたときは、件数の行しか残らず、レビューはやり直しになります。
 
@@ -291,7 +291,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/posting-review-verdict/scripts/publish-verdict.sh
 
 レビュー結果を数える検査は、pull request の `opened` / `synchronize` / `reopened` / `ready_for_review` でしか走りません。コメントを貼っても回り直さず、赤いままになります。
 
-「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外は段1から行います。**pull request が開いている run では、周ごとではなく、収まったあとに1回だけ行います**（周のあいだは、検査を回し直しません。判断票は毎周、書き足します）。pull request ができる前の周では、叩く相手がないので行いません。
+「finishing-pull-request」の「収まったら draft を外す」で `gh pr ready` が成功したときは、それが `ready_for_review` を起こすので、段1と段2は要りません。それ以外は段1から行います。**pull request が開いている run では、周ごとではなく、収まったあとに1回だけ行います**（周のあいだは、検査を回し直しません。判断票は毎周、書き足します）。収まったあとの push（`synchronize`）で検査が回ったなら、判断票は数え終わっているので、回し直しません。pull request ができる前の周では、叩く相手がないので行いません。
 
 段1. 回し直す run を選びます。
 

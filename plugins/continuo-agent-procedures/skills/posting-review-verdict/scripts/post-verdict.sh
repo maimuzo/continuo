@@ -159,7 +159,7 @@ next_file() {
   awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }'
 }
 # 置き場のファイルを、同じディレクトリの一時ファイルから差し替える。
-put_file() { t=$(mktemp "$DIR/.put.XXXXXX") && cat "$NEW" > "$t" && mv "$t" "$DIR/$1.md"; }
+put_file() { t=$(mktemp "$DIR/.put.XXXXXX" 2>/dev/null) && cat "$NEW" > "$t" && mv "$t" "$DIR/$1.md"; }
 post() {
   if [ -n "$TO" ]; then
     f=$(next_file)

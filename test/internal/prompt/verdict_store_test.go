@@ -637,3 +637,46 @@ func TestVerdictStore_書き忘れで置き場を壊さない(t *testing.T) {
 		t.Errorf("残りが在るのに pull request へ書いています（%d）: %s", code, out)
 	}
 }
+
+// 目的: 人間の指示で push 先が本当に変わったとき、RETARGET=1 で置き場を続けられることを固定する。
+//
+// 与える情報: 既定の branch で1周書いた置き場。HEAD=other に変わる。
+// 成功条件: RETARGET=1 を付けた段0 は2周目と出し、そのあとは HEAD=other で付けなくても続けられる。
+func TestVerdictStore_push先が変わっても続けられる(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	find := func(extra ...string) string {
+		out, _ := m.run("posting-review-verdict/scripts/find-verdict.sh", append([]string{"KIND=実装", "PR=", "TO=手元"}, extra...)...)
+		return out
+	}
+	if out := find("HEAD=other"); !strings.Contains(out, "RETARGET=1") {
+		t.Fatalf("直し方が分かりません: %s", out)
+	}
+	if out := find("HEAD=other", "RETARGET=1"); !strings.Contains(out, "今回は 2 周目です") {
+		t.Fatalf("RETARGET=1 で続けられません: %s", out)
+	}
+	if out := find("HEAD=other"); !strings.Contains(out, "今回は 2 周目です") {
+		t.Errorf("控えが替わっていません: %s", out)
+	}
+}
+
+// 目的: 公開された判断票を人が消しても、手元の続きを捨てないことを固定する。
+//
+// 与える情報: 1周目と2周目を別のコメントで issue へ貼り、手元で3周目まで書いたあと、2つ目のコメントが消える。
+// 成功条件: 段0 は4周目と出し、手元のファイルは残る。
+func TestVerdictStore_公開された判断票が消えても手元を捨てない(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	m.post("| 0 | 1 | 0 | 0 |")
+	m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	m.post("| 0 | 1 | 0 | 0 |")
+	if err := os.Remove(filepath.Join(st, "issue", "102.md")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := m.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元"); !strings.Contains(out, "今回は 4 周目です") {
+		t.Errorf("手元の続きを捨てています: %s %v", out, m.files(""))
+	}
+}

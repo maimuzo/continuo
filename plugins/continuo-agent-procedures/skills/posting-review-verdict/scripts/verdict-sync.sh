@@ -7,6 +7,7 @@
 #
 #   PRREPO=  pull request を出すリポジトリ。省くか空なら ISSUE_REPO と同じ
 #   HEAD=    push 先の branch の名前。省くか空なら、いまの branch
+#   RETARGET=1  人間の指示で push 先（PRREPO か HEAD）が本当に変わったとき。控えを新しい値に替える
 #
 # 置き場は、worktree の git の管理ディレクトリの continuo-review-verdicts/ である（commit に混ざらない）。
 #   <番号>.md          pull request のコメントと同じ本文（1コメント1ファイル）
@@ -32,12 +33,14 @@ PRREPO=
 ISSUE_URL=
 ISSUE_REPO=
 HEAD=
+RETARGET=
 for a in "$@"; do
   case "$a" in
     PRREPO=*) PRREPO=${a#PRREPO=} ;;
     ISSUE_URL=*) ISSUE_URL=${a#ISSUE_URL=} ;;
     ISSUE_REPO=*) ISSUE_REPO=${a#ISSUE_REPO=} ;;
     HEAD=*) HEAD=${a#HEAD=} ;;
+    RETARGET=*) RETARGET=${a#RETARGET=} ;;
     *) echo "ERR 知らない引数があります: ${a%%=*}"; exit 0 ;;
   esac
 done
@@ -74,7 +77,7 @@ next_file() {
   n=$(ls "$DIR" "$DIR/superseded" "$DIR"/published-* 2>/dev/null | sed -n 's/^\(.*-\)\{0,1\}\([0-9][0-9]*\)\.md$/\2/p' | sort -n | tail -n 1)
   awk -v n="${n:-0}" 'BEGIN { printf "%02d", n + 1 }'
 }
-put_state() { printf '%s\n' "$2" > "$DIR/.state.tmp" && mv "$DIR/.state.tmp" "$DIR/$1" || fail "判断票の置き場に書けません"; }
+put_state() { printf '%s\n' "$2" 2>/dev/null > "$DIR/.state.tmp" && mv "$DIR/.state.tmp" "$DIR/$1" || fail "判断票の置き場に書けません"; }
 # 置き場のファイルを全部 superseded/ へ移す。
 retire() {
   t=$(date -u +%Y%m%dT%H%M%SZ)
@@ -87,7 +90,12 @@ retire() {
 # $1 が $2 より新しい時刻か。
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n 1)" = "$1" ]; }
 if [ -n "$(local_files)" ] && [ -f "$DIR/target" ] && [ "$(cat "$DIR/target")" != "$PRREPO $HEAD" ]; then
-  fail "この置き場を始めたときと PRREPO= か HEAD= が違います。書き忘れていないか確かめてください"
+  if [ "$RETARGET" = 1 ]; then
+    put_state target "$PRREPO $HEAD"
+    put_state cycle "$CYCLE"
+  else
+    fail "この置き場を始めたときと PRREPO= か HEAD= が違います。書き忘れでなく、人間の指示で push 先が変わったときは RETARGET=1 を足します"
+  fi
 fi
 # 前の回（終わった pull request の前）に始めた置き場は使わない。
 if [ -n "$(local_files)" ] && newer "$CYCLE" "$(cat "$DIR/cycle" 2>/dev/null || echo 0)"; then
@@ -117,10 +125,20 @@ if [ -n "$P" ]; then
   KIND=$1; PID=$2; PROUND=$3
   KEY="$KIND:$PID:$PROUND"
   BASE=$(cat "$DIR/base" 2>/dev/null)
-  if [ "$BASE" != "$KEY" ] || { [ "$KIND" = issue ] && [ -z "$(local_files)" ]; }; then
+  # 公開された判断票を人が消したときなど、一覧の最後が、手元が続いているものより古い（ID が小さい）なら、手元が正である。
+  OLDER=
+  case "$BASE" in
+    "$KIND":*)
+      BID=${BASE#*:}; BID=${BID%%:*}
+      [ -n "$(local_files)" ] && [ "$PID" -lt "$BID" ] 2>/dev/null && OLDER=1
+      ;;
+  esac
+  if [ -n "$OLDER" ]; then
+    :
+  elif [ "$BASE" != "$KEY" ] || { [ "$KIND" = issue ] && [ -z "$(local_files)" ]; }; then
     REPO=$ISSUE_REPO
     [ "$KIND" = pr ] && REPO=$PRREPO
-    TMP=$(mktemp "$DIR/.sync.XXXXXX") || fail "判断票の置き場に書けません"
+    TMP=$(mktemp "$DIR/.sync.XXXXXX" 2>/dev/null) || fail "判断票の置き場に書けません"
     # gh api は失敗すると誤りの JSON を標準出力へ出すので、終了コードと、先頭の印と周の番号の両方を確かめる。
     RAW=$(gh api "repos/$REPO/issues/comments/$PID" --jq .body 2>/dev/null) || RAW=
     printf '%s\n' "$RAW" | norm > "$TMP"
@@ -133,7 +151,7 @@ if [ -n "$P" ]; then
     same=
     for n in $(local_files); do
       # 件数だけの版（公開範囲が違う）は、遷移表と削除の有無が同じなら同じものとする。
-      if grep -q '公開範囲が違うので、件数だけを書いています。' "$TMP"; then
+      if grep -qx '公開範囲が違うので、件数だけを書いています。' "$TMP"; then
         awk '/^<details>/ { exit } /^- [0-9]+周目で削除:/ { sub(/:.*/, ":") } NF { print }' "$DIR/$n.md" > "$TMP.l"
         awk '/^<details>/ { exit } /^- [0-9]+周目で削除:/ { sub(/:.*/, ":") } NF { print }' "$TMP" > "$TMP.p"
         if cmp -s "$TMP.l" "$TMP.p"; then same=$n; cksum < "$DIR/$n.md" > "$DIR/$n.issued"; fi

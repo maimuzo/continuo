@@ -8,6 +8,7 @@
 #   PR=          実装の判断票では、実装レビューを回している pull request の番号。計画では空のまま
 #   TO=手元      実装の判断票で、開いた pull request がまだ無いとき（PR= は空のまま）
 #   HEAD=        TO=手元 のときの、push 先の branch の名前。省くか空なら、いまの branch
+#   RETARGET=1   TO=手元 のとき、人間の指示で push 先が変わった最初の1回だけ
 #   PRREPO=      その pull request があるリポジトリ。省くか空なら ISSUE_REPO と同じ
 #   ISSUE_URL=   この issue の URL
 #   ISSUE_REPO=  この issue のリポジトリ（owner/repo）
@@ -28,6 +29,7 @@ ISSUE_URL=
 ISSUE_REPO=
 TO=
 HEAD=
+RETARGET=
 ERR=
 for a in "$@"; do
   case "$a" in
@@ -38,6 +40,7 @@ for a in "$@"; do
     ISSUE_REPO=*) ISSUE_REPO=${a#ISSUE_REPO=} ;;
     TO=*) TO=${a#TO=} ;;
     HEAD=*) HEAD=${a#HEAD=} ;;
+    RETARGET=*) RETARGET=${a#RETARGET=} ;;
     *) ERR="知らない引数があります: $a" ;;
   esac
 done
@@ -68,7 +71,7 @@ fi
 
 # 手元の置き場の判断票（まだ pull request が無いとき）。ID は置き場のファイルの番号になる。
 if [ -z "$ERR" ] && [ -n "$TO" ]; then
-  GOT=$(sh "$(dirname "$0")/verdict-sync.sh" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" HEAD="$HEAD" | tail -n 1)
+  GOT=$(sh "$(dirname "$0")/verdict-sync.sh" PRREPO="$PRREPO" ISSUE_URL="$ISSUE_URL" ISSUE_REPO="$ISSUE_REPO" HEAD="$HEAD" RETARGET="$RETARGET" | tail -n 1)
   OPENPR=; FILE=; ROUND=
   case "$GOT" in
     OPENPR=*)

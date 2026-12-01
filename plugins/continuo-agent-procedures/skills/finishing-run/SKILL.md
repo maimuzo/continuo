@@ -87,7 +87,7 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq
 実装の commit が在るときだけ行います（計画の確認で止まるときは飛ばします）。順は、push → 判断票 → 報告です。
 
 1. 「implementing-and-pushing」の「commit して push する」のとおり push します
-2. push できていて、開いた pull request が無く、実装レビューの判断票が手元の置き場に在れば（`ls "$(git rev-parse --absolute-git-dir)/continuo-review-verdicts"/*.md`）、「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」のとおり issue へ貼ります。push できなければ貼りません
+2. push できていて、開いた pull request が無く、実装レビューの判断票が手元の置き場に在れば（`ls "$(git rev-parse --absolute-git-dir)/continuo-review-verdicts" | grep -E '^[0-9]+\.md$'` が何かを出す）、「posting-review-verdict」の「pull request ができる前の判断票」の「止まるとき」のとおり issue へ貼ります。push できなければ貼りません
 
 ### 段4. 何をしたかを issue へ書く
 
