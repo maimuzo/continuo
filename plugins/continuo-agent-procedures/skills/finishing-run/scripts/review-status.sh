@@ -20,7 +20,7 @@
 #
 # 終了コード:
 #   0  節を出した（読めなかった項目があるときも）
-#   2  引数を直して、もう一度叩く（何も読まず、何も出していない）
+#   2  引数を直して、もう一度叩く（TO=手元 で開いた pull request が在ったときは、見出しを出したあとに止まる）
 
 ISSUE_URL=
 ISSUE_REPO=
@@ -81,7 +81,7 @@ verdict() {
       fi
       return
       ;;
-    開いた\ pull\ request\ があります。*)
+    開いた\ pull\ request\ があります*)
       echo "引数を直して、もう一度叩いてください（開いた pull request があります。TO= を付けず PR= を書きます）" >&2
       OPENED=1
       return

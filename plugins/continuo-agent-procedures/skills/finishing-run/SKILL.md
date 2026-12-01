@@ -106,9 +106,9 @@ gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq
     branch の名前・いちばん新しい commit の短い hash（push できたかどうかも）
     残り
     比較ページの URL（`https://<ホスト>/<owner>/<repo>/compare/<向け先>...<branch>`。push できたときだけ。ホストは issue の URL と同じ）
-    判断票のコメントの URL
+    判断票のコメントの URL（貼れていなければ、貼れていないことと理由）
 
-**issue の公開範囲がコードのリポジトリより広いとき**（public > internal > private。または読めないとき）は、比較ページの URL と、判断票の中身（削除の要約・直さない理由も）を書きません。「レビューの結果と、pull request の状態」の節の代わりに、pull request が在れば下の段A の最後の1行を、無ければ「判断票の件数は、この issue の `<!-- code-review-result -->` のコメントにあります」を書きます。
+**issue の公開範囲がコードのリポジトリより広いとき**（public > internal > private。または読めないとき）は、比較ページの URL と、判断票の中身（削除の要約・直さない理由も）を書きません。「レビューの結果と、pull request の状態」の節の代わりに、pull request が在れば下の段A の最後の1行を、無ければ「判断票の件数は、この issue の `<!-- code-review-result -->` のコメントにあります」（判断票を貼れていないときは「判断票は貼れていません」）を書きます。
 
 段A. 開いた pull request があるとき（または手元の置き場に判断票が在るとき）だけ、先にスクリプトを叩き、出力を一時ファイルへ書いて読みます。この run で実装の判断票を貼ったときは、「posting-review-verdict」の「貼ったら、検査を回し直す」の段3（検査の待ち）を済ませてから叩きます。貼っていない run では待たずに叩きます（走っている検査は pending と出ます）。
 
@@ -153,7 +153,7 @@ DONE
 gh issue comment <issue の URL> --body-file "$F"
 ```
 
-- この run で push したときだけ、`### 詳細` に「push した先端: <短い hash>」と書きます（pull request が在ってもなくても）。**取り込んだだけで push していない commit の hash は、この語の後ろに書きません。**マージの頼みのとき、エージェントが push した commit かを見分けるのに使います（「trusting-instructions」の「行う」）。
+- この run で push したときだけ、`### 詳細` に「push した先端: <短い hash>、<短い hash>」と、この run で push した先端を全部書きます（pull request が在ってもなくても）。**取り込んだだけで push していない commit の hash は、この語の後ろに書きません。**マージの頼みのとき、エージェントが push した commit かを見分けるのに使います（「trusting-instructions」の「行う」）。
 - 題名は、状態を書きます（例: 「実装レビューが3周目で収まり、pull request https://github.com/octocat/hello-world/pull/12 の draft を外しました」）。pull request は URL で書きます。**「レビューに回しました」「In Review にしました」だけの題名や節を書きません。**Status の変化は continuo が別のコメントで知らせていて、言い直しても人間は何も知れません。
 - 受け入れ目標は、目標ごとに達成したかどうか（達成したなら pull request のどこで、まだならなぜか）を書きます。達成できない目標を、あなたの判断だけで変えたり外したりしません（「implementing-and-pushing」の「pull request を出す」の段0）。
 - 題名の直後の1節（受け入れ目標・いまの作業・残り）の書き方は、「writing-comments-for-humans」の「どのコメントにも、受け入れ目標・いまの作業・残りを書く」にあります。

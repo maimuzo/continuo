@@ -10,6 +10,7 @@
 #   PRREPO=      その pull request があるリポジトリ。省くか空なら ISSUE_REPO と同じ
 #   TO=手元      実装の判断票で、開いた pull request がまだ無いとき（PR= は空のまま）。手元の置き場のファイルへ書く
 #   HEAD=        TO=手元 のときの、push 先の branch の名前。省くか空なら、いまの branch
+#   RESET=1      TO=手元 で数え直すとき（ID= は空、NO=1）。置き場に判断票が在るのに ID= が空のときは、これが無いと断る
 #   OWN=no       段0 が出したとき（前の判断票が別のアカウントのもの）。書き換えずに、遷移表を写して新しく貼る
 #   ISSUE_URL=   この issue の URL
 #   ISSUE_REPO=  この issue のリポジトリ（owner/repo）
@@ -46,6 +47,7 @@ ROUND=
 TO=
 HEAD=
 OWN=
+RESET=
 for a in "$@"; do
   case "$a" in
     KIND=*) KIND=${a#KIND=} ;;
@@ -61,6 +63,7 @@ for a in "$@"; do
     TO=*) TO=${a#TO=} ;;
     HEAD=*) HEAD=${a#HEAD=} ;;
     OWN=*) OWN=${a#OWN=} ;;
+    RESET=*) RESET=${a#RESET=} ;;
     *) echo "引数を直して、もう一度叩いてください（知らない引数があります: $a）"; exit 2 ;;
   esac
 done
@@ -107,6 +110,14 @@ if [ -n "$TO" ]; then
     *) echo "貼れませんでした（${SYNC#ERR }）"; exit 1 ;;
   esac
   DIR=$(git rev-parse --absolute-git-dir)/continuo-review-verdicts
+  if [ -z "$ID" ] && [ "$RESET" != 1 ] && ls "$DIR" | grep -Eq '^[0-9]+\.md$'; then
+    echo "引数を直して、もう一度叩いてください（置き場に判断票が在ります。段0 からやり直します。数え直すなら RESET=1 を足します）"
+    exit 2
+  fi
+elif [ "$KIND" = 実装 ] && D=$(git rev-parse --absolute-git-dir 2>/dev/null) && ls "$D/continuo-review-verdicts" 2>/dev/null | grep -Eq '^[0-9]+\.md$'; then
+  # 手元に残りが在るまま pull request へ書くと、残りが pull request から続かなくなり、貼られなくなる。
+  echo "引数を直して、もう一度叩いてください（手元の置き場に、まだ貼っていない判断票が在ります。publish-verdict.sh TO=pr を先に叩きます）"
+  exit 2
 fi
 HEAD_RE="^[[:space:]]*${M1}[[:space:]]*${M2}"
 OLD=$(mktemp)

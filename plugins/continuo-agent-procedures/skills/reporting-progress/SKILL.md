@@ -30,11 +30,11 @@ sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue �
 
 | 出た文 | すること |
 | --- | --- |
-| 「担当は自分です」「担当者がいません」 | 段1へ進みます |
+| 「担当は自分です」「担当者がいません」 | push できる状態なら先に段3 の push を済ませて、段1へ進みます |
 | 「止まります」 | 途中経過のコメントも push もせず、「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりに止まります（「finishing-run」の「runの終了を宣言する」の報告は書きます） |
 | 「確かめられませんでした」 | 途中経過のコメントは書き、今回の push だけを見送って作業を続けます。次の push の前に確かめ直します |
 
-push できる状態なら、先に段3 の push を済ませてから、次の段1 へ進みます（push した先端の hash を、この途中経過に書くためです）。
+push を先にするのは、push した先端の hash を、この途中経過に書くためです。
 
 ### 段1. いちばん下のコメントが、自分の進捗報告かを見る
 
@@ -100,7 +100,7 @@ NOW
 
 ### 段3. push する
 
-push できる状態なら、あわせて push します（push の前の commit と担当の確かめは「implementing-and-pushing」の「commit して push する」）。
+push できる状態なら push します（書く前に済ませていれば、もう行いません。push の前の commit と担当の確かめは「implementing-and-pushing」の「commit して push する」）。
 
 push するだけです。pull request は作りません（作るのは、実装レビューが収まったあとです。「implementing-and-pushing」の「pull request を出す」）。途中のバックアップなので、テストが赤いままでも、pull request が開いていても push します。次に引き継ぐ機械は、remote の同じ名前の branch を取り込んで続けます（「starting-run」の「段3. 取り込む」）。
 

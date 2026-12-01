@@ -12,7 +12,9 @@
 #   <番号>.md          pull request のコメントと同じ本文（1コメント1ファイル）
 #   <番号>.issued      issue へ貼った（または issue から取り込んだ）ときの本文の cksum
 #   base               この置き場が続いている公開された判断票（「issue か pr:<コメントの ID>:<最後の周>」。無ければ空）
-#   cycle              この置き場を始めたときの、この branch の最後に終わった pull request の番号（無ければ 0）
+#   cycle              この置き場を始めたときの、この branch の最後に終わった pull request の時刻（GitHub の時刻。無ければ 0）。
+#                      あとから別のものが終われば新しくなる（開き直しで古くなっても、置き場は捨てない）
+#   target             この置き場を始めたときの PRREPO と HEAD（書き忘れで別の branch と比べ、置き場を捨てないため）
 #   superseded/        使わなくなった判断票
 #   published-<番号>/  pull request へ貼り終えた判断票
 #
@@ -57,10 +59,9 @@ PRS=$(gh pr list --repo "$PRREPO" --head "$HEAD" --state all --limit 100 --json 
   --jq '.[] | select((.isCrossRepository | not) or ((.headRepositoryOwner.login + "/" + .headRepository.name) == "'"$ISSUE_REPO"'")) | "\(.number) \(.mergedAt // .closedAt // "open")"' 2>/dev/null) \
   || fail "gh pr list が失敗しました"
 OPENPR=$(printf '%s\n' "$PRS" | awk '$2 == "open" { print $1; exit }')
-# 最後に終わった pull request の時刻（GitHub の時刻どうしで比べる）と番号。
+# 最後に終わった pull request の時刻（GitHub の時刻どうしで比べる）。
 END=$(printf '%s\n' "$PRS" | awk '$2 != "" && $2 != "open" { print $2 }' | LC_ALL=C sort | tail -n 1)
-CYCLE=$(printf '%s\n' "$PRS" | awk -v e="$END" 'e != "" && $2 == e { print $1; exit }')
-CYCLE=${CYCLE:-0}
+CYCLE=${END:-0}
 
 round_of() {
   awk '/^<details>/ { exit }
@@ -83,12 +84,17 @@ retire() {
   done
 }
 
+# $1 が $2 より新しい時刻か。
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n 1)" = "$1" ]; }
+if [ -n "$(local_files)" ] && [ -f "$DIR/target" ] && [ "$(cat "$DIR/target")" != "$PRREPO $HEAD" ]; then
+  fail "この置き場を始めたときと PRREPO= か HEAD= が違います。書き忘れていないか確かめてください"
+fi
 # 前の回（終わった pull request の前）に始めた置き場は使わない。
-if [ -n "$(local_files)" ] && [ "$(cat "$DIR/cycle" 2>/dev/null)" != "$CYCLE" ]; then
+if [ -n "$(local_files)" ] && newer "$CYCLE" "$(cat "$DIR/cycle" 2>/dev/null || echo 0)"; then
   retire
   put_state base ''
 fi
-[ -n "$(local_files)" ] || put_state cycle "$CYCLE"
+[ -n "$(local_files)" ] || { put_state cycle "$CYCLE"; put_state target "$PRREPO $HEAD"; }
 
 # 公開された判断票の最新（P）の「ID 最後の周」を出す。
 CANDIDATES='[.comments[] | select((.viewerDidAuthor or .authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR") and ((.body // "") | test("^[ \t\r\n]*<!-- code-review-result -->[ \t\r\n]*<!-- continuo:agent -->")))] | .[-1:][] | (.body | gsub("\r"; "") | split("\n<details>")[0]) as $h | (($h | [split("\n")[] | capture("^[|] *(?<n>[0-9]+)周目 *[|]") | .n | tonumber] | last) // 0) as $r | "\(.url | split("#issuecomment-")[1]) \($r) \(.createdAt)"'
@@ -115,12 +121,24 @@ if [ -n "$P" ]; then
     REPO=$ISSUE_REPO
     [ "$KIND" = pr ] && REPO=$PRREPO
     TMP=$(mktemp "$DIR/.sync.XXXXXX") || fail "判断票の置き場に書けません"
-    gh api "repos/$REPO/issues/comments/$PID" --jq .body 2>/dev/null | norm > "$TMP"
-    if [ ! -s "$TMP" ]; then mv "$TMP" "$DIR/superseded/unreadable"; fail "公開された判断票を読めませんでした"; fi
+    # gh api は失敗すると誤りの JSON を標準出力へ出すので、終了コードと、先頭の印と周の番号の両方を確かめる。
+    RAW=$(gh api "repos/$REPO/issues/comments/$PID" --jq .body 2>/dev/null) || RAW=
+    printf '%s\n' "$RAW" | norm > "$TMP"
+    if ! head -n 3 "$TMP" | tr '\n' ' ' | grep -Eq '^[[:space:]]*<!-- code-review-result -->[[:space:]]*<!-- continuo:agent -->' \
+      || [ "$(round_of "$TMP")" != "$PROUND" ]; then
+      mv "$TMP" "$DIR/superseded/unreadable"
+      fail "公開された判断票を読めませんでした"
+    fi
     # 置き場の中に同じ本文が在れば、貼ったあとに控える前に落ちただけなので、そこから続いている。
     same=
     for n in $(local_files); do
-      if norm < "$DIR/$n.md" | cmp -s - "$TMP"; then same=$n; fi
+      # 件数だけの版（公開範囲が違う）は、遷移表と削除の有無が同じなら同じものとする。
+      if grep -q '公開範囲が違うので、件数だけを書いています。' "$TMP"; then
+        awk '/^<details>/ { exit } /^- [0-9]+周目で削除:/ { sub(/:.*/, ":") } NF { print }' "$DIR/$n.md" > "$TMP.l"
+        awk '/^<details>/ { exit } /^- [0-9]+周目で削除:/ { sub(/:.*/, ":") } NF { print }' "$TMP" > "$TMP.p"
+        if cmp -s "$TMP.l" "$TMP.p"; then same=$n; cksum < "$DIR/$n.md" > "$DIR/$n.issued"; fi
+        mv "$TMP.l" "$DIR/superseded/last-l"; mv "$TMP.p" "$DIR/superseded/last-p"
+      elif norm < "$DIR/$n.md" | cmp -s - "$TMP"; then same=$n; [ "$KIND" != issue ] || cksum < "$DIR/$n.md" > "$DIR/$n.issued"; fi
     done
     if [ -z "$same" ]; then
       retire

@@ -145,7 +145,7 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 | あなたの運用 | どうなるか |
 | --- | --- |
 | **`push` で CI を回している** | 途中の push でも回ります。減りません |
-| **`pull_request` で CI を回している** | 1つの issue につき、完成のときの1回に減ります（そのあとの直しの push は別です） |
+| **`pull_request` で CI を回している** | 1つの issue につき、完成のときの1回に減ります（そのあとの直しの push は別です。`ready_for_review` でも走る検査は、draft を外すときにもう1回） |
 | **`WORKFLOW.md` の本文で、pull request の番号だけを受け取るレビュワー（`/code-review <PR番号>` など）を指定している** | pull request ができる前（push していない commit が在るあいだ）は使われず、差分を渡せる subagent に替わります。差分を渡せる subagent の名前を書いておくと、それが使われます |
 | **pull request の画面で途中の差分を見ていた** | 止まったときの報告に、比較ページの URL が書かれます。意見は issue のコメントに書いてください |
 | **`WORKFLOW.md` に「draft で作らない」と書いている** | 作るときだけ draft になり、判断票を貼り終えると外れます |

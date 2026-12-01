@@ -49,7 +49,7 @@ case "$1 $2" in
       *) for f in $(list pr); do n=$(basename "$f" .md); [ -f "$ST/pr/$n.other" ] || echo "$n"; done ;;
     esac ;;
   "api --method") for a in "$@"; do case "$a" in body=@*) b=${a#body=@};; */comments/*) i=${a##*/};; esac; done; cp "$b" "$ST/pr/$i.md" ;;
-  "api "*) i=${2##*/}; for d in issue pr; do [ -f "$ST/$d/$i.md" ] && cat "$ST/$d/$i.md" && exit 0; done; exit 1 ;;
+  "api "*) [ -f "$ST/failjson" ] && { echo '{"message":"API rate limit exceeded","status":"403"}'; exit 1; }; i=${2##*/}; for d in issue pr; do [ -f "$ST/$d/$i.md" ] && cat "$ST/$d/$i.md" && exit 0; done; exit 1 ;;
   "issue comment" | "pr comment")
     d=issue; [ "$1" = pr ] && d=pr
     while [ $# -gt 0 ]; do [ "$1" = --body-file ] && b=$2; shift; done
@@ -288,7 +288,7 @@ func TestVerdictStore_機械をまたいで続きから数える(t *testing.T) {
 	if got := a.remote("pr"); len(got) != 1 || countRows(got[0]) != 4 {
 		t.Errorf("pull request の判断票が4周の1件ではありません: %v", got)
 	}
-	// B の残りは、pull request のほうが新しい（同じ鍵）ので貼られない。
+	// B の残りは、同じ判断票が pull request に在るので貼られない。
 	if out, _ := b.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr"); !strings.Contains(out, "貼るものがありません") || len(b.remote("pr")) != 1 {
 		t.Errorf("B の残りが pull request の最新になっています: %s", out)
 	}
@@ -319,7 +319,7 @@ func TestVerdictStore_完成後の再開で古い判断票を貼らない(t *tes
 //
 // 与える情報: A が3周書いて issue へ貼り、B が数え直して1周書いて貼り、A へ戻る。B の時計は進んでいないことがある。
 // 成功条件: A は、数え直した判断票の2周目から数える。
-func TestVerdictStore_数え直しは古い系列に負けない(t *testing.T) {
+func TestVerdictStore_数え直しは古い判断票に負けない(t *testing.T) {
 	st := newVerdictStore(t)
 	a, b := newVerdictMachine(t, st), newVerdictMachine(t, st)
 	for i := 0; i < 3; i++ {
@@ -330,14 +330,14 @@ func TestVerdictStore_数え直しは古い系列に負けない(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "c"), "| 0 | 1 | 0 | 0 |\n")
 	writeFile(t, filepath.Join(dir, "r"), "x\n")
-	out, code := b.run("posting-review-verdict/scripts/post-verdict.sh", "KIND=実装", "PR=", "TO=手元", "ID=", "NO=1",
+	out, code := b.run("posting-review-verdict/scripts/post-verdict.sh", "KIND=実装", "PR=", "TO=手元", "ID=", "NO=1", "RESET=1",
 		"COUNTS="+filepath.Join(dir, "c"), "NOTE=", "ROUND="+filepath.Join(dir, "r"))
 	if code != 0 {
 		t.Fatalf("数え直しを書けません: %s", out)
 	}
 	b.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
 	if found, _ := a.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元"); !strings.Contains(found, "今回は 2 周目です") {
-		t.Errorf("A が数え直した系列から数えていません: %s", found)
+		t.Errorf("A が数え直した判断票から数えていません: %s", found)
 	}
 }
 
@@ -355,17 +355,17 @@ func TestVerdictStore_終わった回の判断票は使わない(t *testing.T) {
 	if !strings.Contains(found, "前の判断票はありません。今回は1周目です") || len(m.files("superseded")) != 1 {
 		t.Fatalf("終わった回の判断票を使っています: %s", found)
 	}
-	// 機械の時計が終わった時刻より遅れていても、新しい系列はその後になる。
+	// 機械の時計が終わった時刻より遅れていても、新しい置き場は捨てられない。
 	m.post("| 0 | 1 | 0 | 0 |")
 	if found, _ := m.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元"); !strings.Contains(found, "今回は 2 周目です") {
-		t.Errorf("新しい系列が、終わった回として捨てられています: %s", found)
+		t.Errorf("新しい置き場が、終わった回として捨てられています: %s", found)
 	}
 }
 
 // 目的: 公開範囲が違うとき、issue へは件数だけを貼り、別の機械が続きを書き足せることを固定する。
 //
 // 与える情報: issue のリポジトリは PUBLIC、コードのリポジトリは PRIVATE。1周目に削除がある。
-// 成功条件: issue のコメントに中身も削除の文も無く、件数と削除の有無と系列がある。別の機械は2周目を同じ表に足す。
+// 成功条件: issue のコメントに中身も削除の文も無く、件数と削除の有無がある。別の機械は2周目を同じ表に足す。
 func TestVerdictStore_公開範囲が違えば件数だけを貼る(t *testing.T) {
 	st := newVerdictStore(t)
 	writeFile(t, filepath.Join(st, "vis", "o_r"), "PUBLIC\n")
@@ -572,5 +572,68 @@ func TestVerdictStore_まとめ貼りの途中で落ちても続きを貼る(t *
 	out, code := m.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=pr")
 	if code != 0 || len(m.remote("pr")) != 2 || len(m.files("")) != 0 {
 		t.Errorf("続きを貼れていません（%d）: %s\n%v", code, out, m.remote("pr"))
+	}
+}
+
+// 目的: 公開された判断票の本文を読み損なっても、誤りの JSON を判断票として取り込まないことを固定する。
+//
+// 与える情報: A が issue へ貼った判断票。B の段0 のときだけ `gh api` が、誤りの JSON を出して失敗する。
+// 成功条件: B は「1周目として貼らないでください」で止まり、置き場に何も入らない。通信が戻れば2周目から数える。
+func TestVerdictStore_読み損ねた判断票を取り込まない(t *testing.T) {
+	st := newVerdictStore(t)
+	a, b := newVerdictMachine(t, st), newVerdictMachine(t, st)
+	a.post("| 0 | 1 | 0 | 0 |")
+	a.run("posting-review-verdict/scripts/publish-verdict.sh", "TO=issue")
+	writeFile(t, filepath.Join(st, "failjson"), "")
+	out, _ := b.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元")
+	if !strings.Contains(out, "1周目として貼らないでください") || len(b.files("")) != 0 {
+		t.Fatalf("読み損ねたのに取り込んでいます: %s %v", out, b.files(""))
+	}
+	if err := os.Remove(filepath.Join(st, "failjson")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := b.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元"); !strings.Contains(out, "今回は 2 周目です") {
+		t.Errorf("通信が戻っても数えられません: %s", out)
+	}
+}
+
+// 目的: 開いた pull request が在るのに TO=手元 で状態の節を出そうとしたら、終了コード 2 で止めることを固定する。
+//
+// 与える情報: 置き場に判断票が在り、pull request 7 が開いている。
+// 成功条件: 終了コードが 2 で、「まだありません」と出ない。
+func TestVerdictStore_開いたpullrequestが在れば状態の節は止まる(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	writeFile(t, filepath.Join(st, "prs"), "7 open\n")
+	out, code := m.run("finishing-run/scripts/review-status.sh", "PR=", "TO=手元", "PRREPO=o/r")
+	if code != 2 || strings.Contains(out, "まだありません") || !strings.Contains(out, "引数を直して") {
+		t.Errorf("止まっていません（%d）: %s", code, out)
+	}
+}
+
+// 目的: PRREPO= や HEAD= の書き忘れと、段0 を飛ばした1周目の書き込みで、置き場を壊さないことを固定する。
+//
+// 与える情報: HEAD=別名 で始めた置き場。HEAD= を付けずに段0 と段5 を叩く。付けて、ID= を空のまま段5 を叩く。
+// 成功条件: 書き忘れは「違います」で止まり、ファイルが残る。ID= が空の段5 は終了コード 2 で断る。
+func TestVerdictStore_書き忘れで置き場を壊さない(t *testing.T) {
+	st := newVerdictStore(t)
+	m := newVerdictMachine(t, st)
+	m.post("| 0 | 1 | 0 | 0 |")
+	out, _ := m.run("posting-review-verdict/scripts/find-verdict.sh", "KIND=実装", "PR=", "TO=手元", "HEAD=other")
+	if !strings.Contains(out, "違います") || len(m.files("")) != 1 {
+		t.Errorf("HEAD= の違いで止まっていません: %s", out)
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "c"), "| 0 | 1 | 0 | 0 |\n")
+	writeFile(t, filepath.Join(dir, "r"), "x\n")
+	args := []string{"KIND=実装", "PR=", "TO=手元", "ID=", "NO=1", "COUNTS=" + filepath.Join(dir, "c"), "NOTE=", "ROUND=" + filepath.Join(dir, "r")}
+	if out, code := m.run("posting-review-verdict/scripts/post-verdict.sh", args...); code != 2 || len(m.files("")) != 1 {
+		t.Errorf("置き場に判断票が在るのに、1周目として書いています（%d）: %s", code, out)
+	}
+	// 手元に残りが在るまま pull request へ書くのも断る。
+	args2 := []string{"KIND=実装", "PR=7", "ID=", "NO=1", "COUNTS=" + filepath.Join(dir, "c"), "NOTE=", "ROUND=" + filepath.Join(dir, "r")}
+	if out, code := m.run("posting-review-verdict/scripts/post-verdict.sh", args2...); code != 2 {
+		t.Errorf("残りが在るのに pull request へ書いています（%d）: %s", code, out)
 	}
 }
