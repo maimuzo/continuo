@@ -275,7 +275,7 @@ continuo                          # 常駐を始める
 
 ### 間違えて着手したとき
 
-**`Ready` に置く issue を間違えたら、`continuo abandon` で着手する前の状態へ戻します。**worktree・pane・herdr の workspace・branch をまとめて消します。
+**`Ready` に置く issue を間違えたら、`continuo abandon` で着手する前の状態へ戻します。**worktree・pane・herdr の workspace・branch をまとめて消します。**エージェントが既に push した branch は remote に残り**、次の着手で取り込まれて、その続きから進みます。最初からやり直したいときは、`Ready` へ戻す前に remote の branch も消してください（`git push origin --delete <branch 名>`）。
 
 ```bash
 continuo abandon --dry-run https://github.com/octocat/hello-world/issues/42   # 何が消えるかだけ見る

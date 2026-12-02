@@ -269,7 +269,7 @@ If something does not work, [docs/FAQ.md](docs/FAQ.md) lists the symptoms you ar
 
 ### Undoing a start
 
-Started the wrong issue? **`continuo abandon` puts it back the way it was before it started** — the worktree, the pane, the herdr workspace and the branch all go away together.
+Started the wrong issue? **`continuo abandon` puts it back the way it was before it started** — the worktree, the pane, the herdr workspace and the branch all go away together. **A branch the agent already pushed stays on the remote**, and the next start picks it up and carries on from it; to start over from scratch, delete it too (`git push origin --delete <branch>`) before you move the issue back to `Ready`.
 
 ```bash
 continuo abandon --dry-run https://github.com/octocat/hello-world/issues/42   # show what would be deleted

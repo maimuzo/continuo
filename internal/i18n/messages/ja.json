@@ -107,7 +107,7 @@
   "cli.abandon.flag_id": "片付ける continuo の名前（常駐側に --id を付けているなら同じ名前を渡すこと。省略すると既定の1本を見る）",
   "cli.abandon.flag_park": "continuo が動いているときに、手を離させるため一時的に動かす先（省略すると tracker.failure_state）",
   "cli.abandon.flag_to": "片付けたあとに Status をこの値へ動かす（省略すると動かさない）",
-  "cli.abandon.usage": "continuo abandon — 間違えて着手した issue を、着手する前の状態へ戻します。\n\n使い方:\n  continuo abandon <issue の URL> [ディレクトリ]\n\n位置引数:\n  <issue の URL>                 例 https://github.com/octocat/hello-world/issues/42\n  [ディレクトリ]                 WORKFLOW.md のあるディレクトリ（省略すると、いまいるディレクトリ）\n\nフラグ:",
+  "cli.abandon.usage": "continuo abandon — 間違えて着手した issue を、着手する前の状態へ戻します。\npush 済みの remote の branch は消しません。次の着手で取り込まれるので、やり直すなら消してください。\n\n使い方:\n  continuo abandon <issue の URL> [ディレクトリ]\n\n位置引数:\n  <issue の URL>                 例 https://github.com/octocat/hello-world/issues/42\n  [ディレクトリ]                 WORKFLOW.md のあるディレクトリ（省略すると、いまいるディレクトリ）\n\nフラグ:",
   "cli.allow_keychain_access.before": "Keychain の項目 %q を読みます。",
   "cli.allow_keychain_access.before_dialog": "確認のダイアログが出たら「常に許可」を選んでください（「許可」だけを選ぶと、次に実行するときまた出ます）。",
   "cli.allow_keychain_access.err_causes": "【よくある原因】claude でログインしていない / 別のユーザーのログイン Keychain に入っている / ログイン Keychain がロックされている / ダイアログで「許可しない」を選んだ",
