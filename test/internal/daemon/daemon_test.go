@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/workspace"
 	"github.com/maimuzo/continuo/test/testlang"
 )
@@ -23,8 +24,12 @@ import (
 type daemonEnv struct {
 	// Root は一時ディレクトリの根である（socket のパスを短く保つため浅くする）。
 	Root string
-	// RuntimeDir は実行時ディレクトリである（socket・逃がし先・ロックファイルの置き場所）。
+	// RuntimeDir は CONTINUO_RUNTIME_DIR に渡す socket の置き場所である（その下に `<ULID>/` の段が入る。issue #369）。
 	RuntimeDir string
+	// SocketDir は `<RuntimeDir>/<ULID>` である（hooks.sock と sl.sock の置き場所）。
+	SocketDir string
+	// StateDir は WORKFLOW.md の隣の `.continuo_state/` である（ロック・逃がし先・quota.json などの置き場所）。
+	StateDir string
 	// SocketPath は hook を受ける socket の絶対パスである。
 	SocketPath string
 	// WorktreeRoot は worktree の置き場所である。
@@ -62,7 +67,9 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	t.Helper()
 
 	// **socket のパスを短く保つ**（macOS の Unix domain socket の上限は103バイト）。
-	root, err := os.MkdirTemp("", "cd")
+	// **`/tmp` の下に作る。**socket は `<置き場所>/<ULID>/hooks.sock` になり27バイト伸びたので（issue #369）、
+	// macOS の既定の TMPDIR（`/var/folders/…`）の下では上限を超える。
+	root, err := os.MkdirTemp("/tmp", "cd")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
@@ -103,10 +110,26 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	writeTrustFile(t, home, repoDir)
 
 	worktreeRoot := filepath.Join(root, "wt")
+	// **ULID は先に決めておく**（socket の置き場所 `<RuntimeDir>/<ULID>/` をテストが知るため）。
+	// 常駐はこの state.json をそのまま読む（同じ場所なので照合を通る）。
+	paths, err := instance.PathsFor(root)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
+	}
+	if err := paths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	st, err := instance.LoadOrCreateState(paths, worktreeRoot)
+	if err != nil {
+		t.Fatalf("state.json を作れません: %v", err)
+	}
+	socketDir := filepath.Join(runtimeDir, st.ContinuoID)
 	env := &daemonEnv{
 		Root:         root,
 		RuntimeDir:   runtimeDir,
-		SocketPath:   filepath.Join(runtimeDir, "hooks.sock"),
+		SocketDir:    socketDir,
+		StateDir:     paths.StateDir(),
+		SocketPath:   filepath.Join(socketDir, "hooks.sock"),
 		WorktreeRoot: worktreeRoot,
 		RepoDir:      repoDir,
 		Herdr:        fh,

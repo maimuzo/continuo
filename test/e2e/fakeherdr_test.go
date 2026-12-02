@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -61,6 +63,10 @@ type agentSession struct {
 	SessionUUID string
 	// ResumeUUID は `--resume` で渡されたセッション UUID である（復帰のときだけ）。
 	ResumeUUID string
+	// ConfigDir は agent.start を受けた時点で、その pane のシェルに入っていた `CLAUDE_CONFIG_DIR` である
+	// （issue #369。pane.send_text の export か、workspace.create の env で入る。入っていなければ空）。
+	// **continuo が agent.start の前に設定ディレクトリを渡したかを、テストがここで確かめる。**
+	ConfigDir string
 	// GetCount は `agent.get` がこの agent について呼ばれた回数である。
 	//
 	// **本物の herdr は `agent.start` の直後に `unknown` / `interactive_ready: false` を返す**
@@ -110,6 +116,31 @@ type fakeHerdr struct {
 	// 実際、本物は `agent.start` の直後は必ず `unknown` なのに、
 	// **テスト用herdr mock だけが最初から `true` を返していた**（設計 6-8）。
 	readyAfterGets int
+	// shells は pane の ID から、その pane のシェルの姿を引く写像である（issue #369）。
+	// **pane.process_info・pane.send_text・pane.wait_for_output が使う。**初めて触った pane で作る（paneShellLocked）。
+	shells map[string]*fakePaneShell
+	// nextShellPID は次に払い出すシェルの pid である。
+	nextShellPID int
+}
+
+// fakePaneShell は、テスト用herdr mock が演じる pane のシェル1つである（issue #369）。
+//
+// **実プロセスは無い。**pane.send_text で受けた行のうち、`export 名前='値'` を環境変数として覚え、
+// 続く `printf 'continuo-env-%s:%s\n' '<一度きりの値>' "$名前"` を実行したことにして印の行を出力へ足す。
+// それ以外の行は、送った文字が画面に映るのと同じく、そのまま出力へ足すだけで実行しない。
+type fakePaneShell struct {
+	// pid はシェルの pid である（shell_pid）。
+	pid int
+	// busyPID は 0 でなければ、シェルの上で別のプログラムが前面に居ることにする（その pid）。
+	busyPID int
+	// nullPIDs が真なら、pane.process_info が shell_pid と foreground_process_group_id を null で返す。
+	nullPIDs bool
+	// dropSends は、これから届く pane.send_text のうち、捨てる（シェルの起動中に失われた）数である。
+	dropSends int
+	// env はシェルに入っている環境変数である。
+	env map[string]string
+	// output は画面に出た行である（送った行と、印の行）。
+	output []string
 }
 
 // newFakeHerdr はテスト用herdr mock を1本立て、着手が最後まで通るだけの既定の台本を入れる。
@@ -435,6 +466,9 @@ func (fh *fakeHerdr) installDefaults(t *testing.T) {
 		}
 		fh.mu.Lock()
 		sess.WorktreePath = fh.workspaces[fh.panes[paneID]]
+		if sh := fh.shells[paneID]; sh != nil {
+			sess.ConfigDir = sh.env["CLAUDE_CONFIG_DIR"]
+		}
 		fh.agents[name] = sess
 		fh.mu.Unlock()
 		if sess.SettingsPath == "" {
@@ -515,6 +549,192 @@ func (fh *fakeHerdr) installDefaults(t *testing.T) {
 			"type":  "agent_prompted",
 			"agent": map[string]any{"name": target, "agent_status": "idle", "interactive_ready": true},
 		}, nil
+	})
+
+	fh.installPaneShell()
+}
+
+// paneEnvLinePattern は continuo が pane へ送る `CLAUDE_CONFIG_DIR` の1行である（internal/herdr の PaneEnvExportLine）。
+var paneEnvLinePattern = regexp.MustCompile(
+	`^export ([A-Za-z_][A-Za-z0-9_]*)='([^']*)'; printf 'continuo-env-%s:%s\\n' '([^']*)' "\$([A-Za-z_][A-Za-z0-9_]*)"$`)
+
+// paneShellLocked は pane のシェルの姿を返す（無ければ作る）。**fh.mu を保持して呼ぶこと。**
+//
+// paneID: pane の ID。
+// 戻り値: その pane のシェル。
+func (fh *fakeHerdr) paneShellLocked(paneID string) *fakePaneShell {
+	if fh.shells == nil {
+		fh.shells = map[string]*fakePaneShell{}
+	}
+	sh := fh.shells[paneID]
+	if sh == nil {
+		fh.nextShellPID++
+		sh = &fakePaneShell{pid: 1000 + fh.nextShellPID, env: map[string]string{}}
+		fh.shells[paneID] = sh
+	}
+	return sh
+}
+
+// SetPaneBusy は、pane のシェルの上で別のプログラムが前面に居るか（真）、シェルが前面に戻ったか（偽）を決める（issue #369）。
+//
+// paneID: pane の ID。
+// busy: 真なら別のプログラムが前面に居ることにする。
+func (fh *fakeHerdr) SetPaneBusy(paneID string, busy bool) {
+	fh.mu.Lock()
+	defer fh.mu.Unlock()
+	sh := fh.paneShellLocked(paneID)
+	sh.busyPID = 0
+	if busy {
+		sh.busyPID = sh.pid + 500
+	}
+}
+
+// SetPaneNullPIDs は、pane.process_info が shell_pid と foreground_process_group_id を null で返すかを決める。
+func (fh *fakeHerdr) SetPaneNullPIDs(paneID string, null bool) {
+	fh.mu.Lock()
+	defer fh.mu.Unlock()
+	fh.paneShellLocked(paneID).nullPIDs = null
+}
+
+// DropPaneSends は、これから pane へ届く pane.send_text のうち n 件を捨てる（シェルの起動中に失われたことにする）。
+func (fh *fakeHerdr) DropPaneSends(paneID string, n int) {
+	fh.mu.Lock()
+	defer fh.mu.Unlock()
+	fh.paneShellLocked(paneID).dropSends = n
+}
+
+// PaneEnv は pane のシェルにいま入っている環境変数 name の値を返す（無ければ空）。
+func (fh *fakeHerdr) PaneEnv(paneID, name string) string {
+	fh.mu.Lock()
+	defer fh.mu.Unlock()
+	if sh := fh.shells[paneID]; sh != nil {
+		return sh.env[name]
+	}
+	return ""
+}
+
+// installPaneShell は workspace.create・pane.process_info・pane.send_text・pane.wait_for_output の
+// 既定の台本を入れる（issue #369。形は 2026-12-03 に herdr 0.9.1 で測った応答の写し）。
+func (fh *fakeHerdr) installPaneShell() {
+	// workspace.create は workspace と root の pane を払い出し、env をその pane のシェルへ入れる。
+	fh.Handle("workspace.create", func(params map[string]any) (any, *rpcErr) {
+		cwd, _ := params["cwd"].(string)
+		label, _ := params["label"].(string)
+		fh.mu.Lock()
+		fh.nextWS++
+		id := fmt.Sprintf("w%d", fh.nextWS)
+		fh.workspaces[id] = cwd
+		fh.nextPane++
+		paneID := fmt.Sprintf("p%d", fh.nextPane)
+		fh.panes[paneID] = id
+		sh := fh.paneShellLocked(paneID)
+		if env, ok := params["env"].(map[string]any); ok {
+			for k, v := range env {
+				if s, ok := v.(string); ok {
+					sh.env[k] = s
+				}
+			}
+		}
+		fh.mu.Unlock()
+		return map[string]any{
+			"type":      "workspace_created",
+			"workspace": map[string]any{"workspace_id": id, "label": label},
+			"tab":       map[string]any{"tab_id": id + ":t1", "workspace_id": id},
+			"root_pane": map[string]any{"pane_id": paneID, "workspace_id": id, "cwd": cwd},
+		}, nil
+	})
+
+	// pane.process_info は、Claude Code が起動済みの pane と SetPaneBusy した pane では前面をシェル以外にする。
+	fh.Handle("pane.process_info", func(params map[string]any) (any, *rpcErr) {
+		paneID, _ := params["pane_id"].(string)
+		fh.mu.Lock()
+		defer fh.mu.Unlock()
+		if _, ok := fh.panes[paneID]; !ok {
+			return nil, &rpcErr{Code: "pane_not_found", Message: "pane " + paneID + " not found"}
+		}
+		sh := fh.paneShellLocked(paneID)
+		fg, name := sh.pid, "zsh"
+		if sh.busyPID != 0 {
+			fg, name = sh.busyPID, "sleep"
+		}
+		for _, sess := range fh.agents {
+			if sess.PaneID == paneID {
+				fg, name = sh.pid+900, "claude"
+			}
+		}
+		info := map[string]any{
+			"pane_id":              paneID,
+			"foreground_processes": []any{map[string]any{"pid": fg, "name": name}},
+		}
+		if sh.nullPIDs {
+			info["shell_pid"], info["foreground_process_group_id"] = nil, nil
+		} else {
+			info["shell_pid"], info["foreground_process_group_id"] = sh.pid, fg
+		}
+		return map[string]any{"type": "pane_process_info", "process_info": info}, nil
+	})
+
+	// pane.send_text は、前面がシェルのときだけ行を実行したことにする（前面が別のプログラムなら、その入力になって消える）。
+	fh.Handle("pane.send_text", func(params map[string]any) (any, *rpcErr) {
+		paneID, _ := params["pane_id"].(string)
+		text, _ := params["text"].(string)
+		fh.mu.Lock()
+		defer fh.mu.Unlock()
+		if _, ok := fh.panes[paneID]; !ok {
+			return nil, &rpcErr{Code: "pane_not_found", Message: "pane " + paneID + " not found"}
+		}
+		sh := fh.paneShellLocked(paneID)
+		if sh.dropSends > 0 {
+			sh.dropSends--
+			return map[string]any{"type": "ok"}, nil
+		}
+		shellFront := sh.busyPID == 0
+		for _, sess := range fh.agents {
+			if sess.PaneID == paneID {
+				shellFront = false
+			}
+		}
+		if !shellFront {
+			return map[string]any{"type": "ok"}, nil
+		}
+		lines := strings.Split(text, "\n")
+		// 改行で終わっていない最後のかけらは、まだ Enter が押されていないので実行しない。
+		for _, line := range lines[:len(lines)-1] {
+			sh.output = append(sh.output, line)
+			m := paneEnvLinePattern.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			sh.env[m[1]] = m[2]
+			sh.output = append(sh.output, "continuo-env-"+m[3]+":"+sh.env[m[4]])
+		}
+		return map[string]any{"type": "ok"}, nil
+	})
+
+	// pane.wait_for_output は、出力に一致する行があればすぐ返し、無ければ待たずに herdr の timeout を返す
+	// （待つ長さは continuo 側が見直しの間隔として数えるので、偽が眠る必要は無い）。
+	fh.Handle("pane.wait_for_output", func(params map[string]any) (any, *rpcErr) {
+		paneID, _ := params["pane_id"].(string)
+		match, _ := params["match"].(map[string]any)
+		value, _ := match["value"].(string)
+		fh.mu.Lock()
+		defer fh.mu.Unlock()
+		if _, ok := fh.panes[paneID]; !ok {
+			return nil, &rpcErr{Code: "pane_not_found", Message: "pane " + paneID + " not found"}
+		}
+		sh := fh.paneShellLocked(paneID)
+		for _, line := range sh.output {
+			if match["type"] == "substring" && strings.Contains(line, value) {
+				return map[string]any{
+					"type": "output_matched", "pane_id": paneID, "revision": 0, "matched_line": line,
+					"read": map[string]any{
+						"pane_id": paneID, "workspace_id": fh.panes[paneID], "source": params["source"],
+						"format": "text", "text": strings.Join(sh.output, "\n"), "revision": 0, "truncated": false,
+					},
+				}, nil
+			}
+		}
+		return nil, &rpcErr{Code: "timeout", Message: "timed out waiting for output match"}
 	})
 }
 

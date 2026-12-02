@@ -16,6 +16,7 @@ description: continuo が起動した run で、止まる・終えると決め�
     CONTINUO-STATUS: working    まだ続きがある
 
 `review` か `blocked` を書く前に、「implementing-and-pushing」の「commit して push する」のとおり commit して push します。
+担当の確かめで「担当が移りました」「担当が外れました」と出たら、「starting-run」の「担当が移ったとき」のとおり `working` で終えます（`blocked` は出しません）。
 マージンを切って切り上げるときは「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」の段2 のとおりにします（そちらが省いてよいとしたものは省きます）。
 
 ### 段1. バックグラウンドの処理を終わらせる

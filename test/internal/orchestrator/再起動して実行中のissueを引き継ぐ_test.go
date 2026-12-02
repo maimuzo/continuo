@@ -746,8 +746,11 @@ func Test_再起動して実行中のissueを引き継ぐ_P003_逃がし先に�
 	logs := &syncLog{}
 	hs, err := hookserver.New(hookserver.Options{
 		SocketPath: fx.SocketPath,
-		Sink:       fx.Orc,
-		Logger:     slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		// **逃がし先の根は orchestrator と同じ場所にする**（issue #369。Options.StateDir を渡さない
+		// fixture では、orchestrator は socket のディレクトリを使う）。
+		StateDir: filepath.Dir(fx.SocketPath),
+		Sink:     fx.Orc,
+		Logger:   slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err != nil {
 		t.Fatalf("hookserver.New に失敗した: %v", err)

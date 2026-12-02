@@ -33,7 +33,7 @@ import (
 // Manager は段7 と片付けと同じ loop に通すので、statusline取得の workspace が開いている clone では、
 // issue の `worktree.open` が閉じるまで後に回る（開いている間に開くと、issue の親にされる）。
 
-// statuslineFetchDirName は statusline取得の作業ディレクトリの名前である（実行時ディレクトリの下）。
+// statuslineFetchDirName は statusline取得の作業ディレクトリの名前である（`.continuo_state/` の下）。
 // statusline取得用の設定ファイルと閉じ残しの一覧を置く。
 const statuslineFetchDirName = "statusline-fetch"
 
@@ -546,7 +546,7 @@ func statuslineAgentName(uuid string) normalize.SafeName {
 
 // statuslineFetchDir は statusline取得の作業ディレクトリを返す。
 func (o *Orchestrator) statuslineFetchDir() string {
-	return filepath.Join(o.runtimeDir, statuslineFetchDirName)
+	return filepath.Join(o.stateDir, statuslineFetchDirName)
 }
 
 // statuslineFetchSettings は statusline取得用の設定ファイルの中身である。
@@ -611,7 +611,7 @@ func (o *Orchestrator) PrepareStatusline(ctx context.Context) {
 
 // cleanupStatuslineLeftovers は閉じ残しの一覧の workspace を Manager で片付け、一覧を書き直す。
 func (o *Orchestrator) cleanupStatuslineLeftovers(ctx context.Context) {
-	if o.ws == nil || o.runtimeDir == "" {
+	if o.ws == nil || o.stateDir == "" {
 		return
 	}
 	o.fetchListMu.Lock()

@@ -428,7 +428,7 @@ func (o *Orchestrator) turnLoop(ctx context.Context, rs *runState, epoch int, aw
 				"**Claude Code の Stop hook から continuo へ通知が届きませんでした。**"+
 				"\n【確かめ方】下記の「continuo が渡した設定」のファイルを開き、"+
 				"`hooks` の `Stop` に continuo の hook が書かれているかを見てください。"+
-				"**この設定は worktree の中ではなく、continuo の実行時ディレクトリにあります。**"+
+				"**この設定は worktree の中ではなく、continuo を起動したディレクトリの `.continuo_state/issues/` の下にあります。**"+
 				"\n【よくある原因】hook を受ける socket のパスが変わった / "+
 				"エージェントが `/hooks` などで設定を上書きした。"+
 				"\n【対処】Status を着手待ちへ戻してください。次の着手で設定を書き直します。")

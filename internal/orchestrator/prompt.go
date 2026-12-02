@@ -42,7 +42,7 @@ func (o *Orchestrator) renderFirstPrompt(issue tracker.Issue, attempt *int) (str
 	// **同じ `prompt.RenderData` を呼ぶ。**別々に組み立てると、片方を直したときにずれ、
 	// **あのコマンドが「送られる文面」ではないものを見せることになる。**
 	data := prompt.RenderData(issue, attempt, o.cfg.Tracker.Provider.Handoff.ProgressIntervalMs,
-		o.cfg.RateLimit, o.socketPath)
+		o.cfg.RateLimit, o.stateDir)
 
 	out, err := o.promptFragments.RenderFirst(data)
 	if err != nil {

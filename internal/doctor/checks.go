@@ -20,9 +20,9 @@ import (
 	"github.com/maimuzo/continuo/internal/fsprobe"
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/prompt"
 	"github.com/maimuzo/continuo/internal/ratelimit"
-	"github.com/maimuzo/continuo/internal/socketpath"
 	"github.com/maimuzo/continuo/internal/tracker"
 	"github.com/maimuzo/continuo/internal/workspace"
 )
@@ -379,7 +379,7 @@ func brokenWorktreeResult(opts Options, cfg loadedConfig, root string) Result {
 	return ok
 }
 
-// daemonEnvRuntimeDir は実行時ディレクトリを差し替える環境変数である。
+// daemonEnvRuntimeDir は socket の置き場所を差し替える環境変数である。
 //
 // **`internal/daemon` の定数と同じ値でなければならない。**
 // doctor が daemon を import すると循環するので、ここに置く。
@@ -391,6 +391,46 @@ const daemonEnvRuntimeDir = "CONTINUO_RUNTIME_DIR"
 // **既に continuo が待ち受けているなら、繋がるのは同じマシンの unix socket なので即座である。**
 // 待つのは、相手が backlog を捌けずに詰まっている場合だけなので、短くてよい。
 const runtimeDirDialTimeout = 2 * time.Second
+
+// openDoctorInstance は、doctor が検査に使う continuo の ULID を決める（issue #369）。
+//
+// **`.continuo_state/` を作らない。**state.json があればその ULID を使う。
+// **無ければ「まだ起動していません」を1行添え、このプロセスだけの仮の ULID を作る**
+// （固定の値にすると、同時に走る2つの doctor が同じ socket の置き場所を取り合う）。
+// 設定を読めていなくても走る（起動したディレクトリは WORKFLOW.md のパスだけで決まる）。
+//
+// configPath: WORKFLOW.md の絶対パス（空のこともある）。
+// cfg: 設定。読めていれば `continuo_local_name` を使う。
+// 戻り値: 使う Instance と、記号の下に添える内訳。
+func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance, []string) {
+	localName := ""
+	if cfg.OK {
+		localName = cfg.Config.ContinuoLocalName
+	}
+	var notes []string
+	paths, err := instance.PathsForConfig(configPath)
+	if err == nil {
+		st, rerr := instance.ReadState(paths)
+		if rerr == nil {
+			if inst, nerr := instance.New(paths, st, localName); nerr == nil {
+				return inst, nil
+			}
+		}
+		if errors.Is(rerr, instance.ErrNotStarted) {
+			notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))
+		} else if rerr != nil {
+			notes = append(notes, i18n.T(i18n.KeyDoctorInstanceUnreadable, rerr))
+		}
+	} else {
+		notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))
+	}
+	inst, perr := instance.Provisional(paths, localName)
+	if perr != nil {
+		// **乱数を引けない機械では仮の ULID も作れない。**そのときは検査の側が誤りとして出す。
+		return nil, append(notes, perr.Error())
+	}
+	return inst, notes
+}
 
 // checkRuntimeDir は、hook を受ける socket を実際に置けるかを検査する。
 //
@@ -405,26 +445,25 @@ const runtimeDirDialTimeout = 2 * time.Second
 // `XDG_RUNTIME_DIR` が設定されているのにディレクトリが無い環境（systemd が
 // 動いていない WSL など）で起きる。**doctor は「起動できるか」を答えるべきである。**
 //
-// **設定が読めなくても走る**（issue #11）。`claude.hook_bridge.listen` が無指定の
-// ときと同じ探索順で置き場所が決まるので、既定値だけで「書けるか」は分かる。
+// **設定が読めなくても走る**（issue #11）。socket の置き場所は環境変数と ULID だけで決まる。
 //
-// cfg: 設定。読めていれば `claude.hook_bridge.listen` を使う。
-// configSymbol: 設定ファイルの検査の結果。`✓` でなければ既定値で確かめる。
+// **置き場所は `<socket の置き場所>/<ULID>/hooks.sock` である**（issue #369）。まだ起動していない
+// ディレクトリでは仮の ULID で確かめ、作った `<ULID>/` は検査のあとに空のときだけ消す
+// （同時に走る別の doctor の socket を消さない）。
+//
+// inst: openDoctorInstance が決めた Instance（nil なら仮の ULID も作れなかった）。
+// notes: 記号の下に添える内訳（まだ起動していない、など）。
 // 戻り値: 検査の結果。
-func checkRuntimeDir(cfg loadedConfig, configSymbol Symbol) Result {
-	// **設定が読めなくても、既定値で成立するところまでは確かめる**（issue #11）。
-	// `claude.hook_bridge.listen` が無指定のときと同じ探索順で置き場所が決まるので、
-	// 設定を読めていなくても「書けるかどうか」は分かる。**設定が読めないという理由だけで
-	// すべての見出し語を `!` にしてしまうと、本当の原因を1つも指摘できない。**
-	var listen *string
-	var notes []string
-	if configSymbol == SymbolOK {
-		listen = cfg.Config.Claude.HookBridge.Listen
-	} else {
-		notes = []string{i18n.T(i18n.KeyDoctorDefaultUsed)}
+func checkRuntimeDir(inst *instance.Instance, notes []string) Result {
+	if inst == nil {
+		return Result{
+			Label:    LabelRuntimeDir,
+			Symbol:   SymbolMissing,
+			Detail:   i18n.T(i18n.KeyDoctorRuntimeDirFailed, strings.Join(notes, " / ")),
+			Remedies: []string{i18n.T(i18n.KeyDoctorRuntimeDirRemedy)},
+		}
 	}
-
-	sock, err := socketpath.Prepare(os.Getenv(daemonEnvRuntimeDir), listen)
+	dir, sock, err := inst.PrepareSockets(os.Getenv(daemonEnvRuntimeDir))
 	if err != nil {
 		return Result{
 			Label:    LabelRuntimeDir,
@@ -433,6 +472,10 @@ func checkRuntimeDir(cfg loadedConfig, configSymbol Symbol) Result {
 			Notes:    runtimeDirNotes(notes, err),
 			Remedies: []string{i18n.T(i18n.KeyDoctorRuntimeDirRemedy)},
 		}
+	}
+	if inst.IsProvisional() {
+		// **仮の ULID の段のディレクトリは、検査のあとに空のときだけ消す**（os.Remove は空でなければ消さない）。
+		defer func() { _ = os.Remove(dir) }()
 	}
 
 	// **本当に listen できるかまで確かめる。**

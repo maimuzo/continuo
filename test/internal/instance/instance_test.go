@@ -1,220 +1,453 @@
 package instance_test
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maimuzo/continuo/internal/instance"
 )
 
-// tempHome は、ホームディレクトリの代わりに使う一時ディレクトリを作る。
+// tempDir は一時ディレクトリを作り、symlink を解決したパスを返す。
+//
+// **macOS の `/var` は `/private/var` への symlink である。**解決しないと、記録した場所と
+// いまの場所の文字列が食い違って見える。
 //
 // t: 呼び出し元のテスト。
-// 戻り値: 実体のパス（symlink を解決済み）。
-func tempHome(t *testing.T) string {
+// 戻り値: 実体のパス。
+func tempDir(t *testing.T) string {
 	t.Helper()
-
 	dir, err := os.MkdirTemp("", "ci")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	resolved, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return dir
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
 	}
-	return resolved
+	return dir
 }
 
-// 目的: 二重起動を防ぐロックが `~/.continuo/continuo.lock` に固定されることを確かめる
-// （設計 3-17）。
+// startedPaths は start の下に `.continuo_state/` を作り、state.json を作ったうえで Paths と State を返す。
+func startedPaths(t *testing.T, start, workspaceRoot string) (instance.Paths, instance.State) {
+	t.Helper()
+	if err := os.MkdirAll(start, 0o755); err != nil {
+		t.Fatalf("起動したディレクトリを作れません: %v", err)
+	}
+	p, err := instance.PathsFor(start)
+	if err != nil {
+		t.Fatalf("PathsFor: %v", err)
+	}
+	if err := p.EnsureStateDir(); err != nil {
+		t.Fatalf("EnsureStateDir: %v", err)
+	}
+	st, err := instance.LoadOrCreateState(p, workspaceRoot)
+	if err != nil {
+		t.Fatalf("LoadOrCreateState: %v", err)
+	}
+	return p, st
+}
+
+// 目的: ULID が26文字の Crockford Base32 で、時刻順に並び、毎回違うことを確かめる（issue #369）。
 //
-// **socket の場所から導いてはならない。**socket の場所は `CONTINUO_RUNTIME_DIR` /
-// `XDG_RUNTIME_DIR` / `TMPDIR` で動くので、そこから導くと、**同じ機械の同じ利用者が、
-// 誰も頼んでいないのに別のロックを握る。**
-//
-// 与える情報: socket の置き場所を2箇所へ向けた `CONTINUO_RUNTIME_DIR`。
-// 成功条件: ロックのパスがどちらでも同じ1本であり、
-// それが `<HOME>/.continuo/continuo.lock` であること。
-func TestResolve_ロックはsocketをどこへ向けても同じ1本を指す(t *testing.T) {
-	home := tempHome(t)
-	t.Setenv("HOME", home)
-
-	want := filepath.Join(home, ".continuo", "continuo.lock")
-
-	for _, runtimeDir := range []string{filepath.Join(home, "rt-a"), filepath.Join(home, "rt-b")} {
-		t.Setenv("CONTINUO_RUNTIME_DIR", runtimeDir)
-
-		layout, err := instance.Resolve("")
+// 与える情報: 1ミリ秒ずつ進めた時刻で作った ULID。
+// 成功条件: 形が合い、時刻の早い順に文字列としても並び、同じ時刻でも重ならないこと。
+func TestNewULID_26文字で時刻順に並び重ならない(t *testing.T) {
+	base := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	prev := ""
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		id, err := instance.NewULID(base.Add(time.Duration(i) * time.Millisecond))
 		if err != nil {
-			t.Fatalf("既定の置き場所を決められない: %v", err)
+			t.Fatalf("NewULID: %v", err)
 		}
-		if got := layout.LockPath(); got != want {
-			t.Fatalf("ロックが socket の場所に引きずられている: got %q, want %q", got, want)
+		if !instance.ValidULID(id) {
+			t.Fatalf("形が合わない ULID: %q", id)
+		}
+		if prev != "" && id <= prev {
+			t.Fatalf("時刻順に並ばない: %q のあとに %q", prev, id)
+		}
+		prev = id
+		same, err := instance.NewULID(base)
+		if err != nil {
+			t.Fatalf("NewULID: %v", err)
+		}
+		if seen[same] {
+			t.Fatalf("同じ時刻の ULID が重なった: %q", same)
+		}
+		seen[same] = true
+	}
+}
+
+// 目的: 表示名と「自分の選択肢」の判定が計画のとおりであることを確かめる（issue #369）。
+//
+// 与える情報: 呼び名あり・なしの Instance と、選択肢の名前のいくつか。
+// 成功条件: 表示名が `<呼び名>_<ULID>` か ULID で、ULID そのものと `_<ULID>` で終わる名前だけが自分のものであること。
+func TestDisplayName_呼び名と自分の選択肢(t *testing.T) {
+	const ulid = "01JF3Z8Q4W5N6P7R8S9T0V1X2Y"
+	if got := instance.DisplayNameFor("", ulid); got != ulid {
+		t.Fatalf("呼び名なしの表示名 = %q", got)
+	}
+	if got := instance.DisplayNameFor("worker1", ulid); got != "worker1_"+ulid {
+		t.Fatalf("呼び名ありの表示名 = %q", got)
+	}
+	cases := map[string]bool{
+		ulid:                         true,
+		"worker1_" + ulid:            true,
+		"old-name_" + ulid:           true,
+		"worker1" + ulid:             false, // `_` が無い
+		ulid + "_worker1":            false,
+		"01JG0000000000000000000000": false,
+		"":                           false,
+	}
+	for name, want := range cases {
+		if got := instance.OwnsOption(ulid, name); got != want {
+			t.Fatalf("OwnsOption(%q) = %v, want %v", name, got, want)
 		}
 	}
-}
-
-// 目的: `--id <名前>` がロックを名前ごとに分けることを確かめる（設計 3-17b）。
-//
-// **これが `--id` の唯一の役目である。**worktree の置き場所も socket も branch 名も
-// 分けない。そちらはテスト用の `WORKFLOW.md` で書き換える前提である。
-//
-// 与える情報: `--id e2e` と、`--id` を付けない場合。
-// 成功条件: 名前ごとに別のロックになり、名前を付けなければ既定の1本になること。
-func TestResolve_idを渡すとロックが名前ごとに分かれる(t *testing.T) {
-	home := tempHome(t)
-	t.Setenv("HOME", home)
-
-	def, err := instance.Resolve("")
-	if err != nil {
-		t.Fatalf("既定の置き場所を決められない: %v", err)
-	}
-	named, err := instance.Resolve("e2e")
-	if err != nil {
-		t.Fatalf("--id から置き場所を決められない: %v", err)
-	}
-	other, err := instance.Resolve("e2e-2")
-	if err != nil {
-		t.Fatalf("--id から置き場所を決められない: %v", err)
-	}
-
-	if got, want := named.ID(), "e2e"; got != want {
-		t.Errorf("名前が変わっている: got %q, want %q", got, want)
-	}
-	if got := def.ID(); got != "" {
-		t.Errorf("--id を付けていないのに名前が入っている: got %q", got)
-	}
-	if got, want := def.LockPath(), filepath.Join(home, ".continuo", "continuo.lock"); got != want {
-		t.Errorf("既定のロックの場所が違う: got %q, want %q", got, want)
-	}
-	if got, want := named.LockPath(), filepath.Join(home, ".continuo", "id", "e2e", "continuo.lock"); got != want {
-		t.Errorf("ロックが名前ごとに分かれていない: got %q, want %q", got, want)
-	}
-	if named.LockPath() == other.LockPath() {
-		t.Errorf("名前が違うのに同じロックを指している: %q", named.LockPath())
-	}
-	if named.LockPath() == def.LockPath() {
-		t.Errorf("--id を付けたのに既定と同じロックを指している: %q", named.LockPath())
+	if instance.OwnsOption("", "") {
+		t.Fatal("ULID が空なら何も自分のものではない")
 	}
 }
 
-// 目的: `EnsureLockDir` が、ロックを置くディレクトリを本人だけの権限で用意することを
-// 確かめる（設計 3-17）。
+// 目的: `.continuo_state/` を 0700 で作り、中に `*` だけの .gitignore を置くことを確かめる（issue #369）。
 //
-// **親ディレクトリが無いと、二重起動でもないのに「ロックファイルを開けません」で止まる。**
-//
-// 与える情報: 何も無いホームディレクトリと `--id e2e`。
-// 成功条件: `~/.continuo/id/e2e` が 0700 で出来ること。
-func TestEnsureLockDir_ロックの置き場所を本人だけの権限で作る(t *testing.T) {
-	home := tempHome(t)
-	t.Setenv("HOME", home)
-
-	layout, err := instance.Resolve("e2e")
+// 与える情報: 空の起動したディレクトリ。
+// 成功条件: `.continuo_state/` の権限が 0700 で、`.gitignore` の中身が `*` の1行であること。2回目も通ること。
+func TestEnsureStateDir_0700で作りgitignoreを置く(t *testing.T) {
+	start := tempDir(t)
+	p, err := instance.PathsFor(start)
 	if err != nil {
-		t.Fatalf("--id から置き場所を決められない: %v", err)
+		t.Fatalf("PathsFor: %v", err)
 	}
-	if err := layout.EnsureLockDir(); err != nil {
-		t.Fatalf("ロックの置き場所を作れない: %v", err)
+	if err := p.EnsureStateDir(); err != nil {
+		t.Fatalf("EnsureStateDir: %v", err)
 	}
-
-	dir := filepath.Dir(layout.LockPath())
-	info, err := os.Stat(dir)
+	fi, err := os.Stat(p.StateDir())
 	if err != nil {
-		t.Fatalf("ロックの置き場所が出来ていない: %v", err)
+		t.Fatalf("stat: %v", err)
 	}
-	if !info.IsDir() {
-		t.Fatalf("ロックの置き場所がディレクトリではない: %s", dir)
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("権限が %v（0700 でない）", fi.Mode().Perm())
 	}
-	if got := info.Mode().Perm(); got != 0o700 {
-		t.Fatalf("ロックの置き場所の権限が開いている: got %04o, want 0700", got)
+	raw, err := os.ReadFile(filepath.Join(p.StateDir(), instance.GitignoreFileName))
+	if err != nil {
+		t.Fatalf(".gitignore を読めない: %v", err)
+	}
+	if string(raw) != "*\n" {
+		t.Fatalf(".gitignore の中身 = %q", raw)
+	}
+	if err := p.EnsureStateDir(); err != nil {
+		t.Fatalf("2回目の EnsureStateDir: %v", err)
 	}
 }
 
-// 目的: `--id` に書ける名前を絞ることを確かめる（設計 3-17b）。
+// 目的: `.continuo_state/` が symlink なら止めることを確かめる（辿った先へロックと state.json を落とさない）。
 //
-// **この文字列はロックファイルのパスに入る。**
-// 絞らないと `--id ../../etc` が `~/.continuo` の外を指す。
-//
-// 与える情報: 大文字・`..`・空白・スラッシュ・先頭のハイフン・33文字と、
-// 通るはずの名前。
-// 成功条件: 通してよい名前だけが通ること。
-func TestValidateID_使えない名前を弾く(t *testing.T) {
-	home := tempHome(t)
-	t.Setenv("HOME", home)
-
-	cases := []struct {
-		name    string
-		id      string
-		wantErr bool
-	}{
-		{name: "小文字と数字は通る", id: "e2e", wantErr: false},
-		{name: "途中のハイフンは通る", id: "issue-87", wantErr: false},
-		{name: "32文字ちょうどは通る", id: strings.Repeat("a", 32), wantErr: false},
-		{name: "大文字は弾く", id: "E2E", wantErr: true},
-		{name: "ドット2つは弾く", id: "..", wantErr: true},
-		{name: "上の階層を指す形は弾く", id: "../../etc", wantErr: true},
-		{name: "空白は弾く", id: "my id", wantErr: true},
-		{name: "スラッシュは弾く", id: "a/b", wantErr: true},
-		{name: "先頭のハイフンは弾く", id: "-e2e", wantErr: true},
-		{name: "アンダースコアは弾く", id: "e2e_1", wantErr: true},
-		{name: "33文字は弾く", id: strings.Repeat("a", 33), wantErr: true},
+// 与える情報: 別のディレクトリを指す symlink の `.continuo_state`。
+// 成功条件: EnsureStateDir がエラーを返すこと。
+func TestEnsureStateDir_symlinkなら止める(t *testing.T) {
+	start := tempDir(t)
+	other := tempDir(t)
+	if err := os.Symlink(other, filepath.Join(start, instance.StateDirName)); err != nil {
+		t.Fatalf("symlink: %v", err)
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := instance.ValidateID(tc.id)
-			if tc.wantErr && err == nil {
-				t.Fatalf("使えない名前 %q が通ってしまった", tc.id)
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("使える名前 %q を弾いた: %v", tc.id, err)
-			}
-
-			// **Resolve も同じ判定でなければならない。**フラグを読んだ直後に呼ぶのは
-			// Resolve のほうなので、そちらが素通りしたら意味が無い。
-			resolved, rerr := instance.Resolve(tc.id)
-			if tc.wantErr {
-				if rerr == nil {
-					t.Fatalf("Resolve が使えない名前 %q を通してしまった", tc.id)
-				}
-				if !instance.IsInvalidID(rerr) {
-					t.Fatalf("名前の誤りとして見分けられない: %v", rerr)
-				}
-				return
-			}
-			if rerr != nil {
-				t.Fatalf("Resolve が使える名前 %q を弾いた: %v", tc.id, rerr)
-			}
-			// **`~/.continuo` の外へ出ていないことも確かめる。**
-			root := filepath.Join(home, ".continuo")
-			if !strings.HasPrefix(resolved.LockPath(), root+string(filepath.Separator)) {
-				t.Fatalf("ロックが %s の外を指している: %q", root, resolved.LockPath())
-			}
-		})
+	p, _ := instance.PathsFor(start)
+	if err := p.EnsureStateDir(); err == nil {
+		t.Fatal("symlink の .continuo_state/ を受け付けた")
 	}
 }
 
-// 目的: 名前の検査を、ホームディレクトリを引くより先に通すことを確かめる（設計 3-17b）。
+// 目的: 置き場所が `.continuo_state/` の下に1か所で決まることを確かめる（issue #369）。
 //
-// **順序を逆にすると、`HOME` を引けない環境で `--id ../../etc` が
-// 「ホームディレクトリを取得できません」として報告され、本当の誤りが人間に届かない。**
-//
-// 与える情報: ホームディレクトリを引けない環境と、使えない名前。
-// 成功条件: 名前が使えないことを文言に出し、名前の誤りとして見分けられること。
-func TestResolve_名前の検査をホームより先に通す(t *testing.T) {
-	t.Setenv("HOME", "")
+// 与える情報: 起動したディレクトリ。
+// 成功条件: 各ファイルのパスが計画の名前で `.continuo_state/` の直下にあること。
+func TestPaths_置き場所はcontinuo_stateの下(t *testing.T) {
+	start := tempDir(t)
+	p, err := instance.PathsForConfig(filepath.Join(start, "WORKFLOW.md"))
+	if err != nil {
+		t.Fatalf("PathsForConfig: %v", err)
+	}
+	sd := filepath.Join(start, ".continuo_state")
+	want := map[string]string{
+		"StateDir":           sd,
+		"LockPath":           filepath.Join(sd, "continuo.lock"),
+		"StatePath":          filepath.Join(sd, "state.json"),
+		"IssuesDir":          filepath.Join(sd, "issues"),
+		"QuotaPath":          filepath.Join(sd, "quota.json"),
+		"MarginStatusPath":   filepath.Join(sd, "margin-status"),
+		"StatuslineFetchDir": filepath.Join(sd, "statusline-fetch"),
+		"PluginsDir":         filepath.Join(sd, "plugins"),
+		"BranchesPath":       filepath.Join(sd, "branches.json"),
+		"ReleasedPath":       filepath.Join(sd, "released.json"),
+		"OwnItemsPath":       filepath.Join(sd, "own-items.json"),
+	}
+	got := map[string]string{
+		"StateDir":           p.StateDir(),
+		"LockPath":           p.LockPath(),
+		"StatePath":          p.StatePath(),
+		"IssuesDir":          p.IssuesDir(),
+		"QuotaPath":          p.QuotaPath(),
+		"MarginStatusPath":   p.MarginStatusPath(),
+		"StatuslineFetchDir": p.StatuslineFetchDir(),
+		"PluginsDir":         p.PluginsDir(),
+		"BranchesPath":       p.BranchesPath(),
+		"ReleasedPath":       p.ReleasedPath(),
+		"OwnItemsPath":       p.OwnItemsPath(),
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Fatalf("%s = %q, want %q", k, got[k], w)
+		}
+	}
+	if _, err := instance.PathsFor("relative/dir"); err == nil {
+		t.Fatal("相対パスを受け付けた")
+	}
+	if (instance.Paths{}).LockPath() != "" {
+		t.Fatal("ゼロ値の Paths がパスを返した（カレントディレクトリへ書いてしまう）")
+	}
+}
 
-	_, err := instance.Resolve("../../etc")
-	if err == nil {
-		t.Fatal("使えない名前が通ってしまった")
+// 目的: 初回は ULID と作った場所を state.json に書き、2回目は同じ ULID を読むことを確かめる（照合の (1)）。
+//
+// 与える情報: 空の起動したディレクトリで2回呼ぶ。
+// 成功条件: 2回とも同じ ULID で、state.json の state_dir がいまの `.continuo_state/` であること。
+func TestLoadOrCreateState_初回に作り2回目は同じULIDを読む(t *testing.T) {
+	start := tempDir(t)
+	p, st := startedPaths(t, start, filepath.Join(start, "wt"))
+	if !instance.ValidULID(st.ContinuoID) {
+		t.Fatalf("ULID の形が合わない: %q", st.ContinuoID)
 	}
-	if !strings.Contains(err.Error(), "../../etc") {
-		t.Fatalf("名前の誤りとして報告していない: %v", err)
+	if st.StateDir != p.StateDir() {
+		t.Fatalf("state_dir = %q, want %q", st.StateDir, p.StateDir())
 	}
-	if !instance.IsInvalidID(err) {
-		t.Fatalf("名前の誤りとして見分けられない: %v", err)
+	again, err := instance.LoadOrCreateState(p, filepath.Join(start, "wt"))
+	if err != nil {
+		t.Fatalf("2回目: %v", err)
+	}
+	if again.ContinuoID != st.ContinuoID {
+		t.Fatalf("2回目の ULID が変わった: %q → %q", st.ContinuoID, again.ContinuoID)
+	}
+	raw, err := os.ReadFile(p.StatePath())
+	if err != nil {
+		t.Fatalf("state.json を読めない: %v", err)
+	}
+	var onDisk map[string]string
+	if err := json.Unmarshal(raw, &onDisk); err != nil {
+		t.Fatalf("state.json が JSON でない: %v", err)
+	}
+	if onDisk["continuo_id"] != st.ContinuoID || onDisk["state_dir"] != p.StateDir() {
+		t.Fatalf("state.json の中身 = %v", onDisk)
+	}
+}
+
+// copyStateDir は src の `.continuo_state/` の state.json を dst の `.continuo_state/` へ写す。
+func copyStateDir(t *testing.T, src, dst instance.Paths) {
+	t.Helper()
+	if err := os.MkdirAll(dst.StateDir(), 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	raw, err := os.ReadFile(src.StatePath())
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if err := os.WriteFile(dst.StatePath(), raw, 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+// 目的: 写した `.continuo_state/` は、元の場所に同じ ULID が残っていれば止めることを確かめる（照合の (2)）。
+//
+// 与える情報: 元の場所の `.continuo_state/` を別のディレクトリへ写したもの。
+// 成功条件: 写した側の LoadOrCreateState と CheckCopied が *CopiedError を返すこと。
+func TestLoadOrCreateState_写したものは止める(t *testing.T) {
+	root := tempDir(t)
+	orig, _ := startedPaths(t, filepath.Join(root, "a"), filepath.Join(root, "wt"))
+	copied, err := instance.PathsFor(filepath.Join(root, "b"))
+	if err != nil {
+		t.Fatalf("PathsFor: %v", err)
+	}
+	copyStateDir(t, orig, copied)
+
+	_, err = instance.LoadOrCreateState(copied, filepath.Join(root, "wt"))
+	var ce *instance.CopiedError
+	if !errors.As(err, &ce) {
+		t.Fatalf("写したものを止めなかった: %v", err)
+	}
+	st, err := instance.ReadState(copied)
+	if err != nil {
+		t.Fatalf("ReadState: %v", err)
+	}
+	if err := instance.CheckCopied(copied, st); !errors.As(err, &ce) {
+		t.Fatalf("CheckCopied が写したものを止めなかった: %v", err)
+	}
+	// 元の場所はそのまま動く。
+	if _, err := instance.LoadOrCreateState(orig, filepath.Join(root, "wt")); err != nil {
+		t.Fatalf("元の場所が止まった: %v", err)
+	}
+}
+
+// 目的: 移しただけで worktree が残っていなければ、記録をいまの場所へ書き直して続けることを確かめる（照合の (3)）。
+//
+// 与える情報: `.continuo_state/` を別のディレクトリへ rename したもの。worktree の根は空。
+// 成功条件: 同じ ULID で続き、state.json の state_dir がいまの場所に書き直されていること。
+func TestLoadOrCreateState_移しただけなら記録を書き直して続ける(t *testing.T) {
+	root := tempDir(t)
+	orig, st := startedPaths(t, filepath.Join(root, "a"), filepath.Join(root, "wt"))
+	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	moved, _ := instance.PathsFor(filepath.Join(root, "b"))
+	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	got, err := instance.LoadOrCreateState(moved, filepath.Join(root, "wt"))
+	if err != nil {
+		t.Fatalf("移しただけなのに止まった: %v", err)
+	}
+	if got.ContinuoID != st.ContinuoID || got.StateDir != moved.StateDir() {
+		t.Fatalf("got = %+v", got)
+	}
+	again, err := instance.ReadState(moved)
+	if err != nil || again.StateDir != moved.StateDir() {
+		t.Fatalf("記録が書き直されていない: %+v, %v", again, err)
+	}
+}
+
+// 目的: 移したのに自分の ULID の下に worktree が残っていれば止めることを確かめる（照合の (3)）。
+//
+// 与える情報: `.continuo_state/` を rename し、`<workspace.root>/<ULID>/` に何かを置いたもの。
+// 成功条件: *MovedWithWorktreesError が返り、state.json が書き直されていないこと。
+func TestLoadOrCreateState_移してworktreeが残っていれば止める(t *testing.T) {
+	root := tempDir(t)
+	wt := filepath.Join(root, "wt")
+	orig, st := startedPaths(t, filepath.Join(root, "a"), wt)
+	if err := os.MkdirAll(filepath.Join(wt, st.ContinuoID, "github.com"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	moved, _ := instance.PathsFor(filepath.Join(root, "b"))
+	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	_, err := instance.LoadOrCreateState(moved, wt)
+	var me *instance.MovedWithWorktreesError
+	if !errors.As(err, &me) {
+		t.Fatalf("worktree が残っているのに止めなかった: %v", err)
+	}
+	if me.WorktreeRoot != filepath.Join(wt, st.ContinuoID) {
+		t.Fatalf("WorktreeRoot = %q", me.WorktreeRoot)
+	}
+	again, _ := instance.ReadState(moved)
+	if again.StateDir != orig.StateDir() {
+		t.Fatalf("止めたのに記録が書き直された: %q", again.StateDir)
+	}
+}
+
+// 目的: 移したあとに元の場所で別の continuo を作っただけなら、写したものとは見なさないことを確かめる（照合の (2) の但し書き）。
+//
+// 与える情報: `.continuo_state/` を rename し、元の場所で新しく起動したもの。
+// 成功条件: 移した側が止まらずに同じ ULID で続くこと。
+func TestLoadOrCreateState_元の場所が別のULIDなら写したものではない(t *testing.T) {
+	root := tempDir(t)
+	wt := filepath.Join(root, "wt")
+	orig, st := startedPaths(t, filepath.Join(root, "a"), wt)
+	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	moved, _ := instance.PathsFor(filepath.Join(root, "b"))
+	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	_, other := startedPaths(t, filepath.Join(root, "a"), wt)
+	if other.ContinuoID == st.ContinuoID {
+		t.Fatal("元の場所で新しく作った ULID が同じになった")
+	}
+	got, err := instance.LoadOrCreateState(moved, wt)
+	if err != nil || got.ContinuoID != st.ContinuoID {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+// 目的: サブコマンド用の読むだけの開き方が、まだ起動していないディレクトリで ErrNotStarted を返し、何も作らないことを確かめる。
+//
+// 与える情報: `.continuo_state/` の無い起動したディレクトリ。
+// 成功条件: ReadState が ErrNotStarted を返し、`.continuo_state/` が作られず、ULIDOrPlaceholder が `<ULID>` を返すこと。
+func TestReadState_まだ起動していなければ作らずに知らせる(t *testing.T) {
+	start := tempDir(t)
+	p, _ := instance.PathsFor(start)
+	if _, err := instance.ReadState(p); !errors.Is(err, instance.ErrNotStarted) {
+		t.Fatalf("ErrNotStarted でない: %v", err)
+	}
+	if _, err := os.Stat(p.StateDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".continuo_state/ が作られた: %v", err)
+	}
+	if got := instance.ULIDOrPlaceholder(p); got != instance.ULIDPlaceholder {
+		t.Fatalf("ULIDOrPlaceholder = %q", got)
+	}
+}
+
+// 目的: doctor の仮の ULID が、呼ぶたびに違い、state.json を書かないことを確かめる。
+//
+// 与える情報: `.continuo_state/` の無い起動したディレクトリで2回作る。
+// 成功条件: 2つの ULID が違い、どちらも仮であり、`.continuo_state/` が作られないこと。
+func TestProvisional_呼ぶたびに違い何も書かない(t *testing.T) {
+	start := tempDir(t)
+	p, _ := instance.PathsFor(start)
+	a, err := instance.Provisional(p, "")
+	if err != nil {
+		t.Fatalf("Provisional: %v", err)
+	}
+	b, err := instance.Provisional(p, "")
+	if err != nil {
+		t.Fatalf("Provisional: %v", err)
+	}
+	if a.ULID() == b.ULID() || !a.IsProvisional() || !b.IsProvisional() {
+		t.Fatalf("仮の ULID: %q / %q", a.ULID(), b.ULID())
+	}
+	if _, err := os.Stat(p.StateDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".continuo_state/ が作られた: %v", err)
+	}
+}
+
+// 目的: socket の置き場所が `<CONTINUO_RUNTIME_DIR>/<ULID>/hooks.sock` になり、ULID の段が 0700 で作られることを確かめる。
+//
+// 与える情報: 一時ディレクトリへ向けた CONTINUO_RUNTIME_DIR。
+// 成功条件: パスがその形で、ディレクトリの権限が 0700 であること。worktree の根が `<root>/<ULID>` であること。
+func TestPrepareSockets_ULIDごとの段に置く(t *testing.T) {
+	start := tempDir(t)
+	// **socket のパスは103バイトまでなので、短い `/tmp` の下に置く**（macOS の既定の TMPDIR は長い）。
+	rt, err := os.MkdirTemp("/tmp", "rt")
+	if err != nil {
+		t.Fatalf("一時ディレクトリを作れません: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(rt) })
+	p, st := startedPaths(t, start, filepath.Join(start, "wt"))
+	inst, err := instance.New(p, st, "worker1")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	dir, sock, err := inst.PrepareSockets(rt)
+	if err != nil {
+		t.Fatalf("PrepareSockets: %v", err)
+	}
+	if dir != filepath.Join(rt, st.ContinuoID) || sock != filepath.Join(rt, st.ContinuoID, "hooks.sock") {
+		t.Fatalf("dir=%q sock=%q", dir, sock)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("ULID の段の権限: %v %v", fi, err)
+	}
+	if got := inst.WorktreeRoot("/w"); got != filepath.Join("/w", st.ContinuoID) {
+		t.Fatalf("WorktreeRoot = %q", got)
+	}
+	if !strings.HasPrefix(inst.DisplayName(), "worker1_") || !inst.IsOwnOption(inst.DisplayName()) {
+		t.Fatalf("DisplayName = %q", inst.DisplayName())
 	}
 }

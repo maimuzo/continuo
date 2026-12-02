@@ -95,9 +95,14 @@ const (
 // Options は Server を作るときの入力である。
 type Options struct {
 	// SocketPath は hook を受ける Unix domain socket の絶対パスである。
-	// 第1段階の socketpath.ResolveHookSocketPath が解決したものを渡すこと。
-	// 実行時ディレクトリ（逃がし先の探索の起点）は filepath.Dir(SocketPath) である（設計 3-23）。
+	// socketpath.Prepare が返したもの（`<socket の置き場所>/<ULID>/hooks.sock`）を渡すこと。
 	SocketPath string
+	// StateDir は `.continuo_state/` の絶対パスである（issue #369。必須）。
+	//
+	// **逃がし先の探索の起点は `<StateDir>/issues/*/pending` である。**hook の `--pending-dir` に書く
+	// パス（internal/orchestrator の pendingDir）と同じ根でなければ、落ちているあいだの hook を読み戻せない。
+	// socket のディレクトリからは導かない（socket は `.continuo_state/` に置かない）。
+	StateDir string
 	// Sink は受け取った hook の届け先である（orchestrator が実装する）。必須。
 	Sink HookSink
 	// Logger は警告・情報の出力先である。必須（無人運用で警告を捨てないため）。
@@ -137,7 +142,8 @@ type Options struct {
 // 落ちた hook を誰も読まないので、Start は必ず ReplayPending より先に呼ぶこと。
 type Server struct {
 	socketPath       string
-	runtimeDir       string
+	socketDir        string
+	stateDir         string
 	sink             HookSink
 	logger           *slog.Logger
 	readTimeout      time.Duration
@@ -190,18 +196,26 @@ type Server struct {
 //
 // opts: 上記 Options。SocketPath は絶対パス、Sink と Logger は非 nil であること。
 // 戻り値: 組み立てた *Server。次の場合はエラーを返す。
-//   - SocketPath が空、または絶対パスでない（実行時ディレクトリを決められないため）
+//   - SocketPath が空、または絶対パスでない（socket を置くディレクトリを決められないため）
+//   - StateDir が空、または絶対パスでない（逃がし先の根を決められないため）
 //   - Sink が nil（受け取った hook の届け先が無い）
 //   - Logger が nil（警告を捨てる実装にしないため）
 func New(opts Options) (*Server, error) {
 	if opts.SocketPath == "" {
-		return nil, errors.New("hook を受ける socket のパスが空です（socketpath.ResolveHookSocketPath が解決したパスを渡してください）")
+		return nil, errors.New("hook を受ける socket のパスが空です（socketpath.Prepare が返したパスを渡してください）")
 	}
 	if !filepath.IsAbs(opts.SocketPath) {
 		return nil, fmt.Errorf(
 			"hook を受ける socket のパス %q が絶対パスではありません"+
-				"（実行時ディレクトリを filepath.Dir で決めるため、相対パスでは逃がし先の場所が定まらない）",
+				"（socket を置くディレクトリを filepath.Dir で決めるため、相対パスでは場所が定まらない）",
 			opts.SocketPath,
+		)
+	}
+	if opts.StateDir == "" || !filepath.IsAbs(opts.StateDir) {
+		return nil, fmt.Errorf(
+			"hook の逃がし先の根（.continuo_state/）のパス %q が空か絶対パスではありません"+
+				"（internal/instance の Paths.StateDir を渡してください）",
+			opts.StateDir,
 		)
 	}
 	if opts.Sink == nil {
@@ -213,7 +227,8 @@ func New(opts Options) (*Server, error) {
 
 	s := &Server{
 		socketPath:       opts.SocketPath,
-		runtimeDir:       filepath.Dir(opts.SocketPath),
+		socketDir:        filepath.Dir(opts.SocketPath),
+		stateDir:         opts.StateDir,
 		sink:             opts.Sink,
 		logger:           opts.Logger,
 		readTimeout:      opts.ReadTimeout,
@@ -258,9 +273,11 @@ func New(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// RuntimeDir は実行時ディレクトリ（filepath.Dir(socket のパス)）を返す（設計 3-23）。
-// 逃がし先も issue ごとの設定ファイルも、すべてこのディレクトリの下にある。
-func (s *Server) RuntimeDir() string { return s.runtimeDir }
+// SocketDir は socket を置くディレクトリ（`<socket の置き場所>/<ULID>`。filepath.Dir(socket のパス)）を返す。
+func (s *Server) SocketDir() string { return s.socketDir }
+
+// StateDir は逃がし先の根（`.continuo_state/`）を返す（issue #369）。
+func (s *Server) StateDir() string { return s.stateDir }
 
 // QueueLen は配送待ちのキューに積まれている hook の件数を返す。
 //
@@ -296,7 +313,7 @@ func (s *Server) Start() error {
 	}
 	s.mu.Unlock()
 
-	if err := socketpath.EnsureDir(s.runtimeDir); err != nil {
+	if err := socketpath.EnsureDir(s.socketDir); err != nil {
 		return err
 	}
 	if err := s.removeStaleSocketFile(); err != nil {

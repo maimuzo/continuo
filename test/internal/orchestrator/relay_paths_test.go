@@ -174,7 +174,7 @@ func TestClosedRecord_閉じ損ねたpaneをやり直しで閉じたら記録を
 func TestClosedRecord_担当が移って止めたときは書かない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 1
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
 		},
 	})
 	fx.AllowLog("担当が移ったので")

@@ -59,8 +59,6 @@ tracker:
                                             # 60000（1分）以上にすること。59999 までは「0分以上黙らない」になる。
                                             # 上の idle_timeout_ms より短くすること。長いと、エージェントが
                                             # 指示どおりに書いていても書く前に担当が外れる
-      recheck_interval_ms: 3600000          # 走っている最中に担当を確かめ直す間隔。3600000 なら1時間。
-                                            # 担当が移っていたら、その turn の終わりで止めて push しない。0 なら確かめ直さない
       five_hour_margin_percent: 10          # 5時間の枠のうち、人間が自分で使うぶんとして残しておく割合（単位は %。% を付けずに 0以上100未満の整数を書く）。continuo はこのぶんを使わない。
                                             # 5時間余裕値 = 100 − 5時間の使用率 − この値
       # weekly_margin_percent_by_days_until_reset:  # 下の weekly_margin_percent を、1週間の枠のリセットまでの残り日数ごとに変える表。
@@ -106,9 +104,6 @@ tracker:
                                             # どちらかの余裕値が0以下なら入札しない（既定10なら使用率90%から）。
                                             # 走っている run も切り上げさせ、担当が自分の issue にも着手しない（Blocked へ戻す。1週間の枠でリセットまでが rate_limit.weekly_wait_limit_minutes を超えるなら担当を手放す）。
                                             # 0 にした期間では切り上げない（使用率100%まで使う）
-      on_assignee_gate: warn_and_comment    # 担当者が付いていて着手できないとき（1人でも2人以上でも）の扱い。
-                                            # warn_and_comment ならダッシュボードに出し、issue へも1回だけ書く。
-                                            # warn_only にすると issue へは書かない（ダッシュボードには出る）
   comments:                                 # continuo とエージェントのあいだの取り決め。GitHub 固有ではない
     marker: "<!-- continuo:agent -->"       # エージェントが書くコメントの先頭に必ず入れさせる目印
     self_marker: "<!-- continuo:self -->"   # continuo 自身が書くコメントの目印。引き渡しの連絡や Status を動かした記録などで、成果は書かない。
@@ -221,10 +216,8 @@ claude:
                                             # blocked を外すと、確認で止まった turn を時間切れまで拾えない
   turn_timeout_ms: 3600000                  # hook が届かず、agent の状態も working でない時間がこれを超えたら打ち切る。0 以下なら打ち切らない。
                                             # turn の総実行時間の上限ではない。agent の状態が working である限り何時間でも待つ
-  hook_bridge:                              # Claude Code の hook を continuo へ届ける仕掛け。turn の終わりはこれで知る。
-                                            # 届け方は「issue ごとに作った設定ファイルを --settings で渡す」に固定で、選べない
-    listen: null                            # hook を受け取る socket の置き場所。null なら continuo が決める。書くなら絶対パス。
-                                            # ホーム直下のような共用のディレクトリを指さないこと。権限が 0700 でなければ起動を止める
+  # config_dir: ~/.claude-work              # Claude アカウントを continuo ごとに分けるときの Claude Code の設定ディレクトリ。
+                                            # 機械ごとに違う値なので、ここではなく WORKFLOW.local.md に書く（WORKFLOW.local.md.template に手順がある）
   tool_gate:                                # 危ない道具の呼び出しを、Claude Code の中のモデルに実行の前に断らせる仕掛け
     mode: "off"                             # off なら掛けない（既定）。on ならいつでも掛ける。
                                             # public_only なら公開リポジトリの issue にだけ掛ける。

@@ -29,7 +29,7 @@ import (
 func TestHandoffRecheck_担当者が1人もいないだけでは止めない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 1
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
 		},
 	})
 	fx.Tracker.AddIssue(sampleIssue(188, "Ready"))
@@ -80,8 +80,7 @@ func TestHandoffRecheck_担当者が1人もいないだけでは止めない(t *
 func TestHandoffRecheck_復元したrunはturnを送る前に担当を確かめる(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			// **走っている最中は確かめない設定にする。**再開の確かめはそれとは別の場面である。
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 0
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
 		},
 	})
 	fx.AllowLog("担当が移ったので")
@@ -136,7 +135,7 @@ func TestHandoffRecheck_復元したrunはturnを送る前に担当を確かめ�
 func TestHandoffRecheck_issueを取り直せないときは判定しない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 1
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
 		},
 	})
 	fx.AllowLog("issue を取り直せません")

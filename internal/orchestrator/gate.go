@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
 
@@ -290,14 +289,8 @@ func (o *Orchestrator) markGateNoticeSkipped(issueID string, reason GateReason, 
 // nodeID: 下敷きの GitHub issue のノード ID。
 // reason: 止めた理由の種類。
 func (o *Orchestrator) postGateNotice(ctx context.Context, issue tracker.Issue, nodeID string, reason GateReason) {
-	// **この値は走行中に読み直せる**（設計 3-24）。`o.cfg` から読んではならない。
-	if o.reloadableConfig().OnAssigneeGate == config.OnAssigneeGateWarnOnly {
-		o.logger.Info("着手できずに止まっていますが、設定で issue へは書きません",
-			"identifier", issue.Identifier, "理由", string(reason),
-			"on_assignee_gate", config.OnAssigneeGateWarnOnly)
-		o.markGateNoticeSkipped(issue.ID, reason, GateNoticeOffByConfig)
-		return
-	}
+	// **`tracker.provider.handoff.on_assignee_gate` は消した**（issue #369）。いつも前の既定
+	// （warn_and_comment）と同じに書く。担当の判定そのものは担当continuo の欄へ移す（段 P3 が直す）。
 	body := buildGatedComment(reason)
 	if body == "" {
 		// **本文を持たない理由がある**（`many_assignees_with_self`。設計 8-3）。

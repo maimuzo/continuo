@@ -204,18 +204,20 @@ func TestServer_Closeでsocketを片付ける(t *testing.T) {
 	}
 }
 
-// 目的: 実行時ディレクトリが filepath.Dir(解決済みの socket のパス) であること、つまり
-// socket と同じディレクトリの下の issues/*/pending を逃がし先として走査することを確認する
-// （設計 3-23。自分で決め直さない）。
-// 与える情報: socket と同じディレクトリの下に置いた逃がし先のファイル1件。
-// 成功条件: RuntimeDir が socket のディレクトリと一致し、そこに置いた hook が読み戻されること。
-func TestServer_実行時ディレクトリはsocketのディレクトリである(t *testing.T) {
+// 目的: 逃がし先の走査は socket のディレクトリではなく `.continuo_state/`（Options.StateDir）の下の
+// issues/*/pending であることを確認する（issue #369。hook の --pending-dir と同じ場所を見る）。
+// 与える情報: socket とは別のディレクトリを StateDir に渡し、その下に置いた逃がし先のファイル1件。
+// 成功条件: SocketDir が socket のディレクトリ、StateDir が渡した場所で、そこに置いた hook が読み戻されること。
+func TestServer_逃がし先はcontinuo_stateの下を見る(t *testing.T) {
 	sink := newRecordingSink()
 	ts := newTestServer(t, sink)
 
-	if ts.server.RuntimeDir() != filepath.Dir(ts.socketPath) {
-		t.Fatalf("実行時ディレクトリが socket のディレクトリと違います: %q と %q",
-			ts.server.RuntimeDir(), filepath.Dir(ts.socketPath))
+	if ts.server.SocketDir() != filepath.Dir(ts.socketPath) {
+		t.Fatalf("SocketDir が socket のディレクトリと違います: %q と %q",
+			ts.server.SocketDir(), filepath.Dir(ts.socketPath))
+	}
+	if ts.server.StateDir() != ts.runtimeDir || ts.server.StateDir() == ts.server.SocketDir() {
+		t.Fatalf("StateDir = %q（渡した %q と違うか、socket と同じ場所）", ts.server.StateDir(), ts.runtimeDir)
 	}
 
 	dir := ts.pendingDir(t, "octocat-hello-world-188")

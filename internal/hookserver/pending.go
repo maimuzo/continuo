@@ -17,12 +17,13 @@ import (
 
 // 逃がし先（設計 3-19）のディレクトリ構成である。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/pending/<受信時刻>-<hook_event_name>.json
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/pending/broken/  … 壊れた JSON の隔離先
+//	<.continuo_state>/issues/<issue のスラグ>/pending/<受信時刻>-<hook_event_name>.json
+//	<.continuo_state>/issues/<issue のスラグ>/pending/broken/  … 壊れた JSON の隔離先
 //
 // 書く側の規則は internal/hookclient にある。ここは読む側である。
 const (
-	// IssuesDirName は実行時ディレクトリの下の、issue ごとのディレクトリを束ねる名前である。
+	// IssuesDirName は `.continuo_state/` の下の、issue ごとのディレクトリを束ねる名前である
+	// （internal/instance の IssuesDirName と同じ値でなければならない）。
 	IssuesDirName = "issues"
 	// PendingDirName は issue ごとのディレクトリの下の、逃がし先の名前である。
 	PendingDirName = "pending"
@@ -67,7 +68,7 @@ const (
 // ReplayPending は逃がし先に溜まった hook を読み戻す（復元の段5e の1回目の走査。
 // 設計 3-4 / 3-19）。
 //
-// 走査するのは <実行時ディレクトリ>/issues/*/pending/ の全部である。
+// 走査するのは <.continuo_state>/issues/*/pending/ の全部である。
 // 手順は次のとおりで、**必ず Start（段5d）のあと、StartDelivery（段6b）の前に呼ぶ。**
 //
 //  1. 取り残された .json.tmp を消し、消したことをログに残す（書いている途中で落ちた残骸である）
@@ -147,11 +148,11 @@ func (s *Server) scanLatePending() []HookEvent {
 
 // pendingDirs は走査対象の逃がし先ディレクトリを列挙する。
 //
-// 戻り値: <実行時ディレクトリ>/issues/*/pending のうち、実在するディレクトリの絶対パス。
+// 戻り値: <.continuo_state>/issues/*/pending のうち、実在するディレクトリの絶対パス。
 // issues ディレクトリがまだ無い場合は空スライスと nil を返す。
 // issues ディレクトリを読めなかった場合はエラーを返す。
 func (s *Server) pendingDirs() ([]string, error) {
-	issuesDir := filepath.Join(s.runtimeDir, IssuesDirName)
+	issuesDir := filepath.Join(s.stateDir, IssuesDirName)
 	entries, err := os.ReadDir(issuesDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

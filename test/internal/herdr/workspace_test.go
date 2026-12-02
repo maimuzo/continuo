@@ -177,8 +177,8 @@ func TestWorkspaceRename_labelが空でも送る(t *testing.T) {
 }
 
 // workspaceCreateSchemaKeys は workspace.create で continuo が送る引数の全集合である
-// （issue #284。実測: 2026-09-25、herdr 0.9.1）。
-var workspaceCreateSchemaKeys = []string{"cwd", "label", "focus"}
+// （issue #284。実測: 2026-09-25、herdr 0.9.1）。env は issue #369 で足した（2026-12-03 に herdr 0.9.1 の schema で確かめた）。
+var workspaceCreateSchemaKeys = []string{"cwd", "label", "focus", "env"}
 
 // 目的: workspace.create が cwd・label・focus を送り、応答から workspace の ID と
 // root の pane の ID を読むことを確認する（issue #284。statusline取得の workspace を作る経路）。
@@ -241,7 +241,8 @@ func TestWorkspaceCreate_cwdとlabelとfocusを送りroot_paneのIDを読む(t *
 	if got != false {
 		t.Fatalf("focus が偽として送られていない: got %v", got)
 	}
-	if len(params) != len(workspaceCreateSchemaKeys) {
+	// **env を渡さないときは送らない**（claude.config_dir を書かない利用者の引数を変えない。issue #369）。
+	if len(params) != 3 {
 		t.Fatalf("workspace.create の引数が cwd・label・focus の3つになっていない: %v", params)
 	}
 	assertSchemaKeys(t, params, herdr.MethodWorkspaceCreate, workspaceCreateSchemaKeys)

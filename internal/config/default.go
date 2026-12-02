@@ -118,12 +118,10 @@ func DefaultConfig() *Config {
 					IdleTimeoutMs: 64800000,
 					// **1時間。**送る文面へは分に直して埋まるので、「60分以上黙らない」になる（設計 5-3n）。
 					ProgressIntervalMs: 3600000,
-					RecheckIntervalMs:  3600000,
 					// **既定のマージンは 10%。**枠を使い切る手前で入札をやめさせるための余白であり、
 					// 「continuo 以外の作業のために残しておく割合」でもある。
 					FiveHourMarginPercent: 10,
 					WeeklyMarginPercent:   10,
-					OnAssigneeGate:        OnAssigneeGateWarnAndComment,
 				},
 			},
 			Comments: TrackerCommentsConfig{
@@ -222,9 +220,6 @@ func DefaultConfig() *Config {
 			WaitUntil:  []string{"idle", "done", "blocked"},
 			// hook が来ないまま待てる上限（超えた時点で `agent_status` が `working` なら待ち続ける）。`SPEC.md` 10.6 の既定値と同じ 1 時間である。
 			TurnTimeoutMs: 3600000,
-			HookBridge: ClaudeHookBridgeConfig{
-				Listen: nil,
-			},
 			// **既定では判定を掛けない。**
 			// この判定は hook の入力の JSON だけを見る。**人間が issue のコメントで許可を出しても通らない**
 			// （`auto` の判定役は、continuo が最初のメッセージに付けて渡したコメントなら読むが（設計 3-85）、

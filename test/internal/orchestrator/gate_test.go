@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/orchestrator"
 )
 
@@ -156,43 +155,6 @@ func TestGate_3巡回目が60秒に届かなくても次の巡回で書く(t *te
 	tickN(fx, clock, 1, 20*time.Second)
 	if got := len(gatedComments(fx, node)); got != 1 {
 		t.Errorf("条件が揃った巡回で書いていない: %d 件", got)
-	}
-}
-
-// 目的: `on_assignee_gate: warn_only` にすると issue へは書かず、
-// **記録とダッシュボードは残る**ことを確かめる（設計 8-2）。
-//
-// **この設定は記録そのものには一切効かせない。**効かせると、切った運用者が
-// 「なぜ着手されないのか」を知る手立てを1つも持たなくなる。
-//
-// 与える情報: `on_assignee_gate: warn_only` の設定と、人間が担当者になっている issue 1件。
-// 成功条件: 案内が0件で、写しは残り、`NoticeSkip` が `off_by_config` になっていること。
-func TestGate_warn_onlyではissueへ書かず記録は残る(t *testing.T) {
-	clock := newTestClock()
-	fx := newFixture(t, fixtureOptions{
-		Now: clock.Now,
-		Mutate: func(cfg *config.Config) {
-			cfg.Tracker.Provider.Handoff.OnAssigneeGate = config.OnAssigneeGateWarnOnly
-		},
-	})
-	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
-
-	tickN(fx, clock, 5, 30*time.Second)
-
-	if got := len(gatedComments(fx, issueNode(188))); got != 0 {
-		t.Errorf("warn_only なのに issue へ書いている: %d 件", got)
-	}
-	v, ok := gateViewOf(fx, "octocat/hello-world#188")
-	if !ok {
-		t.Fatal("warn_only で記録まで消えている（ダッシュボードから読めなくなる）")
-	}
-	if v.Noticed {
-		t.Error("書いていないのに「書いた」ことになっている")
-	}
-	if v.NoticeSkip != orchestrator.GateNoticeOffByConfig {
-		t.Errorf("書かない理由が違う: got %q, want %q", v.NoticeSkip, orchestrator.GateNoticeOffByConfig)
 	}
 }
 

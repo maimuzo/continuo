@@ -26,14 +26,10 @@ import (
 //     例: `tracker.comments.marker` はエージェントへ渡すプロンプトに埋まっているので、
 //     変えると成功した run が failure_state へ落ちる。
 //
-// **hook の経路のキーをここへ入れてはならない。**`claude.hook_bridge.listen` は
-// 起動時に socket のパスへ解決され、issue ごとの設定ファイルへ書き込み済みである。
-// **入れると、動いている Claude Code の hook の宛先と本体が食い違う。**
-// この禁止はテストで機械的に止めている。
+// **`continuo_local_name` と `claude.config_dir` をここへ入れてはならない**（issue #369）。
+// 表示名と担当continuo の欄の選択肢、`CLAUDE_CONFIG_DIR` と pane の環境がずれる。
+// 書き換えは「読み直しても効かない項目」として WARN に出る（FrozenChanges）。反映は再起動のあとである。
 type Reloadable struct {
-	// OnAssigneeGate は tracker.provider.handoff.on_assignee_gate である。
-	// 担当者が付いていて着手できないときに、issue へ案内を書くかどうかを決める。
-	OnAssigneeGate string
 	// AutomatedStateRewrite は tracker.automated_state_rewrite である。
 	// カンバンの自動化が動かした Status を、どの Status へ戻すかの対応表である。
 	AutomatedStateRewrite map[string]string
@@ -53,7 +49,6 @@ type Reloadable struct {
 // 戻り値: 差し替えてよい値だけを持つ Reloadable。
 func ExtractReloadable(cfg Config) Reloadable {
 	return Reloadable{
-		OnAssigneeGate:             cfg.Tracker.Provider.Handoff.OnAssigneeGate,
 		AutomatedStateRewrite:      cfg.Tracker.AutomatedStateRewrite,
 		MaxConcurrentAgents:        cfg.Agent.MaxConcurrentAgents,
 		MaxConcurrentAgentsByState: cfg.Agent.MaxConcurrentAgentsByState,
@@ -101,7 +96,6 @@ func MergeReloadable(old, next Config) (Config, error) {
 // src: 写す元。
 // 戻り値: 差し替えてよいキーだけを src の値にした設定。
 func ApplyReloadable(dst, src Config) Config {
-	dst.Tracker.Provider.Handoff.OnAssigneeGate = src.Tracker.Provider.Handoff.OnAssigneeGate
 	dst.Tracker.AutomatedStateRewrite = src.Tracker.AutomatedStateRewrite
 	dst.Agent.MaxConcurrentAgents = src.Agent.MaxConcurrentAgents
 	dst.Agent.MaxConcurrentAgentsByState = src.Agent.MaxConcurrentAgentsByState

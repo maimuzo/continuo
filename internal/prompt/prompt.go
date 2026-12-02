@@ -841,7 +841,8 @@ func (f Fragments) Validate() error {
 //	割り算が2箇所に散ると、片方を直したときにずれる。
 //
 // rateLimit: 設定の `rate_limit`（`margin_status_path` を決めるのに使う。issue #262）。
-// hookSocketPath: hook を受ける socket の絶対パス。求められなかったときは空文字（`margin_status_path` も空になる）。
+// stateDir: `.continuo_state/` の絶対パス（internal/instance の Paths.StateDir。issue #369）。
+// 求められなかったときは空文字（`margin_status_path` も空になる）。
 //
 //	**`margin_status_path` を決めるのはこの中である。**`internal/marginstatus` の `Path` を呼ぶ。
 //	常駐が `margin-status` を書くパスも同じ関数で決めるので、指示書が指すパスとずれない。
@@ -849,7 +850,7 @@ func (f Fragments) Validate() error {
 // 戻り値: 送る文面が使う名前を全部持つ変数の一覧。
 func RenderData(
 	issue tracker.Issue, attempt *int, progressIntervalMs int,
-	rateLimit config.RateLimitConfig, hookSocketPath string,
+	rateLimit config.RateLimitConfig, stateDir string,
 ) map[string]any {
 	url := ""
 	if issue.URL != nil {
@@ -891,7 +892,7 @@ func RenderData(
 		// （パスに単引用符を含む利用者でも、単引用符で囲んだ `cat` が壊れない）。
 		// **書かない機械（`rate_limit.source: none`）では空文字である。**マージンの1文は `{{if}}` で囲んであるので出ない。
 		// **キーは空でも必ず入れる**（`missingkey=error`）。
-		"margin_status_path": marginstatus.ShellQuote(marginstatus.Path(rateLimit, hookSocketPath)),
+		"margin_status_path": marginstatus.ShellQuote(marginstatus.Path(rateLimit, stateDir)),
 	}
 }
 

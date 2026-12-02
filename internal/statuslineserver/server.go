@@ -73,7 +73,7 @@ type Sink func(Line)
 // Server は使用率を受ける socket である。
 type Server struct {
 	socketPath string
-	runtimeDir string
+	socketDir  string
 	sink       Sink
 	logger     *slog.Logger
 
@@ -86,7 +86,7 @@ type Server struct {
 
 // New は受け口を作る。listen は Start で始める。
 //
-// socketPath: `sl.sock` の絶対パス（socketpath.ResolveStatusline が返したもの）。
+// socketPath: `sl.sock` の絶対パス（socketpath.ResolveStatusline が返したもの。`<socket の置き場所>/<ULID>/sl.sock`）。
 // sink: 受けた行を渡す先。
 // logger: ログの出力先。nil なら捨てる。
 func New(socketPath string, sink Sink, logger *slog.Logger) *Server {
@@ -95,7 +95,7 @@ func New(socketPath string, sink Sink, logger *slog.Logger) *Server {
 	}
 	return &Server{
 		socketPath: socketPath,
-		runtimeDir: filepath.Dir(socketPath),
+		socketDir:  filepath.Dir(socketPath),
 		sink:       sink,
 		logger:     logger,
 		conns:      map[net.Conn]struct{}{},
@@ -117,7 +117,7 @@ func (s *Server) Start() error {
 	}
 	s.mu.Unlock()
 
-	if err := socketpath.EnsureDir(s.runtimeDir); err != nil {
+	if err := socketpath.EnsureDir(s.socketDir); err != nil {
 		return err
 	}
 	if err := s.removeStale(); err != nil {

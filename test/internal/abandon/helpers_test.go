@@ -28,6 +28,7 @@ import (
 	"github.com/maimuzo/continuo/internal/abandon"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/lock"
 	"github.com/maimuzo/continuo/internal/loop"
 	"github.com/maimuzo/continuo/internal/tracker"
@@ -764,6 +765,19 @@ func newFixtureWithConfig(t *testing.T, extra string) *fixture {
 	loaded, err := config.Load(workflowPath)
 	if err != nil {
 		t.Fatalf("WORKFLOW.md を読めません: %v", err)
+	}
+
+	// **常駐を1度起動したディレクトリにする**（issue #369）。abandon は `.continuo_state/state.json` が
+	// 無ければ「まだ起動していません」で止まる。
+	statePaths, err := instance.PathsForConfig(workflowPath)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
+	}
+	if err := statePaths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	if _, err := instance.LoadOrCreateState(statePaths, loaded.Config.Workspace.Root); err != nil {
+		t.Fatalf("state.json を作れません: %v", err)
 	}
 
 	settingsRoot := filepath.Join(root, "issues")

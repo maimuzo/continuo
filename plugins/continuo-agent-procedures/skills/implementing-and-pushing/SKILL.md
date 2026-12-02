@@ -34,16 +34,18 @@ continuo が用意した worktree と branch のまま作業します（下の�
 
 ### 段1. commit し、担当を確かめる
 
-commit したら、push の前に、「starting-run」の「分岐元を取り込み、読む」の見本で担当を確かめます。この指示書のどこで push するときも同じです。見本はスクリプトになっています（引数は `<issue の URL>` の1つ。出る文は「担当は自分です。進めます」「担当者がいません。進めます」「… 止まります」「確かめられませんでした（…）」のどれか1行です）。
+commit したら、push の前に、「starting-run」の「分岐元を取り込み、読む」の見本で担当を確かめます。この指示書のどこで push するときも同じです。見本はスクリプトになっています（引数は `<issue の URL>`・`<自分の continuo の ULID>`・`<カンバンの持ち主>`・`<カンバンの番号>` の4つ。担当はカンバンの「担当continuo」の欄で決まり、issue の assignee は見ません。出る文の一覧と意味は、そちらの段1 の表にあります）。
 
 ```bash
-sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue の URL>'
+sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue の URL>' '<自分の continuo の ULID>' '<カンバンの持ち主>' '<カンバンの番号>'
 ```
 
 | 状況 | すること |
 | --- | --- |
-| 担当が自分、または担当者が1人もいない | 段2へ進みます |
-| 別の人が担当になっている／担当を確かめられない | 「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりにします（途中の push で確かめられなかったときだけは、その push を見送って作業を続けます）。止まるときの報告と表明は「finishing-run」の「runの終了を宣言する」です |
+| 「担当は自分です」「担当continuo は空ですが、いちばん新しい hold は自分のものです」 | 段2へ進みます |
+| 「担当が移りました。いちばん新しい hold は自分のものです（push してよい）」 | 段2 で push し、そのあとは「starting-run」の「担当が移ったとき」の道1 の続き（判断票を貼る・続きを issue に書く・`CONTINUO-STATUS: working`）で終えます |
+| 「…自分のものではありません（push しない）」「担当が外れました」 | push しません。「starting-run」の「担当が移ったとき」の道2 で終えます（`blocked` は出しません） |
+| 担当を確かめられない | 「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりにします（途中の push で確かめられなかったときだけは、その push を見送って作業を続けます）。止まるときの報告と表明は「finishing-run」の「runの終了を宣言する」です |
 | 成果がこの worktree の外にある（下の「「commit して push する」の例外」） | この節の代わりに、「このプロジェクトの決まり」の指示に従います |
 
 ### 段2. push する

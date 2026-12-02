@@ -7,29 +7,6 @@ import (
 	"github.com/maimuzo/continuo/internal/config"
 )
 
-// 目的: claude.hook_bridge.listen に相対パスを書くと起動を止めることを確認する。
-// 相対パスのままだと continuo を起動したディレクトリによって socket の場所が変わり、
-// 走行中の Claude Code が持つパスとの一致検査（設計 3-23）が成立しなくなるためである。
-// 与える情報: claude.hook_bridge.listen に相対パス "run/hooks.sock" を書いた front matter。
-// 成功条件: config.Load がエラーを返し、エラーメッセージに設定キー名と書いた値の
-// 両方が含まれること。
-func TestLoad_hook_bridgeのlistenが相対パスだとエラーになる(t *testing.T) {
-	front := validFrontMatter + "claude:\n  hook_bridge:\n    listen: \"run/hooks.sock\"\n"
-	path := writeWorkflow(t, front, "")
-
-	_, err := config.Load(path)
-	if err == nil {
-		t.Fatal("相対パスの listen なのにエラーが返らなかった")
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "claude.hook_bridge.listen") {
-		t.Errorf("エラーメッセージに設定キー名が含まれていない: %q", msg)
-	}
-	if !strings.Contains(msg, "run/hooks.sock") {
-		t.Errorf("エラーメッセージに書いた値が含まれていない: %q", msg)
-	}
-}
-
 // 目的: `runtime:` の節を書いた `WORKFLOW.md` を**起動時に弾く**ことを固定する（設計 3-17）。
 //
 // **このキーは消した。**ロックは `~/.continuo/continuo.lock` に機械で固定してあり、

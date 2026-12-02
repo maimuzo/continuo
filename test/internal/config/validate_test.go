@@ -231,7 +231,7 @@ func TestLoad_消したキーを書いたままだと落ちる(t *testing.T) {
 	}{
 		{"tracker.write_interval_ms", trackerFrontMatter("  write_interval_ms: 1000\n"), "write_interval_ms"},
 		{"workspace.layout", validFrontMatter + "workspace:\n  layout: gwq\n", "layout"},
-		{"claude.hook_bridge.mode", validFrontMatter + "claude:\n  hook_bridge:\n    mode: settings_flag\n", "mode"},
+		{"claude.hook_bridge.mode", validFrontMatter + "claude:\n  hook_bridge:\n    mode: settings_flag\n", "claude.hook_bridge"},
 		{"agent.max_turns", validFrontMatter + "agent:\n  max_turns: 20\n", "max_turns"},
 	}
 

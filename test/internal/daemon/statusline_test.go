@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,148 +20,42 @@ import (
 
 // 使用率の出どころをステータスラインへ移したことに伴う、起動の段の結線を確かめる（issue #284）。
 
-// writeStatuslineWorkflow は、rate_limit.source と hook の socket のパスを指定した
-// 最小の WORKFLOW.md を書く（daemon.Run をそのまま呼ぶ結線のテスト用）。
+// 目的: socket の置き場所 `<CONTINUO_RUNTIME_DIR>/<ULID>/hooks.sock` が長すぎると、起動の段で止め、
+// 直し方として CONTINUO_RUNTIME_DIR を案内することを確かめる（issue #369）。
 //
-// t: 呼び出し元のテスト。
-// root: WORKFLOW.md を置くディレクトリ（herdr の socket もここに置く）。
-// source: rate_limit.source に書く値。
-// listen: claude.hook_bridge.listen に書く hook の socket の絶対パス。
-// 戻り値: 書いた WORKFLOW.md の絶対パス。
-func writeStatuslineWorkflow(t *testing.T, root, source, listen string) string {
-	t.Helper()
-	content := fmt.Sprintf(`---
-tracker:
-  provider:
-    owner: octocat
-    project_number: 3
-    status_field: Status
-    token_source: env
-    token_env: CONTINUO_TEST_TOKEN
-workspace:
-  root: %s
-herdr:
-  socket: %s
-  protocol: 22
-claude:
-  hook_bridge:
-    listen: %s
-rate_limit:
-  source: %s
----
-
-{{.issue.identifier}} を実装してください。
-`, filepath.Join(root, "wt"), filepath.Join(root, "h.sock"), listen, source)
-	path := filepath.Join(root, "WORKFLOW.md")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("WORKFLOW.md を書けません: %v", err)
-	}
-	return path
-}
-
-// longRuntimeDir は、`<dir>/h.sock` は 103 バイトに収まるが `<dir>/sl.sock` は 104 バイトになる
-// 実行時ディレクトリを作る（hook の socket だけが通り、使用率の socket だけが長すぎる形）。
+// **`sl.sock`（7バイト）は `hooks.sock`（10バイト）より短いので、hooks.sock が通れば sl.sock も通る。**
+// issue #284 の「hook は通り sl.sock だけが長すぎる」形は、socket の名前を固定したことで起きなくなった。
 //
-// t: 呼び出し元のテスト。
-// root: 親にする短い一時ディレクトリ。
-// 戻り値: 作ったディレクトリの絶対パス（長さは 96 バイト）。
-func longRuntimeDir(t *testing.T, root string) string {
-	t.Helper()
-	const want = socketpath.MaxPathLen + 1 - len("/"+socketpath.StatuslineSocketFileName)
-	pad := want - len(root) - 1
-	if pad < 1 {
-		t.Fatalf("一時ディレクトリが長すぎて境界を作れません: %q", root)
+// 与える情報: `<dir>/<ULID>/hooks.sock` が104バイト以上になる CONTINUO_RUNTIME_DIR。
+// 成功条件: 起動の段のエラーで、文言に CONTINUO_RUNTIME_DIR が出て、起動時検査に進んでいないこと。
+func TestRun_socketのパスが長すぎるとCONTINUO_RUNTIME_DIRを案内して止める(t *testing.T) {
+	root := wiringRoot(t)
+	wiringHome(t)
+	path := writeWiringWorkflow(t, root, "", "")
+	long := filepath.Join(root, strings.Repeat("r", socketpath.MaxPathLen))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatalf("長い置き場所を作れません: %v", err)
 	}
-	dir := filepath.Join(root, strings.Repeat("r", pad))
-	if len(dir) != want {
-		t.Fatalf("境界を作れていません: %d バイト（want %d）", len(dir), want)
+	t.Setenv(daemon.EnvRuntimeDir, long)
+	t.Setenv(daemon.EnvGraphQLEndpoint, "")
+
+	err := daemon.Run(context.Background(), daemon.Options{
+		ClaudeLookPath: fakeClaudeLookPath,
+		ClaudeVersion:  fakeClaudeVersion,
+		ConfigPath:     path,
+		Logger:         slog.New(slog.DiscardHandler),
+	})
+	if err == nil {
+		t.Fatal("socket のパスが長すぎるのに起動できてしまった")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatalf("実行時ディレクトリを作れません: %v", err)
+	if !errors.Is(err, daemon.ErrStartup) {
+		t.Fatalf("起動の段の失敗として印が付いていない: %v", err)
 	}
-	return dir
-}
-
-// 目的: 使用率の socket（sl.sock）のパスが長すぎると、`rate_limit.source: statusline` なら起動を止め、
-// `none` と `oauth_usage_api` なら止めないことを確かめる（none は sl.sock を開かないので、長さで止める
-// 理由が無い。oauth_usage_api は usage API が主なので、WARN を出して statusline を使わずに続ける。issue #284）。
-// 与える情報: `<dir>/h.sock` は上限に収まり `<dir>/sl.sock` は 104 バイトになる実行時ディレクトリを
-// claude.hook_bridge.listen で指定した設定。カンバンは応答を返さず、起動時検査の期限は 200ms。
-// 成功条件: statusline では起動の段のエラーで止まり、文言に sl.sock のパスが出て、起動時検査に
-// 進んでいないこと。none と oauth_usage_api では sl.sock の長さでは止まらず、起動時検査（カンバンの
-// 無応答）で止まること。
-func TestRun_sl_sockのパスが長すぎるとstatuslineなら起動を止めnoneとoauth_usage_apiなら止めない(t *testing.T) {
-	for _, tc := range []struct {
-		source    string
-		wantSlErr bool
-	}{
-		{source: "statusline", wantSlErr: true},
-		{source: "none", wantSlErr: false},
-		{source: "oauth_usage_api", wantSlErr: false},
-	} {
-		t.Run(tc.source, func(t *testing.T) {
-			root := wiringRoot(t)
-			wiringHome(t)
-			binDir := filepath.Join(root, "bin")
-			writeFakeGH(t, binDir, root)
-			newFakeHerdr(t, root, &timeline{})
-
-			blocked := make(chan struct{})
-			github := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				select {
-				case <-blocked:
-				case <-r.Context().Done():
-				}
-			}))
-			t.Cleanup(github.Close)
-			t.Cleanup(func() { close(blocked) })
-
-			runtimeDir := longRuntimeDir(t, root)
-			listen := filepath.Join(runtimeDir, "h.sock")
-			if len(listen) > socketpath.MaxPathLen {
-				t.Fatalf("hook の socket まで長すぎる: %d バイト", len(listen))
-			}
-			slPath := filepath.Join(runtimeDir, socketpath.StatuslineSocketFileName)
-			if len(slPath) <= socketpath.MaxPathLen {
-				t.Fatalf("sl.sock が上限に収まっている: %d バイト", len(slPath))
-			}
-			path := writeStatuslineWorkflow(t, root, tc.source, listen)
-
-			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv(daemon.EnvRuntimeDir, "")
-			t.Setenv(daemon.EnvGraphQLEndpoint, github.URL)
-			t.Setenv("CONTINUO_TEST_TOKEN", "dummy-token-for-the-fake-server")
-
-			err := daemon.Run(context.Background(), daemon.Options{
-				ClaudeLookPath:      fakeClaudeLookPath,
-				ClaudeVersion:       fakeClaudeVersion,
-				ConfigPath:          path,
-				Logger:              slog.New(slog.DiscardHandler),
-				StartupCheckTimeout: 200 * time.Millisecond,
-			})
-			if err == nil {
-				t.Fatal("起動できてしまった（どちらの場合も、どこかで止まるはず）")
-			}
-			if !errors.Is(err, daemon.ErrStartup) {
-				t.Fatalf("起動の段の失敗として印が付いていない: %v", err)
-			}
-			mentionsSl := strings.Contains(err.Error(), slPath)
-			if tc.wantSlErr {
-				if !mentionsSl {
-					t.Fatalf("sl.sock が長すぎることが文言に出ていない: %v", err)
-				}
-				if strings.Contains(err.Error(), "起動時の検査に落ちました") {
-					t.Fatalf("sl.sock が長すぎるのに起動時検査まで進んだ: %v", err)
-				}
-				return
-			}
-			if mentionsSl {
-				t.Fatalf("source: %s なのに sl.sock の長さで止まった: %v", tc.source, err)
-			}
-			if !strings.Contains(err.Error(), "起動時の検査に落ちました") {
-				t.Fatalf("source: %s の起動が起動時検査まで進んでいない: %v", tc.source, err)
-			}
-		})
+	if !strings.Contains(err.Error(), "CONTINUO_RUNTIME_DIR") {
+		t.Fatalf("直し方の CONTINUO_RUNTIME_DIR を案内していない: %v", err)
+	}
+	if strings.Contains(err.Error(), "起動時の検査に落ちました") {
+		t.Fatalf("起動時検査まで進んだ: %v", err)
 	}
 }
 
@@ -205,7 +97,7 @@ func TestDaemon_sl_sockを開けないとstatuslineなら起動を止めoauth_us
 				t.Fatalf("WORKFLOW.md を書けません: %v", err)
 			}
 			t.Setenv("CONTINUO_TEST_NO_SUCH_USAGE_TOKEN", "")
-			slPath := filepath.Join(env.RuntimeDir, socketpath.StatuslineSocketFileName)
+			slPath := filepath.Join(env.SocketDir, socketpath.StatuslineSocketFileName)
 			// **中身のあるディレクトリは os.Remove で消せない**ので、残骸を消す段で Start が失敗する。
 			if err := os.MkdirAll(filepath.Join(slPath, "keep"), 0o700); err != nil {
 				t.Fatalf("sl.sock の場所にディレクトリを置けません: %v", err)
@@ -274,7 +166,7 @@ func TestDaemon_sl_sockを開けないとstatuslineなら起動を止めoauth_us
 // その片付けが復元（`pane.list`）より前に行われることを、ビルドしたバイナリで確かめる
 // （閉じ残しは、復元の片付けの `worktree.open` で issue の親にされうる。none へ切り替えた人の
 // herdr にも前の版の閉じ残しは残る）。
-// 与える情報: 実行時ディレクトリの statusline-fetch/workspaces.json に ["w77","w78"]。herdr の一覧は、
+// 与える情報: `.continuo_state/` の statusline-fetch/workspaces.json に ["w77","w78"]。herdr の一覧は、
 // w77 が statusline取得の label、w78 が別の label（ID が使い回された）。カンバンは空。
 // 成功条件: workspace.close が w77 にだけ送られ、それが復元の `pane.list` より前であること。
 // 一覧のファイルが空の一覧に書き直されること。SIGTERM で終了コード 0 で終わること。
@@ -297,7 +189,7 @@ func TestDaemon_sourceがnoneでも閉じ残しのstatusline取得のworkspace�
 		return map[string]any{"type": "ok"}, nil
 	})
 
-	listDir := filepath.Join(env.RuntimeDir, "statusline-fetch")
+	listDir := filepath.Join(env.StateDir, "statusline-fetch")
 	if err := os.MkdirAll(listDir, 0o700); err != nil {
 		t.Fatalf("閉じ残しの一覧の置き場所を作れません: %v", err)
 	}
@@ -342,7 +234,7 @@ func TestDaemon_sourceがnoneでも閉じ残しのstatusline取得のworkspace�
 	if len(remaining) != 0 {
 		t.Fatalf("閉じ残しの一覧 = %v, want 空", remaining)
 	}
-	if _, err := os.Stat(filepath.Join(env.RuntimeDir, socketpath.StatuslineSocketFileName)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(env.SocketDir, socketpath.StatuslineSocketFileName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("source: none なのに sl.sock がある: %v", err)
 	}
 
@@ -362,7 +254,7 @@ func TestDaemon_sourceがnoneでも閉じ残しのstatusline取得のworkspace�
 // 始めること、それが起動時検査のあとで復元の前であることを、ビルドしたバイナリで確かめる
 // （quota.json を先に読むのは、立て直した直後に届いた行を古い写しで上書きしないため。復元の前に
 // 開くのは、復元した run の回復待ちの判定に効かせるため）。止めるときに sl.sock を消すことも確かめる。
-// 与える情報: WORKFLOW.md の rate_limit.source を statusline にし、実行時ディレクトリに壊れた quota.json を置く。
+// 与える情報: WORKFLOW.md の rate_limit.source を statusline にし、`.continuo_state/` に壊れた quota.json を置く。
 // herdr の ping（起動時検査）と pane.list（復元）を受けたときに、sl.sock があるかを控える。カンバンは空。
 // 成功条件: ping のときには sl.sock が無く、pane.list のときにはあること。ログの順が
 // 「quota.json を捨てた WARN → 使用率の socket の listen を始めた → 復元を終えた」であること。
@@ -381,11 +273,11 @@ func TestDaemon_statuslineならquota_jsonを読んでから起動時検査の�
 	if err := os.WriteFile(env.WorkflowPath, []byte(content), 0o600); err != nil {
 		t.Fatalf("WORKFLOW.md を書けません: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(env.RuntimeDir, "quota.json"), []byte("{壊れた"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(env.StateDir, "quota.json"), []byte("{壊れた"), 0o600); err != nil {
 		t.Fatalf("quota.json を書けません: %v", err)
 	}
 
-	slPath := filepath.Join(env.RuntimeDir, socketpath.StatuslineSocketFileName)
+	slPath := filepath.Join(env.SocketDir, socketpath.StatuslineSocketFileName)
 	exists := func() bool {
 		_, err := os.Stat(slPath)
 		return err == nil

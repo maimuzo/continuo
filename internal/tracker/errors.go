@@ -37,6 +37,18 @@ const (
 	CategoryPagination ErrorCategory = "tracker_pagination"
 	// CategoryRateLimited はレートリミットに達したときに返す。
 	CategoryRateLimited ErrorCategory = "tracker_rate_limited"
+	// CategoryFieldWriteRefused は、担当continuo の欄の作成（`createProjectV2Field`）か
+	// 選択肢の書き込み（`updateProjectV2Field`）を GitHub が断ったときに返す
+	// （assignee_options.go）。
+	//
+	// **呼ぶ側はこれを見たら起動を止め、画面で欄と選択肢を足す手を案内する。**
+	// GitHub Enterprise Server には、選択肢の入力に `id` を持たない版がありうる
+	// （`id` 付きの書き込みは github.com で測ったもの）。そこで書き続けると、
+	// 起動のたびに同じ誤りを出すだけで、選択肢は1つも足されない。
+	//
+	// **接続の失敗・レートリミット・5xx はここに入れない**（それぞれ元の分類のまま返す）。
+	// 一時的な失敗で、起動を止める案内を出さないためである。
+	CategoryFieldWriteRefused ErrorCategory = "tracker_field_write_refused"
 )
 
 // Error は tracker パッケージが返すエラーである。SPEC.md 11.4 が求める

@@ -10,48 +10,73 @@ const (
 	commitPushHeading   = "## commit して push する"
 	reviewLoopHeading   = "## レビューの回し方"
 	subagentPassHeading = "## subagent へ渡すもの"
+	// handoffMovedHeading は、担当が移った・外れたときに終える道を書いた節である（issue #369）。
+	handoffMovedHeading = "## 担当が移ったとき"
 )
 
-// 目的: エージェント自身に、issue の担当が自分のままかを確かめさせていることを固定する（issue #251）。
+// 目的: エージェント自身に、issue の担当が自分の continuo のままかを確かめさせていることを固定する（issue #251・#369）。
 //
 // **continuo 本体も担当を確かめているが、落ちているあいだは確かめられない**（設計 3-77c）。
-// そのあいだに担当が別の機械へ移ると、元のエージェントが新しい担当の branch へ push する。
+// そのあいだに担当が別の continuo へ移ると、元のエージェントが新しい担当の branch へ push する。
 //
+// **担当は「担当continuo」の欄の値で決める**（issue #369）。assignee は人間の担当者を表すので読まない。
 // **見本は `gh` 内蔵の `--jq` とシェルの `case` だけで書く。**単体の `jq` を使うと、
 // 入れていない機械では毎回失敗し、全部の run が止まる。
-// **担当者が1人もいないときは止めない**（設計 3-77d。本体も止めない）。
+// **欄が空でも、いちばん新しい hold が自分のもので外されていなければ止めない**（選択肢が一瞬消えても止まらない）。
 //
-// 与える情報: instructionsText(t) の「分岐元を取り込み、読む」の節。
-// 成功条件: 2本のコマンドと、4つの結果ごとの動きが書いてあること。単体の `jq` を叩かせていないこと。
+// 与える情報: instructionsText(t) の「分岐元を取り込み、読む」の節と「担当が移ったとき」の節と、スクリプトの中身。
+// 成功条件: 叩き方・読む先・出た文ごとの動きが書いてあること。assignee を読まないこと。単体の `jq` を叩かせていないこと。
 func TestTemplate_エージェント自身に担当を確かめさせる(t *testing.T) {
 	body := instructionsText(t)
 	// **担当を確かめる見本は、スキル「starting-run」の scripts/check-assignee.sh へ移った**（issue #288）。
-	section := sectionOf(t, body, mergeSectionHeading) + "\n" + scriptText(t, "starting-run", "check-assignee.sh")
+	script := scriptText(t, "starting-run", "check-assignee.sh")
+	section := sectionOf(t, body, mergeSectionHeading) + "\n" + sectionOf(t, body, handoffMovedHeading) + "\n" + script
 
 	for _, want := range []struct {
 		needle string
 		why    string
 	}{
-		{"gh api user --jq .login", "自分が誰かを `gh` に聞かせます。プロンプトへ埋め込むと、issue から来た文字列と同じ土俵に並びます"},
-		{`--json assignees --jq '[.assignees[].login] | join(",")'`, "担当者を `gh` 内蔵の `--jq` だけで引かせます"},
-		{"担当者がいません。進めます", "担当者が0人のときは止めません（設計 3-77d）"},
+		{"check-assignee.sh' '<issue の URL>' '<自分の continuo の ULID>' '<カンバンの持ち主>' '<カンバンの番号>'",
+			"自分の continuo と、どのカンバンの欄を読むかを渡します（issue #369）"},
+		{"user --jq .login", "自分が誰かを `gh` に聞かせます。プロンプトへ埋め込むと、issue から来た文字列と同じ土俵に並びます"},
+		{"fieldValueByName(name: \"'\"$FIELD\"'\")", "担当continuo の欄の値を読ませます（issue #369）"},
+		{"FIELD='担当continuo'", "欄の名前は issue の本文どおり「担当continuo」に固定です（issue #369）"},
+		{"author_association", "印を書いた人の立場を確かめ、第三者の偽の印を数えません（issue #369）"},
 		// **出た文ごとの動きは表の行で書いてある。**行の頭（出た文）と、すること の欄を続けて見る。
-		{"| 「止まります」 | push しません。", "担当が移ったあとの push を止めます"},
+		{"| 「担当は自分です」「担当continuo は空ですが、いちばん新しい hold は自分のものです」 | 進みます |",
+			"欄が一瞬空になっても、自分の hold が生きていれば止めません（issue #369）"},
+		{"| 「担当が移りました。いちばん新しい hold は自分のものです（push してよい）」 | 下の「担当が移ったとき」の道1 で終えます |",
+			"新しい担当は前の担当の push を待つので、push してから終えます（issue #369）"},
+		{"| 「担当が移りました。いちばん新しい hold は自分のものではありません（push しない）」「担当が外れました」 | push しません。",
+			"新しい担当が既に始めたあとの push を止めます"},
 		{"| 「確かめられませんでした」 | もう1回だけ叩きます。", "一時的な失敗を「担当が移った」と読み違えさせません"},
 		{"「担当が移った」とは書きません", "確かめられなかっただけのときに、誤った引き継ぎの報告を書かせません"},
 		{"途中の push（「reporting-progress」の「<進捗の間隔（分）>分以上黙らない」）の前なら、その push を見送って作業を続け、次の push の前に確かめ直します",
 			"途中の push では、一時的な失敗で run を止めません"},
-		{"push していない commit の在りか（branch と短い hash）", "push しなかった commit を、人間が拾えるようにします"},
+		{"**`blocked` を出しません。**", "Blocked へ動くと、新しい担当がこの issue を拾いません（issue #369）"},
+		{"`TO=issue` で issue へ、在れば `TO=pr` で pull request へ", "手元の判断票は片付けで消えるので、移る前に貼らせます（issue #369）"},
+		{"branch の名前と、commit の短い hash（`git rev-parse --short HEAD`）と、push していないことを",
+			"push しなかった commit を、新しい担当と人間が拾えるようにします"},
 	} {
 		if !strings.Contains(section, want.needle) {
-			t.Errorf("「分岐元を取り込み、読む」に %q がありません。%s（issue #251）", want.needle, want.why)
+			t.Errorf("担当の確かめに %q がありません。%s（issue #251）", want.needle, want.why)
+		}
+	}
+	if got := strings.Count(sectionOf(t, body, handoffMovedHeading), "`CONTINUO-STATUS: working` で終えます"); got != 2 {
+		t.Errorf("「担当が移ったとき」の道1 と道2 が、どちらも `working` で終えさせていません（%d 件）（issue #369）", got)
+	}
+
+	// **assignee を担当として読まない**（issue #369。人間が assignee を付け外ししても担当の判定は変わらない）。
+	for _, banned := range []string{"assignees", "担当者がいません"} {
+		if strings.Contains(script, banned) {
+			t.Errorf("担当を確かめるスクリプトが assignee を読んでいます（%q）（issue #369）", banned)
 		}
 	}
 
 	// **全角の括弧の直前の変数は、波括弧で囲む。**囲まないと bash と sh で変数名が壊れる
 	// （2026-10-05 に bash・zsh・sh で実測）。
-	if !strings.Contains(section, "自分（${ME}）は入っていません") {
-		t.Error("担当を確かめる見本が、全角の括弧の直前の変数を波括弧で囲んでいません。" +
+	if !strings.Contains(script, "担当continuo は ${VALUE} です") || !strings.Contains(script, "確かめられませんでした（${1}）") {
+		t.Error("担当を確かめる見本が、日本語の文言の直前の変数を波括弧で囲んでいません。" +
 			"bash と sh で変数名が壊れます（issue #251）")
 	}
 
@@ -63,26 +88,28 @@ func TestTemplate_エージェント自身に担当を確かめさせる(t *test
 	}
 }
 
-// 目的: push しない場合が3つであり、担当者がいないときは push することを固定する（issue #251）。
+// 目的: push しない場合が3つであり、担当continuo が空でも自分の hold が生きていれば push することを固定する（issue #251・#369）。
 //
-// **「担当が自分のときだけ push」と書くと、担当者が0人の run が push しなくなる。**
-// 本体は0人の run を走らせ続けるので、エージェントだけが止まると worktree が片付かない。
+// **「担当が自分のときだけ push」と書くと、選択肢が一瞬消えて欄が空になった run が push しなくなる。**
+// 本体は自分の hold が生きている run を走らせ続けるので、エージェントだけが止まると worktree が片付かない。
 //
 // 与える情報: instructionsText(t) の「commit して push する」の節と「<進捗の間隔（分）>分以上黙らない」の節。
-// 成功条件: 3つの場合と0人のときの扱いが「commit して push する」の段1 の表に、
+// 成功条件: 3つの場合と、欄が空で自分の hold のときの扱いが「commit して push する」の段1 の表に、
 // 担当の確認と pull request を作る段が「<進捗の間隔（分）>分以上黙らない」に在ること。
 //
 // **「commit して push する」は、push しない3つの場合を段1 の表の行で書いている。**
-// 「別の人が担当になっている」と「担当を確かめられない」は1行にまとめてあり、
-// 3つ目の「成果がこの worktree の外にある」は別の行である。担当者が0人の場合は、進む側の行に入っている。
+// 「担当が移って自分の hold でない・外れた」と「担当を確かめられない」と「成果がこの worktree の外にある」である。
+// 担当が移っても自分の hold が生きていれば push する（新しい担当はその push を待つ）。
 func TestTemplate_pushしない場合は3つで担当者がいなければpushする(t *testing.T) {
 	body := instructionsText(t)
 	commit := sectionOf(t, body, commitPushHeading)
 
 	for _, want := range []string{
 		"commit したら、push の前に、「starting-run」の「分岐元を取り込み、読む」の見本で担当を確かめます。この指示書のどこで push するときも同じです。",
-		"| 担当が自分、または担当者が1人もいない | 段2へ進みます |",
-		"| 別の人が担当になっている／担当を確かめられない | 「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりにします",
+		"| 「担当は自分です」「担当continuo は空ですが、いちばん新しい hold は自分のものです」 | 段2へ進みます |",
+		"| 「担当が移りました。いちばん新しい hold は自分のものです（push してよい）」 | 段2 で push し、",
+		"| 「…自分のものではありません（push しない）」「担当が外れました」 | push しません。「starting-run」の「担当が移ったとき」の道2 で終えます",
+		"| 担当を確かめられない | 「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりにします",
 		"| 成果がこの worktree の外にある（下の「「commit して push する」の例外」） | この節の代わりに、",
 	} {
 		if !strings.Contains(commit, want) {
@@ -99,7 +126,7 @@ func TestTemplate_pushしない場合は3つで担当者がいなければpush�
 	progress := sectionOf(t, body, progressCommentHeading)
 	for _, want := range []string{
 		"書く前に、「starting-run」の「分岐元を取り込み、読む」の見本で担当を確かめます。",
-		"| 「止まります」 | 途中経過のコメントも push もせず、「starting-run」の「分岐元を取り込み、読む」の段1 の表のとおりに止まります（「finishing-run」の「runの終了を宣言する」の報告は書きます） |",
+		"| 「担当が移りました」「担当が外れました」 | 途中経過のコメントは書かず、作業を続けず、「starting-run」の「担当が移ったとき」の道1（push してよいと出たとき）か道2 で終えます",
 		"| 「確かめられませんでした」 | 途中経過のコメントは書き、今回の push だけを見送って作業を続けます。",
 		"push するだけです。pull request は作りません（作るのは、実装レビューが収まったあとです。",
 		"次に引き継ぐ機械は、remote の同じ名前の branch を取り込んで続けます",

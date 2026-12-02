@@ -1261,6 +1261,11 @@ func assigneeIDOf(issue tracker.Issue, login string) (string, bool) {
 	return "", false
 }
 
+// handoffRecheckIntervalUntilP3 は、消した `recheck_interval_ms` の既定（1時間）である（issue #369）。
+//
+// **担当continuo の欄で引き継ぐ形（段 P3）に置き換えるまでの仮置きである。**
+const handoffRecheckIntervalUntilP3 = time.Hour
+
 // handoffLostOnTurnEnd は、走っている最中に担当が自分でなくなっていないかを確かめる（設計 3-77c）。
 //
 // **確かめるのは `recheck_interval_ms` に1回だけである**（既定1時間）。
@@ -1274,10 +1279,9 @@ func assigneeIDOf(issue tracker.Issue, login string) (string, bool) {
 // `assigneeLogins` は、人数には数えられているのに名前を取れなかった担当者を
 // `unknownAssigneeLogin` で埋めるので、**その埋め草が返ることがある。**
 func (o *Orchestrator) handoffLostOnTurnEnd(ctx context.Context, rs *runState) (bool, string) {
-	interval := time.Duration(o.cfg.Tracker.Provider.Handoff.RecheckIntervalMs) * time.Millisecond
-	if interval <= 0 {
-		return false, ""
-	}
+	// **`recheck_interval_ms` は消した**（issue #369）。担当continuo の欄を巡回と turn の終わりで見る形へ
+	// 段 P3 が直すまでは、消す前の既定（1時間）で確かめる。
+	interval := handoffRecheckIntervalUntilP3
 	if !rs.handoffRecheckDue(o.now(), interval) {
 		return false, ""
 	}

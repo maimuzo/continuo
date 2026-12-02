@@ -29,17 +29,14 @@ func 読み直し用のWORKFLOW(t *testing.T, dir, front, body string) string {
 
 // 読み直しの検査に使う front matter を組み立てる。
 //
-// gate: tracker.provider.handoff.on_assignee_gate の値。
 // maxAgents: agent.max_concurrent_agents の値（文字列で渡す）。
 // pollingMs: polling.interval_ms の値（凍結側。読み直しても効かないことの確認に使う）。
-func 読み直し用のfrontMatter(gate, maxAgents, pollingMs string) string {
+func 読み直し用のfrontMatter(maxAgents, pollingMs string) string {
 	return "tracker:\n" +
 		"  provider:\n" +
 		"    owner: acme\n" +
 		"    project_number: 1\n" +
 		"    status_field: Status\n" +
-		"    handoff:\n" +
-		"      on_assignee_gate: " + gate + "\n" +
 		"agent:\n" +
 		"  max_concurrent_agents: " + maxAgents + "\n" +
 		"polling:\n" +
@@ -66,13 +63,12 @@ func 読み直し用の設定(cfg *config.Config) {
 func Test読み直しで効くキーは巡回の頭で入れ替わる(t *testing.T) {
 	dir := t.TempDir()
 	path := 読み直し用のWORKFLOW(t, dir,
-		読み直し用のfrontMatter("warn_and_comment", "2", "30000"), "本文\n")
+		読み直し用のfrontMatter("2", "30000"), "本文\n")
 
 	fx := newFixture(t, fixtureOptions{
 		ConfigPath: path,
 		Mutate: func(cfg *config.Config) {
 			読み直し用の設定(cfg)
-			cfg.Tracker.Provider.Handoff.OnAssigneeGate = config.OnAssigneeGateWarnAndComment
 			cfg.Agent.MaxConcurrentAgents = 2
 			cfg.Polling.IntervalMs = 30000
 		},
@@ -86,7 +82,7 @@ func Test読み直しで効くキーは巡回の頭で入れ替わる(t *testing
 	fx.Orc.Tick(context.Background())
 
 	// **読み直せるキーと凍結側のキーを、両方とも書き換える。**
-	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("warn_only", "5", "1000"), "本文\n")
+	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("5", "1000"), "本文\n")
 
 	fx.Orc.Tick(context.Background())
 
@@ -95,7 +91,6 @@ func Test読み直しで効くキーは巡回の頭で入れ替わる(t *testing
 		t.Fatalf("読み直しの記録が出ていない:\n%s", logs)
 	}
 	for _, want := range []string{
-		"tracker.provider.handoff.on_assignee_gate",
 		"agent.max_concurrent_agents",
 	} {
 		if !strings.Contains(logs, want) {
@@ -119,7 +114,7 @@ func Test読み直しで効くキーは巡回の頭で入れ替わる(t *testing
 func Test読み直しに失敗しても落ちず古い設定のまま続ける(t *testing.T) {
 	dir := t.TempDir()
 	path := 読み直し用のWORKFLOW(t, dir,
-		読み直し用のfrontMatter("warn_and_comment", "2", "30000"), "本文\n")
+		読み直し用のfrontMatter("2", "30000"), "本文\n")
 
 	fx := newFixture(t, fixtureOptions{ConfigPath: path, Mutate: 読み直し用の設定})
 	fx.AllowLog("WORKFLOW.md を読み直せませんでした")
@@ -152,7 +147,7 @@ func Test読み直しに失敗しても落ちず古い設定のまま続ける(t
 // 成功条件: 効かない項目に本文の行が出る。
 func Test本文だけを直したら効かないと知らせる(t *testing.T) {
 	dir := t.TempDir()
-	front := 読み直し用のfrontMatter("warn_and_comment", "2", "30000")
+	front := 読み直し用のfrontMatter("2", "30000")
 	path := 読み直し用のWORKFLOW(t, dir, front, "はじめの本文\n")
 
 	fx := newFixture(t, fixtureOptions{ConfigPath: path, PromptTemplate: "はじめの本文\n", Mutate: 読み直し用の設定})
@@ -191,18 +186,18 @@ func Test設定ファイルのパスを渡さなければ読み直さない(t *t
 func Test値を元へ戻しても読み直しの記録が出る(t *testing.T) {
 	dir := t.TempDir()
 	path := 読み直し用のWORKFLOW(t, dir,
-		読み直し用のfrontMatter("warn_and_comment", "2", "30000"), "本文\n")
+		読み直し用のfrontMatter("2", "30000"), "本文\n")
 
 	fx := newFixture(t, fixtureOptions{ConfigPath: path, Mutate: 読み直し用の設定})
 	fx.AllowLog("読み直しただけでは効きません")
 	fx.Orc.Tick(context.Background())
 
-	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("warn_and_comment", "4", "30000"), "本文\n")
+	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("4", "30000"), "本文\n")
 	fx.Orc.Tick(context.Background())
 	first := strings.Count(fx.Logs.String(), "WORKFLOW.md を読み直しました")
 
 	// **元の値へ戻す。**知らせがキーの名前だけだと、ここで前回と同じ文字列になって黙る。
-	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("warn_and_comment", "2", "30000"), "本文\n")
+	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("2", "30000"), "本文\n")
 	fx.Orc.Tick(context.Background())
 	second := strings.Count(fx.Logs.String(), "WORKFLOW.md を読み直しました")
 
@@ -219,7 +214,7 @@ func Test値を元へ戻しても読み直しの記録が出る(t *testing.T) {
 // 成功条件: 「効きません」の一覧に server.port が出ない。
 func Test触っていない項目は効かない一覧に出ない(t *testing.T) {
 	dir := t.TempDir()
-	front := 読み直し用のfrontMatter("warn_and_comment", "2", "30000")
+	front := 読み直し用のfrontMatter("2", "30000")
 	path := 読み直し用のWORKFLOW(t, dir, front, "本文\n")
 
 	fileCfg := 読み直し用のファイルの設定(t, path)
@@ -236,7 +231,7 @@ func Test触っていない項目は効かない一覧に出ない(t *testing.T)
 	fx.AllowLog("読み直しただけでは効きません")
 
 	fx.Orc.Tick(context.Background())
-	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("warn_and_comment", "4", "30000"), "本文\n")
+	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("4", "30000"), "本文\n")
 	fx.Orc.Tick(context.Background())
 
 	if strings.Contains(fx.Logs.String(), "server.port") {
@@ -264,14 +259,14 @@ func 読み直し用のファイルの設定(t *testing.T, path string) config.C
 func Test効いたキーは効かない一覧に出ない(t *testing.T) {
 	dir := t.TempDir()
 	path := 読み直し用のWORKFLOW(t, dir,
-		読み直し用のfrontMatter("warn_and_comment", "2", "30000"), "本文\n")
+		読み直し用のfrontMatter("2", "30000"), "本文\n")
 
 	fx := newFixture(t, fixtureOptions{ConfigPath: path, Mutate: 読み直し用の設定})
 	fx.AllowLog("読み直しただけでは効きません")
 	fx.Orc.Tick(context.Background())
 
-	// **差し替えられるキー2つと、凍結側1つを同時に書き換える。**
-	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("warn_only", "5", "1000"), "本文\n")
+	// **差し替えられるキー1つと、凍結側1つを同時に書き換える**（on_assignee_gate は issue #369 で消した）。
+	読み直し用のWORKFLOW(t, dir, 読み直し用のfrontMatter("5", "1000"), "本文\n")
 	fx.Orc.Tick(context.Background())
 
 	logs := fx.Logs.String()
@@ -285,7 +280,6 @@ func Test効いたキーは効かない一覧に出ない(t *testing.T) {
 		t.Fatalf("「効きません」の行が出ていない:\n%s", logs)
 	}
 	for _, key := range []string{
-		"tracker.provider.handoff.on_assignee_gate",
 		"agent.max_concurrent_agents",
 	} {
 		if strings.Contains(frozen, key) {

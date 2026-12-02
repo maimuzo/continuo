@@ -12,8 +12,12 @@ const localTemplateFileName = "WORKFLOW.local.md.template"
 
 // localTemplate は `continuo init` が置く WORKFLOW.local.md の雛形である（issue #325）。
 //
-// **中身は、1週間の枠のリセットまでの残り日数ごとのマージンの表だけである**
-// （`tracker.provider.handoff.weekly_margin_percent_by_days_until_reset`。issue #324 / 設計 3-27a）。
+// **中身は、1週間の枠のリセットまでの残り日数ごとのマージンの表と、注釈にした2つのキー
+// （`continuo_local_name` と `claude.config_dir`。issue #369）である**
+// （表は `tracker.provider.handoff.weekly_margin_percent_by_days_until_reset`。issue #324 / 設計 3-27a）。
+//
+// **2つのキーは注釈のまま置く。**写しただけで効くと、利用者が決めていない呼び名が公開のカンバンに出たり、
+// まだログインしていない設定ディレクトリで起動したりする。
 // 週のリセットの時刻は人ごとに違うので、チームで共有する WORKFLOW.md ではなく、
 // 自分の機械だけの WORKFLOW.local.md に書くのが向いている（人間の依頼）。
 //
@@ -40,6 +44,23 @@ const localTemplate = `---
 # 写しただけで、下の表がそのまま効きます。要らない日の行は消し、表が要らなければ表ごと消してください。
 # 書き換えたら continuo を立て直してください（動いている continuo には効きません）。
 # 表の細かい説明（残り日数の数え方など）は、continuo の docs/FAQ.md の「1週間のマージンを、リセットの直前だけ小さくしたい」にあります。
+#
+# continuo_local_name は、担当continuo の欄に出る表示名の頭に付ける呼び名です（表示名は「呼び名_ULID」。書かなければ ULID だけ）。
+#   使えるのは小文字の英数字とハイフンで、英数字で始め、32文字までです。
+#   この名前は公開のコメントとカンバンに出ます。人の名前や機械の名前（ホスト名）を書かないでください。役割の名前（worker1 など）にしてください。
+# continuo_local_name: worker1
+#
+# claude.config_dir は、この continuo だけ別の Claude アカウントで動かすときの Claude Code の設定ディレクトリです。
+#   書かなければ、いつもの Claude アカウント（~/.claude）で動きます。使う前に、次の順で用意してください。
+#   1. CLAUDE_CONFIG_DIR=<そのディレクトリ> claude を1度起動して、使うアカウントでログインする
+#   2. 下の claude.config_dir を書き、rate_limit.source を statusline か none にする（oauth_usage_api とは組み合わせられません）
+#   3. continuo trust でリポジトリを信頼に入れる（claude.config_dir を書いてから叩くと、その設定ディレクトリの .claude.json に書きます）
+#   4. continuo を起動する
+#   claude.env に CLAUDE_CONFIG_DIR を書いても、アカウントは切り替わりません（起動を止めます）。
+# claude:
+#   config_dir: ~/.claude-work
+# rate_limit:
+#   source: statusline
 tracker:
   provider:
     handoff:

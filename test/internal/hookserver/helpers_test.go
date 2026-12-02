@@ -136,11 +136,23 @@ func waitForQueueLen(t *testing.T, srv *hookserver.Server, n int) {
 
 // testServer はテスト用に組み立てた hookserver 一式である。
 type testServer struct {
-	server     *hookserver.Server
-	sink       *recordingSink
-	logs       *syncBuffer
+	server *hookserver.Server
+	sink   *recordingSink
+	logs   *syncBuffer
+	// runtimeDir は逃がし先の根（`.continuo_state/` に当たる）である。socket とは別のディレクトリに置く（issue #369）。
 	runtimeDir string
 	socketPath string
+}
+
+// newStateDir は socket とは別の、`.continuo_state/` に当たる一時ディレクトリを作る。
+func newStateDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "hookstate")
+	if err != nil {
+		t.Fatalf("一時ディレクトリを作成できません: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 // newTestServer は短いパスの一時ディレクトリに hookserver を1台組み立てる。
@@ -162,8 +174,10 @@ func newTestServer(t *testing.T, sink *recordingSink) *testServer {
 
 	socketPath := filepath.Join(dir, "hooks.sock")
 	logs := &syncBuffer{}
+	stateDir := newStateDir(t)
 	srv, err := hookserver.New(hookserver.Options{
 		SocketPath: socketPath,
+		StateDir:   stateDir,
 		Sink:       sink,
 		Logger:     logging.New(logs, slog.LevelDebug),
 	})
@@ -172,7 +186,7 @@ func newTestServer(t *testing.T, sink *recordingSink) *testServer {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
-	return &testServer{server: srv, sink: sink, logs: logs, runtimeDir: dir, socketPath: socketPath}
+	return &testServer{server: srv, sink: sink, logs: logs, runtimeDir: stateDir, socketPath: socketPath}
 }
 
 // newTestServerWith は Options を差し替えて hookserver を1台組み立てる。
@@ -192,8 +206,10 @@ func newTestServerWith(t *testing.T, sink *recordingSink, tune func(*hookserver.
 
 	socketPath := filepath.Join(dir, "hooks.sock")
 	logs := &syncBuffer{}
+	stateDir := newStateDir(t)
 	opts := hookserver.Options{
 		SocketPath: socketPath,
+		StateDir:   stateDir,
 		Sink:       sink,
 		Logger:     logging.New(logs, slog.LevelDebug),
 	}
@@ -205,7 +221,7 @@ func newTestServerWith(t *testing.T, sink *recordingSink, tune func(*hookserver.
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
-	return &testServer{server: srv, sink: sink, logs: logs, runtimeDir: dir, socketPath: socketPath}
+	return &testServer{server: srv, sink: sink, logs: logs, runtimeDir: opts.StateDir, socketPath: socketPath}
 }
 
 // dialAndHold は socket へ繋いだだけで1バイトも書かない接続を作る（壊れた hook の再現）。

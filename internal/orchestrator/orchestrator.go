@@ -36,6 +36,7 @@ import (
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/hookserver"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/marginstatus"
 	"github.com/maimuzo/continuo/internal/normalize"
 	"github.com/maimuzo/continuo/internal/prompt"
@@ -255,7 +256,22 @@ type Options struct {
 	// **空なら statusLine を書かず、statusline取得も開かない**（テストの多くは渡さない）。
 	StatuslineSocketPath string
 	// HookSocketPath は hook を受ける socket の絶対パスである（設定ファイルに埋め込む）。必須。
+	// `<socket の置き場所>/<ULID>/hooks.sock` である（issue #369。internal/socketpath の Prepare）。
 	HookSocketPath string
+	// StateDir は `.continuo_state/` の絶対パスである（issue #369。internal/instance の Paths.StateDir）。
+	//
+	// **issue ごとの設定ファイル・hook の逃がし先（`--pending-dir`）・system-prompt.md・quota.json・
+	// margin-status・plugins/・statusline-fetch/ は、すべてこの下に置く。**socket の置き場所からは導かない
+	// （socket は `.continuo_state/` に置かない。パスの長さの上限のため）。
+	//
+	// **空なら filepath.Dir(HookSocketPath) を使う。**これはテストのための口であり、本番（internal/daemon）は
+	// 必ず渡す。空のまま本番で動くと、`.continuo_state/` ではなく socket の隣へ書く。
+	StateDir string
+	// Instance はこの continuo の ULID・表示名・置き場所である（issue #369）。
+	//
+	// **nil ならテストのための既定である**（ULID を使う処理は自分の選択肢を1つも持たないものとして動く）。
+	// 本番（internal/daemon）は必ず渡す。
+	Instance *instance.Instance
 	// ContinuoPath は `continuo hook` を起動する実行ファイルの絶対パスである。
 	// 空なら os.Executable() の結果を使う。
 	ContinuoPath string
@@ -303,9 +319,12 @@ type Orchestrator struct {
 	slSocketPath string
 	// slDisabled は statusline を使えなくした印である（sl.sock を開けなかったとき。DisableStatusline）。
 	// **立っていれば statusLine を書かず、statusline取得も開かない**（issue #284）。
-	slDisabled     atomic.Bool
-	socketPath     string
-	runtimeDir     string
+	slDisabled atomic.Bool
+	socketPath string
+	// stateDir は `.continuo_state/` の絶対パスである（issue #369。Options.StateDir）。
+	stateDir string
+	// inst はこの continuo の ULID・表示名・置き場所である（issue #369。nil ならテストの既定）。
+	inst           *instance.Instance
 	continuoPath   string
 	transcriptRoot string
 	logger         *slog.Logger
@@ -599,6 +618,15 @@ func New(opts Options) (*Orchestrator, error) {
 	if ghLogin == nil {
 		ghLogin = tracker.GHAPIUserLoginForHost(opts.Config.Tracker.Provider.Host)
 	}
+	// **`.continuo_state/` の場所**（issue #369）。本番は必ず渡す。空はテストの口である（Options.StateDir）。
+	stateDir := opts.StateDir
+	if stateDir == "" {
+		stateDir = filepath.Dir(opts.HookSocketPath)
+	}
+	if !filepath.IsAbs(stateDir) {
+		return nil, i18n.Errorf(i18n.KeyOrchestratorStateDirNotAbs, stateDir)
+	}
+
 	shutdown, shutdownCancel := context.WithCancel(context.Background())
 
 	// **読み直しは絶対パスのときだけ行う**（設計 3-24）。`config.Load` は相対パスを受け付けない。
@@ -618,7 +646,8 @@ func New(opts Options) (*Orchestrator, error) {
 		rl:              opts.RateLimit,
 		slSocketPath:    opts.StatuslineSocketPath,
 		socketPath:      opts.HookSocketPath,
-		runtimeDir:      filepath.Dir(opts.HookSocketPath),
+		stateDir:        stateDir,
+		inst:            opts.Instance,
 		continuoPath:    continuoPath,
 		transcriptRoot:  transcriptRoot,
 		logger:          logger,
@@ -656,10 +685,11 @@ func New(opts Options) (*Orchestrator, error) {
 		quota:            newQuotaStore(),
 		statuslineNotify: make(chan struct{}, 1),
 	}
-	// **quota.json は実行時ディレクトリに置く**（issue #284）。使用率を読む設定（`none` 以外）のときだけ。
-	orc.marginStatusPath = marginstatus.Path(opts.Config.RateLimit, opts.HookSocketPath)
-	if opts.Config.RateLimit.Source != ratelimit.SourceNone && opts.HookSocketPath != "" {
-		orc.quotaPath = filepath.Join(orc.runtimeDir, quotaFileName)
+	// **quota.json と margin-status は `.continuo_state/` に置く**（issue #284・#369）。
+	// 使用率を読む設定（`none` 以外）のときだけ。
+	orc.marginStatusPath = marginstatus.Path(opts.Config.RateLimit, orc.stateDir)
+	if opts.Config.RateLimit.Source != ratelimit.SourceNone {
+		orc.quotaPath = filepath.Join(orc.stateDir, quotaFileName)
 	}
 	// **`oauth_usage_api` で refresh_interval_ms が polling.interval_ms 以下なら、起動時に1回だけ知らせる**
 	// （issue #284）。起動は止めず、polling.interval_ms の2倍として扱う（quotaRefreshInterval）。
@@ -1693,14 +1723,14 @@ func IssueSlug(identifier string) string {
 	return s
 }
 
-// issueDir は issue ごとの実行時ディレクトリを返す（設計 3-12 / 3-19）。
+// issueDir は issue ごとのディレクトリを返す（設計 3-12 / 3-19。issue #369）。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>
+//	<.continuo_state>/issues/<issue のスラグ>
 //
 // identifier: issue の識別子。
 // 戻り値: issue ごとのディレクトリの絶対パス。
 func (o *Orchestrator) issueDir(identifier string) string {
-	return filepath.Join(o.runtimeDir, hookserver.IssuesDirName, IssueSlug(identifier))
+	return filepath.Join(o.stateDir, hookserver.IssuesDirName, IssueSlug(identifier))
 }
 
 // pendingDir は hook の逃がし先を返す（設計 3-19）。

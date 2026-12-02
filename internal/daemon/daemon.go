@@ -46,7 +46,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -77,7 +76,7 @@ import (
 // （設計 5-2 に無いキーを勝手に足さない）。
 const EnvGraphQLEndpoint = "CONTINUO_GITHUB_GRAPHQL_ENDPOINT"
 
-// EnvRuntimeDir は実行時ディレクトリを差し替える環境変数である（設計 3-23 の探索順の1番目）。
+// EnvRuntimeDir は socket の置き場所を差し替える環境変数である（設計 3-23 の探索順の1番目。socket はその下の `<ULID>/` に置く）。
 const EnvRuntimeDir = "CONTINUO_RUNTIME_DIR"
 
 // 外向きの呼び出しに与える期限である。
@@ -160,17 +159,6 @@ type Options struct {
 	// **`nil` なら `server.port` に従う。**`nil` でなければ `server.port` を上書きし、
 	// 設定に `server.port` が無くてもダッシュボードを開く。
 	Port *int
-	// Instance は `--id` から導いた二重起動防止のロックの置き場所である（設計 3-17b）。
-	//
-	// **nil なら既定の1本である**（ロックは `~/.continuo/continuo.lock`）。
-	// **nil でなければ、ロックだけがその名前ごとに分かれる**
-	// （`~/.continuo/id/<名前>/continuo.lock`）。
-	// **worktree の置き場所も socket も分かれない。**そちらはテスト用の
-	// `WORKFLOW.md` で書き換える前提である。
-	//
-	// **`internal/cli` は、フラグを読んだ直後の検査で解決したものをそのまま渡す。**
-	// **同じ名前で2度 Resolve しない。**
-	Instance *instance.Layout
 	// StartupCheckTimeout は起動時検査（設計 3-6）全体の上限である。
 	// **0 なら DefaultStartupCheckTimeout を使う。**テストが短い期限を与えるための口である。
 	StartupCheckTimeout time.Duration
@@ -212,24 +200,12 @@ func Run(ctx context.Context, opts Options) error {
 	fileCfg := loaded.Config
 	logger.Info("設定ファイルを読み込みました", "path", loaded.Path)
 
-	// **`--id` から二重起動防止のロックの置き場所を決める**（設計 3-17b）。
-	// **分かれるのはロックだけである。**worktree の置き場所も socket も、
-	// テスト用の `WORKFLOW.md` で書き換える前提であり、ここでは導かない。
-	//
-	// **`internal/cli` が解決済みのものを渡してくる。**渡されていなければ既定の1本にする。
-	inst := instance.Layout{}
-	if opts.Instance != nil {
-		inst = *opts.Instance
-	} else {
-		resolved, err := instance.Resolve("")
-		if err != nil {
-			return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
-		}
-		inst = resolved
-	}
-	if inst.ID() != "" {
-		logger.Info("--id で二重起動防止のロックを分けます",
-			"id", inst.ID(), "lock_file", inst.LockPath())
+	// **`.continuo_state/` の置き場所を決める**（issue #369）。起動したディレクトリ（WORKFLOW.md の親）の下である。
+	// **ここではまだ作らない。**作るのは段2 で、ロックを取る直前である（Status の集合の警告と
+	// プロンプトの検査で落ちる経路では、何も作らない）。
+	paths, err := instance.PathsForConfig(loaded.Path)
+	if err != nil {
+		return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
 	}
 
 	// **起動は止めずに、噛み合っていない Status の集合だけを知らせる**（設計 3-9e。issue #35）。
@@ -270,22 +246,19 @@ func Run(ctx context.Context, opts Options) error {
 		logger.Info("CLI の --port でダッシュボードのポートを上書きしました", "port", *opts.Port)
 	}
 
-	// **`Prepare` に1本化してある。**
-	// 「決める」と「用意する」を別々に呼んでいたときは、その継ぎ目を通すテストが
-	// 1本も無く、実在しない `XDG_RUNTIME_DIR` がそのまま通り抜けた（issue #9）。
-	sockPath, err := socketpath.Prepare(os.Getenv(EnvRuntimeDir), cfg.Claude.HookBridge.Listen)
-	if err != nil {
-		return i18n.Errorf(i18n.KeyDaemonRunSocketDirFailed, ErrStartup, err)
-	}
-	runtimeDir := filepath.Dir(sockPath)
-	logger.Info("hook を受ける socket の場所を決めました", "socket", sockPath)
-
-	// 段2: flock を取る。**取れなければ即座に終了する**（設計 3-17）。
+	// 段2: `.continuo_state/` を作り、ロックを取り、state.json を読む（issue #369。この順を崩さない）。
 	//
-	// **socket の場所からは導かない。**socket の場所は環境変数で動くので、
-	// そこから導くと、同じ機械の同じ利用者が別のロックを握る（3-17）。
-	lockPath := inst.LockPath()
-	if err := inst.EnsureLockDir(); err != nil {
+	//	.continuo_state/ を 0700 で作る（中に `*` だけの .gitignore）
+	//	→ .continuo_state/continuo.lock を flock で取る（取れなければ即座に終了する。設計 3-17）
+	//	→ state.json を読む（無ければ作る）。写した・移した .continuo_state/ をここで止める
+	//	→ socket の置き場所 `<置き場所>/<ULID>/` を決める
+	//
+	// **ロックを先に取るので、state.json を同時に2つ作る競争が起きない。**
+	// **ロックを socket の置き場所から導かない**（設計 3-17。置き場所は環境変数で動く）。
+	// **前の版の `~/.continuo/continuo.lock` は見ない。**前の版と新しい版は互いを止めないので、
+	// 上げるときは前の版を止めてから起動する（docs/upgrading.md）。
+	lockPath := paths.LockPath()
+	if err := paths.EnsureStateDir(); err != nil {
 		return i18n.Errorf(i18n.KeyDaemonRunLockFileFailed, ErrStartup, lockPath, err)
 	}
 	l, err := lock.Acquire(lockPath)
@@ -307,9 +280,29 @@ func Run(ctx context.Context, opts Options) error {
 	}()
 	logger.Info("二重起動防止のロックを獲得しました", "lock_file", lockPath)
 
+	state, err := instance.LoadOrCreateState(paths, cfg.Workspace.Root)
+	if err != nil {
+		return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
+	}
+	inst, err := instance.New(paths, state, cfg.ContinuoLocalName)
+	if err != nil {
+		return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
+	}
+	logger.Info("この continuo の識別子を決めました",
+		"continuo_id", inst.ULID(), "display_name", inst.DisplayName(), "state_dir", paths.StateDir())
+
+	// **`PrepareSockets` に1本化してある。**
+	// 「決める」と「用意する」を別々に呼んでいたときは、その継ぎ目を通すテストが
+	// 1本も無く、実在しない `XDG_RUNTIME_DIR` がそのまま通り抜けた（issue #9）。
+	socketDir, sockPath, err := inst.PrepareSockets(os.Getenv(EnvRuntimeDir))
+	if err != nil {
+		return i18n.Errorf(i18n.KeyDaemonRunSocketDirFailed, ErrStartup, err)
+	}
+	logger.Info("hook を受ける socket の場所を決めました", "socket", sockPath)
+
 	// 段2b: 依存を組み立てる。**ここで `gh auth token` が走る**（`token_source` の既定は
 	// `gh_auth`）。外部プロセスを起こす段なので、起動時検査と同じ期限を掛ける。
-	deps, err := build(ctx, cfg, &fileCfg, loaded.Path, frag, sockPath, runtimeDir, opts.ContinuoPath,
+	deps, err := build(ctx, cfg, &fileCfg, loaded.Path, frag, inst, sockPath, socketDir, opts.ContinuoPath,
 		endpoint, opts.TrackerTimeout, opts.StartupCheckTimeout, logger)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrStartup, err)
@@ -805,8 +798,9 @@ func isLoopbackHost(host string) bool {
 // configFile: ファイルから読んだままの設定（**CLI の上書きが入っていないもの**。設計 3-24）。
 // configPath: 読み込んだ WORKFLOW.md の絶対パス（走行中の読み直しに使う。設計 3-24）。
 // frag: 1回目に送る指示書の断片（組み込みの前半・固有・組み込みの後半）。
-// sockPath: 解決済みの hook の socket の絶対パス。
-// runtimeDir: 実行時ディレクトリ（`filepath.Dir(sockPath)`）。
+// inst: この continuo の ULID と `.continuo_state/` の置き場所（issue #369）。
+// sockPath: 解決済みの hook の socket の絶対パス（`<socket の置き場所>/<ULID>/hooks.sock`）。
+// socketDir: socket を置くディレクトリ（`filepath.Dir(sockPath)`）。sl.sock もここに置く。
 // continuoPath: `continuo hook` を起動する実行ファイルのパス。空なら os.Executable()。
 // graphqlEndpoint: GitHub の GraphQL API の接続先（検査済み）。空なら、設定の接続先ホストから導いた宛先（設計 3-86）。
 // trackerTimeout: GraphQL の1リクエストの上限。0 なら DefaultTrackerTimeout。
@@ -820,7 +814,8 @@ func build(
 	configFile *config.Config,
 	configPath string,
 	frag prompt.Fragments,
-	sockPath, runtimeDir, continuoPath, graphqlEndpoint string,
+	inst *instance.Instance,
+	sockPath, socketDir, continuoPath, graphqlEndpoint string,
 	trackerTimeout, tokenTimeout time.Duration,
 	logger *slog.Logger,
 ) (*deps, error) {
@@ -837,7 +832,8 @@ func build(
 		Turn:    time.Duration(cfg.Claude.TurnTimeoutMs) * time.Millisecond,
 	})
 
-	settingsRoot := filepath.Join(runtimeDir, hookserver.IssuesDirName)
+	// **issue ごとの設定ファイルは `.continuo_state/issues/` に置く**（issue #369）。
+	settingsRoot := inst.Paths().IssuesDir()
 	// **herdr の workspace の開け閉めを1つずつ行う loop を作る**（issue #284）。
 	// goroutine は Run の中で起こす（deps.Loop の説明を見よ）。
 	lp := loop.New(logger)
@@ -888,13 +884,13 @@ func build(
 	// statusline取得も開かない。usage API が主なので起動は止めない）。
 	slSockPath := ""
 	if cfg.RateLimit.Source != ratelimit.SourceNone {
-		slSockPath, err = socketpath.ResolveStatusline(runtimeDir)
+		slSockPath, err = socketpath.ResolveStatusline(socketDir)
 		if err != nil {
 			if cfg.RateLimit.Source != ratelimit.SourceOAuthUsageAPI {
 				return nil, i18n.Errorf(i18n.KeyDaemonBuildStatuslineSocketFailed, err)
 			}
 			logger.Warn("使用率を受ける socket（sl.sock）のパスが長すぎるので、statusline を使わずに続けます"+
-				"（usage API が読めないあいだは値が入りません。claude.hook_bridge.listen を短いパスへ向けると使えます）",
+				"（usage API が読めないあいだは値が入りません。CONTINUO_RUNTIME_DIR を短いパスへ向けると使えます）",
 				"error", err)
 			slSockPath = ""
 		}
@@ -920,7 +916,10 @@ func build(
 		Herdr:          hc,
 		Workspace:      ws,
 		HookSocketPath: sockPath,
-		RateLimit:      rl,
+		// **`.continuo_state/` と、この continuo の ULID・表示名を渡す**（issue #369）。
+		StateDir:  inst.Paths().StateDir(),
+		Instance:  inst,
+		RateLimit: rl,
 		// **使用率を受ける socket のパスを渡す**（issue #284）。none と、oauth_usage_api でパスが
 		// 長すぎたときは空で、statusLine を書かず、statusline取得も開かない。
 		StatuslineSocketPath: slSockPath,
@@ -941,8 +940,10 @@ func build(
 	// **`ReadTimeout` を渡さず、hookserver の既定に任せる。**
 	hs, err := hookserver.New(hookserver.Options{
 		SocketPath: sockPath,
-		Sink:       orc,
-		Logger:     logger,
+		// **逃がし先の根は `.continuo_state/`**（issue #369）。hook の `--pending-dir` と同じ根である。
+		StateDir: inst.Paths().StateDir(),
+		Sink:     orc,
+		Logger:   logger,
 	})
 	if err != nil {
 		return nil, i18n.Errorf(i18n.KeyDaemonBuildHookServerFailed, err)

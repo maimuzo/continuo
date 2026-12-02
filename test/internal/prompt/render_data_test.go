@@ -122,7 +122,7 @@ func TestRenderData_組み込みの文面を実際に展開できる(t *testing.
 		{"1回目", nil, config.RateLimitConfig{}, ""},
 		{"やり直し", func() *int { n := 2; return &n }(), config.RateLimitConfig{}, ""},
 		// **「レートリミットのマージンを切ったら、切り上げる」を出す形も展開できること**（issue #262）。`{{if .margin_status_path}}` の中も検査する。
-		{"margin-status を書く機械", nil, config.RateLimitConfig{Source: "oauth_usage_api"}, "/tmp/continuo/hooks.sock"},
+		{"margin-status を書く機械", nil, config.RateLimitConfig{Source: "oauth_usage_api"}, "/work/.continuo_state"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := frag.Render(prompt.RenderData(issue, c.attempt, 3600000, c.rateLimit, c.socket))
@@ -210,8 +210,8 @@ func indexOfTemplate(s string) int {
 
 // 目的: `margin_status_path` を、常駐が書くパスと同じ関数で決めていることを固定する（issue #262）。
 //
-// **書く機械では、hook を受ける socket と同じディレクトリの `margin-status` になる。**
-// **書かない機械（`rate_limit.source: none`、socket のパスが空）では空文字になり、
+// **書く機械では、`.continuo_state/margin-status` になる**（issue #369）。
+// **書かない機械（`rate_limit.source: none`、`.continuo_state/` のパスが空）では空文字になり、
 // システムプロンプトの「どの段でも」の箱のマージンの1文が出ない**（issue #288。手順の節はスキル「reporting-progress」へ移った）。
 // **パスの中の単引用符は `'\\”` に置き換える。**その1文は単引用符で囲んだ `cat` で叩かせるためである。
 //
@@ -226,10 +226,10 @@ func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *te
 		want      string
 		show      bool
 	}{
-		{"usage API を読む機械", config.RateLimitConfig{Source: "oauth_usage_api"}, "/tmp/continuo/hooks.sock", "/tmp/continuo/margin-status", true},
-		{"使用率を読まない機械", config.RateLimitConfig{Source: "none"}, "/tmp/continuo/hooks.sock", "", false},
-		{"socket のパスを求められなかった", config.RateLimitConfig{Source: "oauth_usage_api"}, "", "", false},
-		{"単引用符を含むパス", config.RateLimitConfig{Source: "statusline"}, "/tmp/it's/hooks.sock", `/tmp/it'\''s/margin-status`, true},
+		{"usage API を読む機械", config.RateLimitConfig{Source: "oauth_usage_api"}, "/work/.continuo_state", "/work/.continuo_state/margin-status", true},
+		{"使用率を読まない機械", config.RateLimitConfig{Source: "none"}, "/work/.continuo_state", "", false},
+		{".continuo_state/ の場所を求められなかった", config.RateLimitConfig{Source: "oauth_usage_api"}, "", "", false},
+		{"単引用符を含むパス", config.RateLimitConfig{Source: "statusline"}, "/tmp/it's/.continuo_state", `/tmp/it'\''s/.continuo_state/margin-status`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, c.rateLimit, c.socket)

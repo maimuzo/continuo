@@ -39,9 +39,12 @@ const maxItemPages = 20
 //     UpdateStatus / FetchComments / PostComment を
 //     必要に応じて呼ぶ
 //
-// **Status の選択肢そのものを書き換える mutation（選択肢の指定が全件置き換えとして扱われ、
-// 設定済みの Status を全部消す）を呼ぶメソッドはこのパッケージのどこにも無い**
-// （CLAUDE.md の絶対制約。test/internal/tracker がこれをソースの grep で確かめている）。
+// **Status の欄の選択肢を書き換えるメソッドはこのパッケージのどこにも無い**
+// （CLAUDE.md の絶対制約）。選択肢を書く mutation を呼ぶのは、担当continuo の欄の選択肢を書く
+// `ApplyAssigneeOptions`（assignee_options.go）の1つだけである。この mutation は、既存の選択肢の
+// `id` を添えなければ、その選択肢と設定済みの値を消す。だから `ApplyAssigneeOptions` は欄を
+// 名前の定数でしか引かず、読み直した選択肢を全部 `id` 付きで渡す
+// （test/internal/tracker の no_field_rewrite_test.go がソースを解析して確かめている）。
 //
 // **複数の goroutine から同時に呼んでよい。**巡回ループ（VerifyStatusOptions）と turn ループ
 // （UpdateStatus）は別の goroutine で動き、turn は run が終わるまで生き続けるので、
@@ -77,6 +80,23 @@ type Adapter struct {
 	// statusOptionNamesFold は Status の選択肢名を foldStatus した値から、GitHub 側の
 	// 正式な綴りへの対応である。大文字小文字を無視した照合に使う（Bootstrap で解決）。
 	statusOptionNamesFold map[string]string
+
+	// assigneeMu は、最後に引いた担当continuo の欄（assigneeField）を守る（assignee_field.go）。
+	assigneeMu sync.Mutex
+	// assigneeField は最後に引いた担当continuo の欄である。値の設定と消去が、
+	// 毎回カンバンを引き直さずに欄の ID を使うために覚える。まだ引いていなければ nil。
+	assigneeField *AssigneeField
+	// assigneeWriteMu は、このプロセスの中で選択肢の書き込み（ApplyAssigneeOptions）を
+	// 1本ずつにする。読んでから書くまでのあいだに、同じプロセスの別の書き込みが割り込まないようにする。
+	assigneeWriteMu sync.Mutex
+
+	// restBase は REST API の根の URL である（GraphQL の接続先から導く。comment_association.go）。
+	restBase string
+	// associationMu は associationCache を守る。
+	associationMu sync.Mutex
+	// associationCache はコメントの ID（REST の数の ID）から投稿者の立場への控えである。
+	// 同じコメントを2度問い合わせない（プロセスの中だけ。再起動で空になる）。
+	associationCache map[int64]string
 }
 
 // ProjectWorkflow はカンバンの組み込みの自動化1件である（設計 3-32 の見出し語 `自動化`）。
@@ -175,6 +195,7 @@ func NewAdapter(
 		statusField:   cfg.Provider.StatusField,
 		logger:        logger,
 		repoTrusted:   repoTrusted,
+		restBase:      restBaseFromGraphQLEndpoint(gql.endpoint),
 	}, nil
 }
 

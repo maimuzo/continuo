@@ -37,7 +37,6 @@ import (
 	"github.com/maimuzo/continuo/internal/ratelimit"
 	"github.com/maimuzo/continuo/internal/scaffold"
 	"github.com/maimuzo/continuo/internal/setup"
-	"github.com/maimuzo/continuo/internal/socketpath"
 	"github.com/maimuzo/continuo/internal/statuslineclient"
 	"github.com/maimuzo/continuo/internal/tracker"
 	"github.com/maimuzo/continuo/internal/trust"
@@ -595,7 +594,7 @@ func runPrompt(d Deps, args []string, stdout, stderr io.Writer) int {
 		n := *attemptFlag
 		attempt = &n
 	}
-	return runPromptExpanded(d, identifier, attempt, loaded.Config, frag, stdout, stderr)
+	return runPromptExpanded(d, identifier, attempt, loaded.Config, loaded.Path, frag, stdout, stderr)
 }
 
 // runPromptExpanded は `continuo prompt --show --url` の後半である（設計 5-3f。issue #183）。
@@ -607,8 +606,8 @@ func runPrompt(d Deps, args []string, stdout, stderr io.Writer) int {
 // d: 外部へ繋ぐ処理。
 // identifier: `--url` から作った `<owner>/<repo>#<番号>`。**形の検査は呼び出し側で済んでいる。**
 // attempt: 何回目として展開するか。**nil なら1回目。**
-// cfg: front matter の設定の全体（tracker セクションと、`margin_status_path` を決める `rate_limit` と
-// `claude.hook_bridge.listen` を読む。issue #262）。
+// cfg: front matter の設定の全体（tracker セクションと、`margin_status_path` を決める `rate_limit` を読む。issue #262）。
+// configPath: 読んだ WORKFLOW.md の絶対パス（その親の `.continuo_state/` から plugin と margin-status の場所を決める。issue #369）。
 // frag: 組み立てた断片。
 // stdout / stderr: 出力先。
 // 戻り値: 終了コード。0 は出せた、1 は引けなかったか展開できなかった。**2 は返さない。**
@@ -619,6 +618,7 @@ func runPromptExpanded(
 	identifier string,
 	attempt *int,
 	cfg config.Config,
+	configPath string,
 	frag prompt.Fragments,
 	stdout, stderr io.Writer,
 ) int {
@@ -648,38 +648,38 @@ func runPromptExpanded(
 		return 1
 	}
 
-	// **hook を受ける socket のパスを、常駐と同じ規則で求める**（issue #262 / #288）。
-	// 実行時ディレクトリは socket のディレクトリであり、そこから2つを決める。
+	// **`.continuo_state/` の場所を、常駐と同じ規則で求める**（issue #262 / #288 / #369）。
+	// 起動したディレクトリ（WORKFLOW.md の親）の `.continuo_state/` から2つを決める。
 	//
-	//	margin_status_path  … 常駐が書く `margin-status` と同じパス（`rate_limit.source: none` なら空）
-	//	plugin のディレクトリ … 常駐が書き出す `<実行時ディレクトリ>/plugins/<12桁>/continuo-agent-procedures`
+	//	margin_status_path  … 常駐が書く `.continuo_state/margin-status` と同じパス（`rate_limit.source: none` なら空）
+	//	plugin のディレクトリ … 常駐が書き出す `.continuo_state/plugins/<12桁>/continuo-agent-procedures`
 	//
-	// **`rate_limit.source` に関わらず求める。**常駐は source に関わらず実行時ディレクトリを決めているので、
-	// plugin のディレクトリは source が none でも実際の値で出せる（設計レビューの6周目）。
-	// **`socketpath.ResolveHookSocketPath` はディレクトリを作らない**（常駐の側も `Prepare` の中で同じ関数を呼ぶ）。
+	// **`.continuo_state/` を作らない**（まだ起動していなくても、置き場所は決まる）。
+	// **ULID は使わない**（置き場所は ULID に依らない）。ULID を出すときは instance.ULIDOrPlaceholder で
+	// まだ起動していなければ `<ULID>` を出す。
 	// **求められなかったときは、置き換える語のまま出し、そのことを標準エラーに断る。**
 	// 「送る文面と1バイトも違わない」の約束の例外になるためである。
-	hookSocketPath := ""
-	resolved, sockErr := socketpath.ResolveHookSocketPath(cfg.Claude.HookBridge.Listen, os.Getenv(daemon.EnvRuntimeDir))
-	if sockErr != nil {
-		fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIPromptWarnNoPluginDir, sockErr))
+	stateDir := ""
+	paths, pathErr := instance.PathsForConfig(configPath)
+	if pathErr != nil {
+		fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIPromptWarnNoPluginDir, pathErr))
 		// **使用率を読まない設定（`rate_limit.source: none`）では、マージンの1文はもともと出ない。**
 		// そのときに「常駐は送る」と警告すると事実と違う。
 		if cfg.RateLimit.Source != ratelimit.SourceNone {
-			fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIPromptWarnNoMarginStatusPath, sockErr))
+			fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIPromptWarnNoMarginStatusPath, pathErr))
 		}
 	} else {
-		hookSocketPath = resolved
+		stateDir = paths.StateDir()
 	}
 	plugin := prompt.Plugin{}
-	if hookSocketPath != "" {
+	if stateDir != "" {
 		plugin = prompt.Plugin{
-			Dir:  agentplugin.PluginDir(filepath.Dir(hookSocketPath)),
+			Dir:  agentplugin.PluginDir(stateDir),
 			Hash: agentplugin.Hash(),
 		}
 	}
 	data := prompt.RenderData(issue, attempt, cfg.Tracker.Provider.Handoff.ProgressIntervalMs,
-		cfg.RateLimit, hookSocketPath)
+		cfg.RateLimit, stateDir)
 	// **全文と断片を一度に受け取る。**別々に呼ぶと、同じ解釈と実行を2回することになる。
 	text, system, first, err := frag.RenderShow(data, plugin)
 	if err != nil {
@@ -1534,19 +1534,10 @@ func runAbandon(d Deps, args []string, stdout, stderr io.Writer) int {
 	forceFlag := fs.Bool("force", false, i18n.T(i18n.KeyCLIAbandonFlagForce))
 	toFlag := fs.String("to", "", i18n.T(i18n.KeyCLIAbandonFlagTo))
 	parkFlag := fs.String("park", "", i18n.T(i18n.KeyCLIAbandonFlagPark))
-	// **常駐している側に `--id` を付けているなら、abandon にも同じ名前を渡す**（設計 3-17b）。
-	// **渡さなければ既定の1本のロックを見る。**そのロックは空いているので、
-	// **`--id` を付けて動いている continuo を「動いていない」と判定してしまう。**
-	idFlag := fs.String("id", "", i18n.T(i18n.KeyCLIAbandonFlagID))
+	// **`--id` は消した**（issue #369）。abandon は、引数の WORKFLOW.md の親の `.continuo_state/` を読む
+	// （常駐している側と同じ場所である）。
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return parseErrorExitCode(err)
-	}
-	// **フラグを読んだ直後に検査する。**
-	// **解決した置き場所はそのまま渡す。**abandon が解決し直すと、
-	// 検査を通ったものと実際に使うものが別々に作られる。
-	inst, idErr := checkInstanceID(*idFlag, stderr)
-	if idErr != nil {
-		return 2
 	}
 
 	// **フラグは reorderArgs が前へ寄せ終えている。**ここに残るのは位置引数だけであり、
@@ -1605,7 +1596,6 @@ func runAbandon(d Deps, args []string, stdout, stderr io.Writer) int {
 		Force:           *forceFlag,
 		ToState:         *toFlag,
 		ParkState:       *parkFlag,
-		Instance:        inst,
 		GraphQLEndpoint: endpoint,
 		Out:             stdout,
 		Err:             stderr,
@@ -1618,45 +1608,6 @@ func runAbandon(d Deps, args []string, stdout, stderr io.Writer) int {
 // **`✗` があったこと（1）と、引数の誤り（2）のどちらとも別の値にする。**
 // スクリプトから「前提が足りない」と「doctor 自体が動けなかった」を区別できるようにする。
 const doctorInternalErrorExitCode = 3
-
-// checkInstanceID は `--id` に渡された名前が使える形かを、フラグを読んだ直後に検査する。
-//
-// **`internal/instance` の Resolve をそのまま呼ぶ。**名前の形も長さも、
-// **判定を持つのは1箇所だけにする。**
-// ここに写しを置くと、片方だけを直したときに CLI と常駐で判定が食い違う。
-//
-// **解決した結果を返す。**捨てて `daemon.Run` / `abandon.Run` に解決し直させると、
-// **検査を通った結果と実際に使う結果が別々に作られる。**
-//
-// **名前の誤りと、それ以外の誤りを言い分ける。**`instance.Resolve` は名前を先に検査し、
-// そのあとでホームディレクトリを引く。**名前の検査を通ったあとの失敗を
-// 「--id に渡した名前が使えません」と報告してはならない。**
-// `HOME` を引けない環境では `--id` を1文字も渡していない人にもその文言が出る。
-//
-// id: `--id` に渡された名前。空文字なら既定の1本である。
-// stderr: 弾いた理由の出力先。
-// 戻り値の1つ目: 解決した置き場所（**弾いたときは nil**）。
-// 戻り値の2つ目: 使えない場合のエラー（**理由は stderr へ書き出し済みである**）。
-func checkInstanceID(id string, stderr io.Writer) (*instance.Layout, error) {
-	layout, err := instance.Resolve(id)
-	if err != nil {
-		fmt.Fprintln(stderr, i18n.T(instanceErrorKey(err), err))
-		return nil, err
-	}
-	return &layout, nil
-}
-
-// instanceErrorKey は、置き場所を決められなかった理由に合う文言のキーを選ぶ。
-//
-// err: `instance.Resolve` が返したエラー。
-// 戻り値: 名前そのものが誤っているなら `--id` を名指しする文言、そうでなければ
-// 置き場所を決められないという文言のキー。
-func instanceErrorKey(err error) i18n.Key {
-	if instance.IsInvalidID(err) {
-		return i18n.KeyCLIErrInvalidID
-	}
-	return i18n.KeyCLIErrInstanceLayout
-}
 
 // reorderArgs は、位置引数のあとに書かれたフラグを前へ寄せてから flag へ渡すための並べ替えである。
 //
@@ -1768,20 +1719,10 @@ func runMain(d Deps, args []string, stdout, stderr io.Writer) int {
 	// （`--port=0` は「OS に空きポートを選ばせる」という意味を持つ指定であり、
 	// 「指定しなかった」と同じ扱いにしてはならない）。
 	portFlag := fs.Int("port", 0, i18n.T(i18n.KeyCLIMainFlagPort))
-	// **`--id` は「1台で何本目か」を表す名前である**（設計 3-17b）。
-	// **付けると、二重起動防止のロックがその名前ごとに分かれる。**
-	// **分かれるのはロックだけである。**worktree と socket の置き場所は
-	// テスト用の `WORKFLOW.md` で書き換えること。
-	idFlag := fs.String("id", "", i18n.T(i18n.KeyCLIMainFlagID))
+	// **`--id` は消した**（issue #369）。別の continuo として動かすときは、別のディレクトリで起動する
+	// （1つのディレクトリが1つの continuo である。状態は起動したディレクトリの `.continuo_state/` に置く）。
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return parseErrorExitCode(err)
-	}
-	// **フラグを読んだ直後に検査し、弾いたら起動しない。**
-	// **この文字列はロックファイルのパスに入る。**あとで検査すると、
-	// 検査より先に `~/.continuo` の外を指すパスが組み上がる。
-	inst, idErr := checkInstanceID(*idFlag, stderr)
-	if idErr != nil {
-		return 2
 	}
 	var port *int
 	fs.Visit(func(f *flag.Flag) {
@@ -1854,7 +1795,6 @@ func runMain(d Deps, args []string, stdout, stderr io.Writer) int {
 		ConfigPath: path,
 		Logger:     logger,
 		Port:       port,
-		Instance:   inst,
 	}); err != nil {
 		// **起動できなかったのか、動いていたものが落ちたのかを言い分ける。**
 		// 無人運用のログを後から読む人間が、起動失敗と実行中の異常終了を取り違えないようにする。
@@ -1920,7 +1860,7 @@ func runStatusline(args []string, stdin io.Reader, stdout io.Writer) int {
 // stderr: 出力先。転送できなかった理由をここへ出す。
 // **`--socket` と `--pending-dir` は絶対パスでなければ受け付けない。**hook の cwd は
 // worktree なので（設計 1-5）、相対パスを受けると逃がし先が worktree の中に掘られ、
-// continuo は実行時ディレクトリの下しか走査しないので**永久に読まれない。**
+// continuo は `.continuo_state/issues/` の下しか走査しないので**永久に読まれない。**
 // 受け口の側（`hookserver.New`）も同じ理由で絶対パスを要求している。
 //
 // 戻り値: 終了コード。--help / -h なら 0、引数の指定が誤っていれば 1、それ以外は常に 0。

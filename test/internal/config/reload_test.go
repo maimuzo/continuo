@@ -31,12 +31,10 @@ func 走行中の設定(t *testing.T) config.Config {
 // 成功条件: 4キーは新しい値になり、凍結側のキーは古い値のまま残る。
 func Test読み直せる設定は差し替えたキーだけを入れ替える(t *testing.T) {
 	old := 走行中の設定(t)
-	old.Tracker.Provider.Handoff.OnAssigneeGate = config.OnAssigneeGateWarnAndComment
 	old.Agent.MaxConcurrentAgents = 2
 	old.Polling.IntervalMs = 30000
 
 	next := old
-	next.Tracker.Provider.Handoff.OnAssigneeGate = config.OnAssigneeGateWarnOnly
 	next.Agent.MaxConcurrentAgents = 5
 	next.Agent.MaxConcurrentAgentsByState = map[string]int{"In Progress": 3}
 	next.Tracker.AutomatedStateRewrite = map[string]string{"AI Review": "In Progress"}
@@ -46,9 +44,6 @@ func Test読み直せる設定は差し替えたキーだけを入れ替える(t
 	merged, err := config.MergeReloadable(old, next)
 	if err != nil {
 		t.Fatalf("混ぜられなかった: %v", err)
-	}
-	if merged.Tracker.Provider.Handoff.OnAssigneeGate != config.OnAssigneeGateWarnOnly {
-		t.Errorf("on_assignee_gate が差し替わっていない: %q", merged.Tracker.Provider.Handoff.OnAssigneeGate)
 	}
 	if merged.Agent.MaxConcurrentAgents != 5 {
 		t.Errorf("max_concurrent_agents が差し替わっていない: %d", merged.Agent.MaxConcurrentAgents)
@@ -142,28 +137,42 @@ func Test中身が同じなら差分は出ない(t *testing.T) {
 	}
 }
 
-// Test読み直せる設定に hook の経路のキーを入れない は、hook の宛先を決めるキーが
-// 走行中に差し替えられないことを機械的に止める。
+// Test読み直せる設定に呼び名と設定ディレクトリを入れない は、continuo_local_name と
+// claude.config_dir が走行中に差し替えられず、「効かない項目」として報告されることを確かめる（issue #369）。
 //
-// 目的: 「動いている hook の設定と本体の版が食い違わない」という安全の根拠を、人の目に頼らない。
-// 与える情報: hook の socket のパスを決めるキーだけを変えた新しい設定。
-// 成功条件: 混ぜた結果でも、そのキーは古い値のまま残る。
-func Test読み直せる設定に_hook_の経路のキーを入れない(t *testing.T) {
+// 目的: 走っている run の表示名と Claude アカウントが、途中で食い違わないことを固定する。
+// 与える情報: 2つのキーだけを変えた新しい設定。
+// 成功条件: 混ぜた結果では古い値のまま残り、FrozenChanges が2つのキーを挙げること。
+func Test読み直せる設定に呼び名と設定ディレクトリを入れない(t *testing.T) {
 	old := 走行中の設定(t)
-	listen := "/tmp/old-continuo/hooks.sock"
-	old.Claude.HookBridge.Listen = &listen
+	old.ContinuoLocalName = "worker1"
+	oldDir := t.TempDir()
+	old.Claude.ConfigDir = oldDir
 
 	next := old
-	other := "/tmp/new-continuo/hooks.sock"
-	next.Claude.HookBridge.Listen = &other
+	next.ContinuoLocalName = "worker2"
+	newDir := t.TempDir()
+	next.Claude.ConfigDir = newDir
 
-	merged, err := config.MergeReloadable(old, next)
-	if err != nil {
-		t.Fatalf("混ぜられなかった: %v", err)
+	merged := config.ApplyReloadable(old, next)
+	if merged.ContinuoLocalName != "worker1" {
+		t.Fatalf("continuo_local_name が読み直しで動いた: %q", merged.ContinuoLocalName)
 	}
-	if merged.Claude.HookBridge.Listen == nil || *merged.Claude.HookBridge.Listen != listen {
-		t.Fatalf("claude.hook_bridge.listen が読み直しで動いた（hook の宛先が本体と食い違う）: %v",
-			merged.Claude.HookBridge.Listen)
+	if merged.Claude.ConfigDir != oldDir {
+		t.Fatalf("claude.config_dir が読み直しで動いた: %v", merged.Claude.ConfigDir)
+	}
+	changes, err := config.FrozenChanges(merged, next)
+	if err != nil {
+		t.Fatalf("差分を作れなかった: %v", err)
+	}
+	got := map[string]bool{}
+	for _, c := range changes {
+		got[c.Key] = true
+	}
+	for _, k := range []string{"continuo_local_name", "claude.config_dir"} {
+		if !got[k] {
+			t.Errorf("%s が「読み直しても効かない項目」に出ない: %v", k, changes)
+		}
 	}
 }
 

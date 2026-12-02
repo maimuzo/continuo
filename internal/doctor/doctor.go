@@ -223,7 +223,11 @@ func Run(ctx context.Context, opts Options) Report {
 	report.add(checkAgentTeams(opts, cfg, configResult.Symbol))
 	// **hook を受ける socket を置けるかを、herdr より先に確かめる。**
 	// **これが無かったとき、8項目すべてが ✓ なのに起動だけが落ちた**（issue #9）。
-	report.add(checkRuntimeDir(cfg, configResult.Symbol))
+	//
+	// **ULID は起動したディレクトリの `.continuo_state/state.json` から読む**（issue #369。作らない）。
+	// まだ起動していなければ、このプロセスだけの仮の ULID で確かめ、作った段のディレクトリは検査のあとに消す。
+	inst, instNotes := openDoctorInstance(opts.ConfigPath, cfg)
+	report.add(checkRuntimeDir(inst, instNotes))
 	// **Claude Code の設定ディレクトリに書けるかを、設定が読めていなくても確かめる。**
 	// Claude Code は SessionStart hook を走らせる前に `~/.claude/session-env/<session_id>/`
 	// を作り、continuo はその hook を必ず張る。**ここが書けないと issue は1件も始まらない**
