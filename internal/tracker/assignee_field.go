@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/maimuzo/continuo/internal/i18n"
 )
 
 // AssigneeFieldName は、どの continuo がその issue を受け持つかを書くカンバンの欄の名前である
@@ -356,8 +358,7 @@ func (a *Adapter) LookupAssigneeField(ctx context.Context) (AssigneeFieldLookup,
 	if resp.RepositoryOwner == nil || resp.RepositoryOwner.ProjectV2 == nil {
 		return AssigneeFieldLookup{}, &Error{
 			Category: CategoryInvalidConfig,
-			Message: fmt.Sprintf(
-				"project が見つかりません（tracker.provider.owner=%q, project_number=%d を確認してください）",
+			Message: i18n.T(i18n.KeyTrackerAssigneeFieldProjectNotFound,
 				a.owner, a.projectNumber,
 			),
 		}
@@ -484,8 +485,7 @@ func (a *Adapter) FetchAssigneeValues(ctx context.Context) (AssigneeValues, erro
 		if page > maxItemPages {
 			return AssigneeValues{}, &Error{
 				Category: CategoryPagination,
-				Message: fmt.Sprintf(
-					"カンバンのページ数が上限 %d を超えました（1ページ100件。担当continuo の値を読み切れません）",
+				Message: i18n.T(i18n.KeyTrackerAssigneeFieldTooManyPages,
 					maxItemPages,
 				),
 			}
@@ -505,8 +505,7 @@ func (a *Adapter) FetchAssigneeValues(ctx context.Context) (AssigneeValues, erro
 		if resp.RepositoryOwner == nil || resp.RepositoryOwner.ProjectV2 == nil {
 			return AssigneeValues{}, &Error{
 				Category: CategoryInvalidConfig,
-				Message: fmt.Sprintf(
-					"project が見つかりません（tracker.provider.owner=%q, project_number=%d を確認してください）",
+				Message: i18n.T(i18n.KeyTrackerAssigneeFieldProjectNotFound,
 					a.owner, a.projectNumber,
 				),
 			}
@@ -565,7 +564,7 @@ func (a *Adapter) FetchAssigneeValuesByItemIDs(ctx context.Context, itemIDs []st
 		if raw.Typename != "" && raw.Typename != "ProjectV2Item" {
 			return nil, &Error{
 				Category: CategoryResponse,
-				Message:  fmt.Sprintf("想定外の node 型です（ProjectV2Item ではない）: %s", raw.Typename),
+				Message:  i18n.T(i18n.KeyTrackerAssigneeFieldUnexpectedNode, raw.Typename),
 			}
 		}
 		out = append(out, mapAssigneeItem(raw, fieldID))
@@ -624,7 +623,7 @@ func (a *Adapter) SetAssigneeValue(ctx context.Context, itemID, optionID string)
 	if field == nil {
 		return &Error{
 			Category: CategoryInvalidConfig,
-			Message:  fmt.Sprintf("カンバンに欄 %q がありません（値を書けません）", AssigneeFieldName),
+			Message:  i18n.T(i18n.KeyTrackerAssigneeFieldMissingForSet, AssigneeFieldName),
 		}
 	}
 	vars := map[string]any{
@@ -663,7 +662,7 @@ func (a *Adapter) ClearAssigneeValue(ctx context.Context, itemID string) error {
 	if field == nil {
 		return &Error{
 			Category: CategoryInvalidConfig,
-			Message:  fmt.Sprintf("カンバンに欄 %q がありません（値を空にできません）", AssigneeFieldName),
+			Message:  i18n.T(i18n.KeyTrackerAssigneeFieldMissingForClear, AssigneeFieldName),
 		}
 	}
 	vars := map[string]any{"projectId": field.ProjectID, "itemId": itemID, "fieldId": field.FieldID}

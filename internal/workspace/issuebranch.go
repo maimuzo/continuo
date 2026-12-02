@@ -46,6 +46,14 @@ type IssueBranch struct {
 	// **数えられなかったことを黙って 0 として見せてはならない。**「0 件」と
 	// 「調べられなかった」は別である。
 	UnpushedErr error
+	// Foreign は、その branch がこの continuo の控え（`.continuo_state/branches.json`。branches.go）に無いことである
+	// （issue #369）。**真なら消してはならない。**同じ clone を使う別の continuo の branch か、前の版の branch である。
+	//
+	// **偽が「消してよい」側である**のは、控えを持たない Manager（テスト）と、テスト用の偽の Workspace が
+	// この欄を書かないまま、いままでどおりに動くためである。控えを持つ Manager は、FindIssueBranch が必ず埋める。
+	Foreign bool
+	// ForeignErr は、控えを読めなかった理由である（読めたら nil）。**読めないときも Foreign を真にする**（消さない側へ倒す）。
+	ForeignErr error
 }
 
 // FindIssueBranch は、issue に対応する branch が clone に残っていないかを調べる（issue #27）。
@@ -100,6 +108,16 @@ func (m *Manager) FindIssueBranch(ctx context.Context, issue IssueRef) (IssueBra
 	}
 	found.Tip = tip
 
+	// **この continuo が作った branch かを控えで見る**（issue #369）。読めなければ消さない側へ倒す。
+	if recorded, recErr := m.IsRecordedBranch(clone, name.String()); recErr != nil {
+		m.logger.Warn("branch の控え（branches.json）を読めないので、残った branch は消さない側として扱います",
+			"repo", clone, "branch", name.String(), "error", recErr)
+		found.Foreign = true
+		found.ForeignErr = recErr
+	} else {
+		found.Foreign = !recorded
+	}
+
 	// **失うものを数える。**worktree が無くても、どの remote にも載っていない commit は
 	// リポジトリの中だけで数えられる（gitUnpushedCommits）。数えずに `--force` を
 	// 求めると、**利用者は何を失うのかを知らないまま押し切ることになる。**
@@ -131,12 +149,18 @@ func (m *Manager) FindIssueBranch(ctx context.Context, issue IssueRef) (IssueBra
 // 戻り値: 消せなかった場合のエラー。**worktree が使っていることになっている場合は、
 // その登録のパスと `git worktree prune` の案内を含める。**
 func (m *Manager) DeleteIssueBranch(ctx context.Context, branch IssueBranch) error {
+	// **控えに無い branch は消さない**（issue #369）。呼び出し側（`continuo abandon`）は先に Foreign を見て
+	// 止まるが、見落としても他の continuo の branch を消さないよう、ここでも止める。
+	if branch.Foreign {
+		return i18n.Errorf(i18n.KeyWorkspaceIssueBranchForeign, branch.Name.String(), branch.RepoDir, branch.Name.String())
+	}
 	if err := gitBranchDelete(ctx, branch.RepoDir, branch.Name, m.brokenRefPolicy()); err != nil {
 		return m.explainBranchDeleteFailure(ctx, branch, err)
 	}
 	m.logger.Info("残っていた branch を消しました",
 		"repo", branch.RepoDir, "branch", branch.Name.String(), "sha", branch.Tip,
 		"restore", "git -C "+branch.RepoDir+" branch "+branch.Name.String()+" "+branch.Tip)
+	m.forgetDeletedBranch(branch.RepoDir, branch.Name.String())
 	return nil
 }
 

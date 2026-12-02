@@ -311,6 +311,15 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		result.Created = true
 	}
 
+	// **この continuo の branch として控える**（issue #369。branches.go）。孤児の掃除と
+	// `continuo abandon` の branch だけの片付けは、控えに在るものだけを消す。再利用でも足す
+	// （前の版で作った worktree や、引き継いで checkout した branch も、ここで控えに入る）。
+	// **控えられなくても着手は止めない。**控えに無い branch は消されないだけである。
+	if err := m.RecordBranch(repoPath, loc.Branch.String()); err != nil {
+		m.logger.Warn("branch を控え（branches.json）に足せませんでした（この branch は孤児の掃除で消されません）",
+			"repo", repoPath, "branch", loc.Branch.String(), "error", err)
+	}
+
 	if result.Base == "" {
 		// 再利用の経路でも、片付けの手順2b が base を要る（3-9）。
 		// ここで決められない場合（default_branch が無い等）は空のままにし、
@@ -349,7 +358,9 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// 開いている間に `worktree.open` をすると、その workspace が issue の親にされる。
 		// **一続きの途中に別の開け閉めが割り込まないよう、一覧を見るところから label を
 		// 書き直すところまでをまとめる。**
-		if err := m.run(ctx, cloneKey(repoPath), func(ctx context.Context) error {
+		// **別のプロセス（同じ機械の別の continuo）の statusline取得とも順番を決める**（issue #369。clonelock.go）。
+		// clone のロックは loop に積む前に、この goroutine で取る。
+		if err := m.runOpen(ctx, repoPath, func(ctx context.Context) error {
 			return m.openWorktreeInHerdr(ctx, issue, repoPath, resolvedPath, result)
 		}); err != nil {
 			return nil, err

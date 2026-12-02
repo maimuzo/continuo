@@ -174,6 +174,10 @@ func (d Deps) resolve(
 			Loop:         loop.Inline{},
 			Logger:       logger,
 			SettingsRoot: settingsRoot,
+			// **常駐と同じ `<workspace.root>/<ULID>/` の下だけを片付け、同じ branch の控えを読む**（issue #369）。
+			// 他の continuo の worktree と branch を、この abandon が消さない。
+			InstanceULID: inst.ULID(),
+			BranchesPath: inst.Paths().BranchesPath(),
 		})
 		if err != nil {
 			return d, i18n.Errorf(i18n.KeyAbandonWorkspaceFailed, err)

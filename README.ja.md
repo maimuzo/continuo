@@ -93,7 +93,7 @@ continuo（通奏低音）は、バロック音楽で曲の最初から最後ま
 - **従量課金にはなりません。**`claude -p` も Agent SDK も API の直叩きも使わず、いつもの定額プランのまま動きます
 - **進み具合はカンバンで分かります。**結果は Status の変化として返るので、ほかを見に行く必要はありません
 - **continuo は、レートリミットをあなたのぶんだけ残して止まります。**マージンを切ると、Claude Code が push と引き継ぎのコメントを済ませ、continuo が issue を `Blocked` へ戻します。リセットのあとに `Ready` へ戻せば、続きから進みます。1週間の期間のリセットを待ちきれないときは、continuo が担当を手放して、ほかの機械が入札できるようにします
-- **1枚のカンバンを複数の機械で分担できます。**残っているレートリミットを入札し、いちばん余裕のある機械がその issue を取ります
+- **1枚のカンバンを複数の continuo で分担できます。**残っているレートリミットを入札し、いちばん余裕のある continuo がその issue を取ります。受け持ちはカンバンの「担当continuo」の欄に出て、書き換えれば、前の担当が push してから新しい担当が続きを引き継ぎます。GitHub アカウントは1つのまま、Claude アカウントごとに continuo を動かせます（1台で2つでも。ディレクトリを分けて起動します）。issue の担当者（assignee）は人間の担当者のためにあり、continuo は読みません
 - **他人の指示は、指示書で絞ります。**従うのは `OWNER` / `MEMBER` / `COLLABORATOR` だけで、AI が自分の書き込みだと印を付けたコメントには従いません。[始める前に知っておくこと](#始める前に知っておくこと)を先に読んでください
 - **画面に出す文言は英語と日本語を選べます。**`continuo doctor`・コマンドの出力・ダッシュボードが、1つの設定で切り替わります
 - **設定は `continuo setup` が案内します。**カンバンの Status の選択肢を読み、6つの役割へ対応づけます（6つ目の direct chat は飛ばせます）
@@ -112,7 +112,7 @@ continuo（通奏低音）は、バロック音楽で曲の最初から最後ま
 | `In Review` | continuo | エージェントが作業を終えると自動で移ります。issue を開いて結果を確認してください。**`Done` へ動かすかどうかは、あなたが決めます**。エージェントにマージなどを頼むときは、issue にコメントしてから `Ready` へ戻します（[FAQ](docs/FAQ.md) の「エージェントに本番へのデプロイ・マージ・release を頼みたいとき」） |
 | `Blocked` | continuo | エージェントが行き詰まったときと、あなたの回答を待っているときに自動で移ります。issue のコメントに対応方法を書いて、`Ready` へ戻してください。終わった issue の worktree を片付けられないときにも移ります（コメントに並ぶ操作から選んでください） |
 | `Done` | **あなた** | ここへ動かすと、continuo が worktree と branch を消します（エージェントに頼んだマージで、カンバンの自動化が動かすこともあります） |
-| `Direct Chat`（使うときだけ） | **あなた** | あなたが pane で Claude Code と直接話し続けます。continuo は指示を送りません。**issue の担当者を1人だけにしてください。**その1人は、pane を開きたい PC の continuo が使っている `gh` のアカウントです。切りがついたら `Ready` か `In Progress` へ戻してください |
+| `Direct Chat`（使うときだけ） | **あなた** | あなたが pane で Claude Code と直接話し続けます。continuo は指示を送りません。**issue の「担当continuo」の欄で、pane を開きたい continuo を1つ選んでください。**切りがついたら `Ready` か `In Progress` へ戻してください |
 
 **Status の名前は、いま使っているものそのままで構いません。**`Ready` でも `Todo` でも、`continuo setup` で6つの役割に一度だけ対応づけます（6つ目の direct chat は飛ばせます）。
 
@@ -133,13 +133,13 @@ herdr agent read continuo-hello-world-188 --source recent-unwrapped --lines 40
 **1枚のカンバンに、リポジトリをいくつ混ぜても構いません。**continuo は issue ごとに、そのリポジトリの下へ worktree を作ります。
 
 ```
-~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-188/
-~/worktrees/github.com/octocat/sample-app/continuo-octocat-sample-app-42/
+~/worktrees/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/github.com/octocat/hello-world/continuo-octocat-hello-world-188/
+~/worktrees/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/github.com/octocat/sample-app/continuo-octocat-sample-app-42/
 ```
 
-**並べ方は `<workspace.root>/<ホスト>/<owner>/<repo>/<branch 名のスラグ>` に固定です**（スラグは branch 名の `/` を `-` に置き換えたもの）。
+**並べ方は `<workspace.root>/<ULID>/<ホスト>/<owner>/<repo>/<branch 名のスラグ>` に固定です**（スラグは branch 名の `/` を `-` に置き換えたもの。ULID は continuo ごとに決まる26文字で、同じ機械で2つの continuo が `workspace.root` を共有しても worktree が重なりません）。
 
-**これは [gwq](https://github.com/d-kuro/gwq) の規則に合わせてあります。**gwq を使っているなら、continuo が作った worktree も `gwq list` に自分の worktree と並んで出ますし、`gwq remove` で消せます。**gwq は必須ではありません。**continuo は gwq を実行しませんし、`continuo doctor` も gwq を探しません。入っていなくても全部動きます。**合わせてあるのは置き場所の規則だけで、同じ場所に並べられるようにするためです。**
+**`<ULID>/` より下は [gwq](https://github.com/d-kuro/gwq) の規則に合わせてあります。**ただし ULID の段が1つ挟まるので、continuo が作った worktree は `gwq list` には出ません（`git worktree list` には出ます）。**gwq は必須ではありません。**continuo は gwq を実行しませんし、`continuo doctor` も gwq を探しません。入っていなくても全部動きます。**合わせてあるのは置き場所の規則だけで、同じ場所に並べられるようにするためです。**
 
 **同時に動かす issue の数は設定で決めます**（既定2件）。
 
@@ -314,7 +314,7 @@ branch 名を組み立てて探し、残っていれば名前・リポジトリ�
 
 **手を離させたあとで止まった場合、Status はその値のまま残ります。**continuo は元へ戻しません（戻す先は作業中の Status なので、戻した瞬間に continuo がその issue を拾い直しかねないためです）。**そのことを1行でお知らせします。**戻すかどうかはカンバンで決めてください。
 
-**continuo が動いていないと判定したときも、消す前に pane を確かめます。**ロックファイルは `~/.continuo/continuo.lock` の1本に固定されているので、**`--id <名前>` を付けていなければ**、launchd から起動した continuo と端末で叩いた `abandon` が別の場所を見ることはありません。**`--id` を付けて動かしているときは、`abandon` にも同じ名前を渡してください。**渡し忘れると、空いている既定のロックを見て「動いていません」と判定します。**その worktree の pane が生きていれば、ロックが何と言っていても消しません。**
+**continuo が動いていないと判定したときも、消す前に pane を確かめます。**ロックファイルは `WORKFLOW.md` のあるディレクトリの `.continuo_state/continuo.lock` なので、**`abandon` には continuo を起動したのと同じディレクトリを渡してください**（省略すると、いまいるディレクトリを見ます）。別のディレクトリを渡すと「このディレクトリの continuo はまだ起動していません」で止まります。**その worktree の pane が生きていれば、ロックが何と言っていても消しません。**
 
 **片付けたあとの Status は動かしません。**「もう要らない」のか「書き直して出し直す」のかは continuo には分からないので、**カンバンで決めてください。**決まっているなら `--to "Ice Box"` のように渡せます。
 

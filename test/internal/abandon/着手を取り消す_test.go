@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "aeb187911c8a3d694d3a12dbc0666e8808af399204b5f26e1d1f4cbff6c184fc", "SOURCE": "docs/spec/usecases/particular_case/着手を取り消す.cfg.json"}
+// {"RUCM-CFG-SHA256": "37a76d5d905108282a3064d0e156cd8ff94c8785aa4e0fb059615c651a1fc616", "SOURCE": "docs/spec/usecases/particular_case/着手を取り消す.cfg.json"}
 //
 // **ユースケース記述「着手を取り消す」の経路に対応づけたテストである。**
 // 関数名の `P008` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

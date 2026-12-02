@@ -6,8 +6,8 @@
 //
 // **カンバンは1文字も書き換えない。**このパッケージが gh へ渡すのは
 // `gh project field-list`（読み取り）だけである。**選択肢を足す API は呼ばない**
-// （`updateProjectV2Field` は選択肢の指定を全件の置き換えとして扱うので、設定済みの
-// Status が全部消える）。選択肢が足りないときは、GitHub の画面から足すよう案内して打ち切る。
+// （`updateProjectV2Field` へ既存の選択肢の `id` を添えずに渡すと、設定済みの
+// Status の値が消える）。選択肢が足りないときは、GitHub の画面から足すよう案内して打ち切る。
 //
 // **WORKFLOW.md は書かない。**割り当てが決まったら Assignment.Statuses() を
 // `scaffold.UpdateStatuses` へ渡すのは呼び出し側（cmd/continuo）である。

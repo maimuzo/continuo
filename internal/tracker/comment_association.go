@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/maimuzo/continuo/internal/i18n"
 )
 
 // このファイルは、コメントの投稿者とリポジトリの関係（`author_association`）を、
@@ -90,7 +92,7 @@ func (a *Adapter) CommentAuthorAssociation(ctx context.Context, owner, repo, com
 	if !ok {
 		return "", &Error{
 			Category: CategoryInvalidConfig,
-			Message:  fmt.Sprintf("コメントの URL から ID を取り出せません: %q", commentURL),
+			Message:  i18n.T(i18n.KeyTrackerCommentAssociationBadURL, commentURL),
 		}
 	}
 	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
@@ -118,7 +120,7 @@ func (a *Adapter) CommentAuthorAssociation(ctx context.Context, owner, repo, com
 	if err != nil {
 		return "", &Error{
 			Category:  CategoryRequest,
-			Message:   fmt.Sprintf("GitHub の REST API への接続に失敗しました: %s", a.restBase),
+			Message:   i18n.T(i18n.KeyTrackerCommentAssociationRequestFailed, a.restBase),
 			Retryable: true,
 			Err:       err,
 		}
@@ -137,7 +139,7 @@ func (a *Adapter) CommentAuthorAssociation(ctx context.Context, owner, repo, com
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return "", &Error{
 			Category: CategoryResponse,
-			Message:  fmt.Sprintf("REST の応答を JSON として解析できません（body=%s）", truncate(body, 300)),
+			Message:  i18n.T(i18n.KeyTrackerCommentAssociationUnparsable, truncate(body, 300)),
 			Err:      err,
 		}
 	}
@@ -145,7 +147,7 @@ func (a *Adapter) CommentAuthorAssociation(ctx context.Context, owner, repo, com
 	if assoc == "" {
 		return "", &Error{
 			Category: CategoryResponse,
-			Message:  fmt.Sprintf("コメント %d の応答に author_association がありません", id),
+			Message:  i18n.T(i18n.KeyTrackerCommentAssociationMissing, id),
 		}
 	}
 

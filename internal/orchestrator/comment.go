@@ -290,6 +290,23 @@ func (o *Orchestrator) ensureAgentComment(ctx context.Context, rs *runState) boo
 				"**エージェントには何も送っていない。**理由は continuo のログに出ている。")
 		return false
 	}
+	// **`claude.config_dir` を書いた continuo だけ、`agent.start` の前に pane のシェルへ `CLAUDE_CONFIG_DIR` を渡す**
+	// （issue #369。着手の段9 と同じ passClaudeConfigDir）。渡せなければ起動せず、復元を失敗にする。
+	if err := o.passClaudeConfigDir(ctx, paneID); err != nil {
+		if o.stoppedWhileRecovering(ctx) {
+			return false
+		}
+		o.logger.Warn("復元のための CLAUDE_CONFIG_DIR を pane のシェルへ渡せません",
+			"identifier", snap.Identifier, "error", err)
+		if o.abortTerminalForHuman(ctx, rs, why) {
+			return true
+		}
+		o.failCommentRecovery(ctx, rs,
+			"pane のシェルへ CLAUDE_CONFIG_DIR（claude.config_dir）を渡せなかったので、セッションを復元できなかった。"+
+				"**エージェントには何も送っていない。**理由は continuo のログに出ている"+
+				"（pane の前面がシェルに戻らない、pane のシェルが POSIX の export を受け付けない、など）。")
+		return false
+	}
 	if _, err := o.herdr.AgentStartWithRetry(ctx, herdr.AgentStartParams{
 		Name:   name,
 		Kind:   o.cfg.Claude.Kind,

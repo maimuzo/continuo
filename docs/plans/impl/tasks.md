@@ -138,6 +138,7 @@ cd /path/to/continuo && \
 - **`claude -p` は使わない。**提案もしない。Claude Agent SDK と API の直叩きも同じ理由で対象外
 - **GitHub Projects v2 の project #3 は本番のカンバンである。**検証では書き込まない。**`maimuzo-dev-core` の `issue-management` スキルの手順が求めるカンバンの操作（`Ice Box` を付ける・並び順・sub-issue の関連付け）だけは、この禁止の対象ではない**
 - **`updateProjectV2Field` を呼ばない。**選択肢の指定は全件置き換えとして扱われ、設定済みの Status が全部消える
+  （注: 2026-12-03 追記。当時の理解である。既存の選択肢を全部 `id` 付きで渡せば値は残る（issue #369 で実測）。いまは「既存の選択肢の `id` を添えなければ、その値が消える」と書く。continuo 本体は担当continuo の欄の選択肢だけを `id` 付きで書き、Status の欄の選択肢は今までどおり人間が画面で足す）
 - **`~/.claude/projects/` 配下を消さない**
 - **`~/.claude.json` を書き換えない。**読み取るだけ
 - **このリポジトリは公開である。**認証情報・内部のホスト名・個人の絶対パスをコミットしない

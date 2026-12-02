@@ -592,6 +592,11 @@ func (r *runner) pathAgrees(w workspace.ScannedWorktree) bool {
 // 段3 と同じ扱いにする。消したときは戻すためのコマンド（`git branch <名前> <SHA>`）を
 // 1行で出す。
 //
+// **この continuo の控え（`.continuo_state/branches.json`）に無い branch は、`--force` でも消さない**（issue #369）。
+// 同じ機械の continuo は clone を共有するので、名前が規則に合っても、別の continuo のまだ push していない
+// branch かもしれない。消さずに「この continuo が作った branch ではないので消しません」と、手で消す
+// `git branch -D` の1行を出す。
+//
 // **未 push の commit は数えて見せる。**worktree が無くても
 // `git rev-list --count <branch> --not --remotes` は答える（3-37-9）。
 // **`--force` を求める前に出す**ので、`--dry-run` でも見える。
@@ -633,6 +638,13 @@ func (r *runner) abandonOrphanBranch(ctx context.Context) int {
 	}
 
 	switch {
+	case branch.Foreign:
+		// **この continuo の控え（`.continuo_state/branches.json`）に無い branch は消さない**（issue #369）。
+		// 同じ clone を使う別の continuo の branch か、前の版の branch である。`--force` でも越えない。
+		// `--dry-run` でも同じ文を出す（消さないことを先に見せる）。
+		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonOrphanBranchForeign,
+			branch.Name.String(), branch.RepoDir, branch.Name.String()))
+		return ExitOK
 	case r.opts.DryRun:
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonDryRunNote))
 		return ExitOK

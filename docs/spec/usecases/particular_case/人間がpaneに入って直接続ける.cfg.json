@@ -3,23 +3,23 @@
   "usecase_name": "人間がpaneに入って直接続ける",
   "source": {
     "file": "docs/spec/usecases/particular_case/人間がpaneに入って直接続ける.rucm.md",
-    "rucm_block_sha256": "0ba0f9f349768cd3508f7f0b0d722cd3707dd37827aacb9fe8999388749122dc"
+    "rucm_block_sha256": "f0dd50ac8f17df0f3dcf7111ac8921de28b502650dd05bd5f12975e0333403dc"
   },
   "root": "BASIC FLOW-1",
   "flows": {
     "BASIC FLOW": {
       "postcondition": "システムは direct chat のあいだ pane を閉じていない。システムは direct chat のあいだ Claude Code に指示を送っていない。run は direct chat の印を持っていない。turn 数は数え直していない。本文の「継続の指示を送る手前で run が終わる場合」の表に当たらなかったときは、run は印を持っており、pane は direct chat の前と同じ pane であり、Claude Code は継続の指示を1回受け取っている。戻した先が dispatch_state の選択肢であり、かつ running_state の書き込みが書けたときは、issue の Status は running_state の選択肢である。"
     },
-    "担当者が1人でない": {
+    "担当continuoの欄が空": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
           3
         ]
       },
-      "postcondition": "システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。"
+      "postcondition": "システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。"
     },
-    "担当者が別のアカウントに替わった": {
+    "担当continuoが別のcontinuoに替わった": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
@@ -85,14 +85,14 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "システムは VALIDATES THAT issue の担当者が1人である。"
+      "statement": "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。"
     },
     {
       "id": "BASIC FLOW-4",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 4,
-      "statement": "システムは VALIDATES THAT issue の担当者が別のアカウントでない。"
+      "statement": "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。"
     },
     {
       "id": "BASIC FLOW-5",
@@ -135,7 +135,7 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 12,
-      "statement": "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。"
+      "statement": "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。"
     },
     {
       "id": "BASIC FLOW-13",
@@ -201,51 +201,51 @@
       "statement": "システムは Claude Code に同じ pane で継続の指示を1回送る。"
     },
     {
-      "id": "担当者が1人でない-1",
+      "id": "担当continuoの欄が空-1",
       "type": "action",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 1,
       "statement": "システムは run に direct chat の印を立てる。"
     },
     {
-      "id": "担当者が1人でない-2",
+      "id": "担当continuoの欄が空-2",
       "type": "action",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 2,
       "statement": "システムは GitHub Projects v2 に issue の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。"
     },
     {
-      "id": "担当者が1人でない-3",
+      "id": "担当continuoの欄が空-3",
       "type": "abort",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 3,
       "statement": "ABORT"
     },
     {
-      "id": "担当者が別のアカウントに替わった-1",
+      "id": "担当continuoが別のcontinuoに替わった-1",
       "type": "action",
-      "flow": "担当者が別のアカウントに替わった",
+      "flow": "担当continuoが別のcontinuoに替わった",
       "step": 1,
       "statement": "システムは run の direct chat の印を下ろす。"
     },
     {
-      "id": "担当者が別のアカウントに替わった-2",
+      "id": "担当continuoが別のcontinuoに替わった-2",
       "type": "action",
-      "flow": "担当者が別のアカウントに替わった",
+      "flow": "担当continuoが別のcontinuoに替わった",
       "step": 2,
       "statement": "システムは herdr の pane を閉じる。"
     },
     {
-      "id": "担当者が別のアカウントに替わった-3",
+      "id": "担当continuoが別のcontinuoに替わった-3",
       "type": "action",
-      "flow": "担当者が別のアカウントに替わった",
+      "flow": "担当continuoが別のcontinuoに替わった",
       "step": 3,
       "statement": "システムは印を外す。"
     },
     {
-      "id": "担当者が別のアカウントに替わった-4",
+      "id": "担当continuoが別のcontinuoに替わった-4",
       "type": "abort",
-      "flow": "担当者が別のアカウントに替わった",
+      "flow": "担当continuoが別のcontinuoに替わった",
       "step": 4,
       "statement": "ABORT"
     },
@@ -336,25 +336,25 @@
       "from": "BASIC FLOW-3",
       "to": "BASIC FLOW-4",
       "kind": "true",
-      "condition": "issue の担当者が1人である"
+      "condition": "issue の担当continuo の欄が2回続けて空でない"
     },
     {
       "from": "BASIC FLOW-3",
-      "to": "担当者が1人でない-1",
+      "to": "担当continuoの欄が空-1",
       "kind": "false",
-      "condition": "NOT issue の担当者が1人である"
+      "condition": "NOT issue の担当continuo の欄が2回続けて空でない"
     },
     {
       "from": "BASIC FLOW-4",
       "to": "BASIC FLOW-5",
       "kind": "true",
-      "condition": "issue の担当者が別のアカウントでない"
+      "condition": "issue の担当continuo の欄の値が別の continuo の選択肢でない"
     },
     {
       "from": "BASIC FLOW-4",
-      "to": "担当者が別のアカウントに替わった-1",
+      "to": "担当continuoが別のcontinuoに替わった-1",
       "kind": "false",
-      "condition": "NOT issue の担当者が別のアカウントでない"
+      "condition": "NOT issue の担当continuo の欄の値が別の continuo の選択肢でない"
     },
     {
       "from": "BASIC FLOW-5",
@@ -462,28 +462,28 @@
       "condition": "NOT Claude Code が応答を書いている最中でない"
     },
     {
-      "from": "担当者が1人でない-1",
-      "to": "担当者が1人でない-2",
+      "from": "担当continuoの欄が空-1",
+      "to": "担当continuoの欄が空-2",
       "kind": "seq"
     },
     {
-      "from": "担当者が1人でない-2",
-      "to": "担当者が1人でない-3",
+      "from": "担当continuoの欄が空-2",
+      "to": "担当continuoの欄が空-3",
       "kind": "seq"
     },
     {
-      "from": "担当者が別のアカウントに替わった-1",
-      "to": "担当者が別のアカウントに替わった-2",
+      "from": "担当continuoが別のcontinuoに替わった-1",
+      "to": "担当continuoが別のcontinuoに替わった-2",
       "kind": "seq"
     },
     {
-      "from": "担当者が別のアカウントに替わった-2",
-      "to": "担当者が別のアカウントに替わった-3",
+      "from": "担当continuoが別のcontinuoに替わった-2",
+      "to": "担当continuoが別のcontinuoに替わった-3",
       "kind": "seq"
     },
     {
-      "from": "担当者が別のアカウントに替わった-3",
-      "to": "担当者が別のアカウントに替わった-4",
+      "from": "担当continuoが別のcontinuoに替わった-3",
+      "to": "担当continuoが別のcontinuoに替わった-4",
       "kind": "seq"
     },
     {
@@ -540,12 +540,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -585,12 +585,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -630,12 +630,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -674,12 +674,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -717,12 +717,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -756,12 +756,12 @@
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -774,24 +774,24 @@
     {
       "id": "P007",
       "terminal": "abort",
-      "terminal_flow": "担当者が別のアカウントに替わった",
+      "terminal_flow": "担当continuoが別のcontinuoに替わった",
       "postcondition": "pane は閉じている。印は外れている。システムは issue の Status を書いていない。システムは issue にコメントを書いていない。システムは workspace_hooks の after_run を実行していない。システムは push していない。worktree は残っている。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
         "BASIC FLOW-4",
-        "担当者が別のアカウントに替わった-1",
-        "担当者が別のアカウントに替わった-2",
-        "担当者が別のアカウントに替わった-3",
-        "担当者が別のアカウントに替わった-4"
+        "担当continuoが別のcontinuoに替わった-1",
+        "担当continuoが別のcontinuoに替わった-2",
+        "担当continuoが別のcontinuoに替わった-3",
+        "担当continuoが別のcontinuoに替わった-4"
       ],
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "システムは VALIDATES THAT issue の担当者が別のアカウントでない。",
-        "CONDITION: NOT issue の担当者が別のアカウントでない",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。",
+        "CONDITION: NOT issue の担当continuo の欄の値が別の continuo の選択肢でない",
         "システムは run の direct chat の印を下ろす。",
         "システムは herdr の pane を閉じる。",
         "システムは印を外す。",
@@ -801,21 +801,21 @@
     {
       "id": "P008",
       "terminal": "abort",
-      "terminal_flow": "担当者が1人でない",
-      "postcondition": "システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。",
+      "terminal_flow": "担当continuoの欄が空",
+      "postcondition": "システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
-        "担当者が1人でない-1",
-        "担当者が1人でない-2",
-        "担当者が1人でない-3"
+        "担当continuoの欄が空-1",
+        "担当continuoの欄が空-2",
+        "担当continuoの欄が空-3"
       ],
       "steps": [
         "利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。",
         "IF システムが issue の印を持っている THEN",
-        "システムは VALIDATES THAT issue の担当者が1人である。",
-        "CONDITION: NOT issue の担当者が1人である",
+        "システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。",
+        "CONDITION: NOT issue の担当continuo の欄が2回続けて空でない",
         "システムは run に direct chat の印を立てる。",
         "システムは GitHub Projects v2 に issue の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。",
         "ABORT"
@@ -852,7 +852,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -896,7 +896,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -940,7 +940,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -983,7 +983,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -1025,7 +1025,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",
@@ -1063,7 +1063,7 @@
         "システムは VALIDATES THAT run が direct chat の印を持っている。",
         "システムは run への指示の送信と表明の読み取りと stall の検知を止める。",
         "利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。",
-        "システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。",
         "システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。",
         "システムは run の stall の時計を引き直す。",
         "システムは VALIDATES THAT issue の Status が terminal_states に入っていない。",

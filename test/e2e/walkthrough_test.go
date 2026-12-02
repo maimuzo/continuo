@@ -300,7 +300,8 @@ func stage8Run(t *testing.T, env *e2eEnv, issueURL string, logs *syncBuffer) str
 	t.Helper()
 	number := env.Board.Read(t).findIssueByURL(issueURL).Number
 	branch := branchName(env.Owner, env.Repo, number)
-	worktreePath := filepath.Join(env.WorktreeRoot, "github.com", env.Owner, env.Repo,
+	// **worktree は `<workspace.root>/<ULID>/…` の下に置かれる**（issue #369）。
+	worktreePath := filepath.Join(env.WorktreeRoot, env.ContinuoULID(t), "github.com", env.Owner, env.Repo,
 		strings.ReplaceAll(branch, "/", "-"))
 
 	// 3: `Ready` の issue を取り、Status を `In Progress` へ書く。
@@ -580,11 +581,11 @@ func assertIdentityHasBase(t *testing.T, worktreePath string) {
 //
 // **目的。**他の E2E テストは全部 `CONTINUO_RUNTIME_DIR` を渡している。
 // **それは運用者の逃げ道であって、本番の経路ではない。**渡している限り、
-// 探索順の2番目以降（XDG_RUNTIME_DIR / $TMPDIR / ~/.continuo/run）は**1度も走らない。**
+// 探索順の2番目以降（XDG_RUNTIME_DIR / $TMPDIR / /tmp/continuo-<uid>）は**1度も走らない。**
 // 実際、その隙間を実在しない `XDG_RUNTIME_DIR` が通り抜けて利用者に届いた（issue #9）。
 //
-// **与える情報。**`CONTINUO_RUNTIME_DIR` を渡さず、`TMPDIR` をテストの一時ディレクトリへ向ける
-// （macOS の枝がここを使う。Linux は `$HOME/.continuo/run` に落ち、HOME もテスト用である）。
+// **与える情報。**`CONTINUO_RUNTIME_DIR` を渡さず、macOS では `TMPDIR`、それ以外では `XDG_RUNTIME_DIR` を
+// テストの短い一時ディレクトリへ向ける（最後の候補の `/tmp/continuo-<uid>` はテストの外なので使わせない。issue #369）。
 //
 // **成功条件。**issue が1件 `In Review` まで進むこと。
 // あわせて、決まった socket の場所がテストの一時ディレクトリの中にあること
@@ -614,9 +615,9 @@ func TestE2E_逃げ道の環境変数を渡さなくても起動して1件通る
 		return strings.Contains(logs.String(), "hook を受ける socket の listen を始めました")
 	})
 	sock := socketFromLogs(t, logs.String())
-	if !strings.HasPrefix(sock, env.Root) {
+	if !strings.HasPrefix(sock, env.ShortRoot) {
 		t.Fatalf("テストの一時ディレクトリの外に socket を作りました（実機を触っています）: %s\n  一時ディレクトリ: %s",
-			sock, env.Root)
+			sock, env.ShortRoot)
 	}
 	if strings.Contains(sock, env.RuntimeDir) {
 		t.Fatalf("逃げ道を渡していないのに、逃げ道の場所を使っています: %s", sock)

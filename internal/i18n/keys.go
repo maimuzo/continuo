@@ -1616,6 +1616,56 @@ const (
 	KeyHerdrPaneEnvErrorWithoutCause Key = "herdr.pane_env.error_without_cause"
 )
 
+// この continuo が使う Claude Code の設定ディレクトリ（internal/claudedir。`claude.config_dir`。issue #369）の文言。
+const (
+	// KeyClaudedirNotLoggedIn は、`claude.config_dir` の設定ディレクトリに `.claude.json` が無いときに出る（パス・手順）。
+	KeyClaudedirNotLoggedIn Key = "claudedir.not_logged_in"
+	// KeyClaudedirConfigFileUnreadable は、その `.claude.json` が在るかを確かめられなかったときに出る（パス・誤り）。
+	KeyClaudedirConfigFileUnreadable Key = "claudedir.config_file_unreadable"
+	// KeyClaudedirLoginSteps は、`claude.config_dir` を使う前の4つの手順である（設定ディレクトリ）。
+	KeyClaudedirLoginSteps Key = "claudedir.login_steps"
+	// KeyOrchestratorPassClaudeConfigDirFailed は、pane のシェルへ `CLAUDE_CONFIG_DIR` を渡せず、
+	// Claude Code を起動しなかったときに出る（herdr の誤り）。
+	KeyOrchestratorPassClaudeConfigDirFailed Key = "orchestrator.pass_claude_config_dir.failed"
+	// KeyTrustApplyConfigDirNotLoggedIn は、`continuo trust` が書く `.claude.json` が `claude.config_dir` の中に
+	// 無いときに出る（読めなかった誤り・手順）。
+	KeyTrustApplyConfigDirNotLoggedIn Key = "trust.apply.config_dir_not_logged_in"
+	// KeyDoctorClaudeHomeConfigDirNotLoggedIn は、doctor の「Claude の設定」で `claude.config_dir` の
+	// `.claude.json` が無いときの説明に出る（設定ディレクトリ）。
+	KeyDoctorClaudeHomeConfigDirNotLoggedIn Key = "doctor.claude_home.config_dir_not_logged_in"
+)
+
+// 担当continuo の欄の読み書きと、コメントの立場の読み取り（internal/tracker の assignee_field.go・
+// assignee_options.go・comment_association.go。issue #369）の文言。
+const (
+	// KeyTrackerAssigneeFieldProjectNotFound は、カンバンが見つからないときに出る（owner・番号）。
+	KeyTrackerAssigneeFieldProjectNotFound Key = "tracker.assignee_field.project_not_found"
+	// KeyTrackerAssigneeFieldTooManyPages は、担当continuo の値を読むページ数が上限を超えたときに出る（上限）。
+	KeyTrackerAssigneeFieldTooManyPages Key = "tracker.assignee_field.too_many_pages"
+	// KeyTrackerAssigneeFieldUnexpectedNode は、item ではない node が返ったときに出る（型名）。
+	KeyTrackerAssigneeFieldUnexpectedNode Key = "tracker.assignee_field.unexpected_node"
+	// KeyTrackerAssigneeFieldMissingForSet は、値を書こうとしたのに欄が無いときに出る（欄の名前）。
+	KeyTrackerAssigneeFieldMissingForSet Key = "tracker.assignee_field.missing_for_set"
+	// KeyTrackerAssigneeFieldMissingForClear は、値を空にしようとしたのに欄が無いときに出る（欄の名前）。
+	KeyTrackerAssigneeFieldMissingForClear Key = "tracker.assignee_field.missing_for_clear"
+	// KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate は、欄を作ったのに読み直すと無いときに出る（欄の名前）。
+	KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate Key = "tracker.assignee_options.field_not_found_after_create"
+	// KeyTrackerAssigneeOptionsFieldVanished は、選択肢を書いている途中で欄が消えたときに出る（欄の名前）。
+	KeyTrackerAssigneeOptionsFieldVanished Key = "tracker.assignee_options.field_vanished"
+	// KeyTrackerAssigneeOptionsKeepNotOwn は、残す選択肢が自分の ULID のものでないときに出る（選択肢・ULID）。
+	KeyTrackerAssigneeOptionsKeepNotOwn Key = "tracker.assignee_options.keep_not_own"
+	// KeyTrackerAssigneeOptionsAddedNotFound は、足した選択肢が読み直すと無いときに出る（選択肢）。
+	KeyTrackerAssigneeOptionsAddedNotFound Key = "tracker.assignee_options.added_not_found"
+	// KeyTrackerCommentAssociationBadURL は、コメントの URL から ID を取り出せないときに出る（URL）。
+	KeyTrackerCommentAssociationBadURL Key = "tracker.comment_association.bad_url"
+	// KeyTrackerCommentAssociationRequestFailed は、REST API へ接続できなかったときに出る（接続先）。
+	KeyTrackerCommentAssociationRequestFailed Key = "tracker.comment_association.request_failed"
+	// KeyTrackerCommentAssociationUnparsable は、REST の応答を JSON として読めないときに出る（応答の本文）。
+	KeyTrackerCommentAssociationUnparsable Key = "tracker.comment_association.unparsable"
+	// KeyTrackerCommentAssociationMissing は、応答に author_association が無いときに出る（コメントの ID）。
+	KeyTrackerCommentAssociationMissing Key = "tracker.comment_association.missing"
+)
+
 // カンバンを読み書きするためのトークンの取得（internal/tracker の GHAuthTokenForHost）の文言。
 const (
 	// KeyTrackerGHAuthTokenRunFailed は `gh auth token` の実行そのものが失敗したときに出る。
@@ -2999,6 +3049,28 @@ const (
 	KeySocketpathPrepareTooLong Key = "socketpath.prepare.too_long"
 	// KeyOrchestratorStateDirNotAbs は orchestrator に渡した .continuo_state/ のパスが絶対パスでないときに出る（issue #369）。
 	KeyOrchestratorStateDirNotAbs Key = "orchestrator.new.state_dir_not_abs"
+	// KeyWorkspaceNewInstanceULIDInvalid はworkspace.Options の InstanceULID が ULID の形でないときに出る（組み立ての誤り。issue #369）。
+	KeyWorkspaceNewInstanceULIDInvalid Key = "workspace.new.instance_ulid_invalid"
+	// KeyWorkspaceNewBranchesPathNotAbsolute はbranch の控え（branches.json）のパスが絶対パスでないときに出る（組み立ての誤り。issue #369）。
+	KeyWorkspaceNewBranchesPathNotAbsolute Key = "workspace.new.branches_path_not_absolute"
+	// KeyWorkspaceBranchesReadFailed はこの continuo が作った branch の控え（.continuo_state/branches.json）を読めないときに出る（issue #369）。
+	KeyWorkspaceBranchesReadFailed Key = "workspace.branches.read_failed"
+	// KeyWorkspaceBranchesWriteFailed はこの continuo が作った branch の控え（.continuo_state/branches.json）を書けないときに出る（issue #369）。
+	KeyWorkspaceBranchesWriteFailed Key = "workspace.branches.write_failed"
+	// KeyWorkspaceIssueBranchForeign は残った branch がこの continuo の控えに無いので消さないときに出る（issue #369）。
+	KeyWorkspaceIssueBranchForeign Key = "workspace.issue_branch.foreign"
+	// KeyAbandonOrphanBranchForeign はcontinuo abandon が、この continuo の控えに無い branch を消さないときに出る（issue #369）。
+	KeyAbandonOrphanBranchForeign Key = "abandon.orphan_branch.foreign"
+	// KeyWorkspaceErrStatuslineCloneBusy はstatusline取得の clone で、別の continuo か同じ continuo の着手・片付けが herdr の workspace を開け閉めしているので、その回の statusline取得を見送るときの番兵である（issue #369）。
+	KeyWorkspaceErrStatuslineCloneBusy Key = "workspace.err.statusline_clone_busy"
+	// KeyWorkspaceStatuslineCloneBusy はstatusline取得の clone のロックが持たれていたので workspace を作らずに見送るときに出る（issue #369）。
+	KeyWorkspaceStatuslineCloneBusy Key = "workspace.statusline.clone_busy"
+	// KeyWorkspaceElsewhereOtherInstance はその issue の branch が、同じ workspace.root の別の continuo（前の担当）の worktree に出たままのときに出る（issue #369）。
+	KeyWorkspaceElsewhereOtherInstance Key = "workspace.elsewhere.other_instance"
+	// KeyWorkspaceElsewhereNoInstance はその issue の branch が、どの ULID の段の下でもない worktree に出たままのときに出る（前の版の worktree か、別の workspace.root を使う continuo のもの。issue #369）。
+	KeyWorkspaceElsewhereNoInstance Key = "workspace.elsewhere.no_instance"
+	// KeyWorkspaceElsewhereClone はその issue の branch を、clone の作業ディレクトリそのものが出しているときに出る（issue #369）。
+	KeyWorkspaceElsewhereClone Key = "workspace.elsewhere.clone"
 )
 
 // allKeys は宣言済みのキーを全部並べたものである。
@@ -3615,6 +3687,25 @@ var allKeys = []Key{
 	KeyHerdrPaneEnvUnsafeValue,
 	KeyHerdrPaneEnvErrorWithCause,
 	KeyHerdrPaneEnvErrorWithoutCause,
+	KeyClaudedirNotLoggedIn,
+	KeyClaudedirConfigFileUnreadable,
+	KeyClaudedirLoginSteps,
+	KeyOrchestratorPassClaudeConfigDirFailed,
+	KeyTrustApplyConfigDirNotLoggedIn,
+	KeyDoctorClaudeHomeConfigDirNotLoggedIn,
+	KeyTrackerAssigneeFieldProjectNotFound,
+	KeyTrackerAssigneeFieldTooManyPages,
+	KeyTrackerAssigneeFieldUnexpectedNode,
+	KeyTrackerAssigneeFieldMissingForSet,
+	KeyTrackerAssigneeFieldMissingForClear,
+	KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate,
+	KeyTrackerAssigneeOptionsFieldVanished,
+	KeyTrackerAssigneeOptionsKeepNotOwn,
+	KeyTrackerAssigneeOptionsAddedNotFound,
+	KeyTrackerCommentAssociationBadURL,
+	KeyTrackerCommentAssociationRequestFailed,
+	KeyTrackerCommentAssociationUnparsable,
+	KeyTrackerCommentAssociationMissing,
 	KeyTrackerGHAuthTokenRunFailed,
 	KeyTrackerGHAuthTokenEmptyOutput,
 	KeyTrackerGHAPIUserRunFailed,
@@ -4150,6 +4241,17 @@ var allKeys = []Key{
 	KeyDoctorInstanceUnreadable,
 	KeySocketpathPrepareTooLong,
 	KeyOrchestratorStateDirNotAbs,
+	KeyWorkspaceNewInstanceULIDInvalid,
+	KeyWorkspaceNewBranchesPathNotAbsolute,
+	KeyWorkspaceBranchesReadFailed,
+	KeyWorkspaceBranchesWriteFailed,
+	KeyWorkspaceIssueBranchForeign,
+	KeyAbandonOrphanBranchForeign,
+	KeyWorkspaceErrStatuslineCloneBusy,
+	KeyWorkspaceStatuslineCloneBusy,
+	KeyWorkspaceElsewhereOtherInstance,
+	KeyWorkspaceElsewhereNoInstance,
+	KeyWorkspaceElsewhereClone,
 }
 
 // AllKeys は宣言済みのキーを全部返す。

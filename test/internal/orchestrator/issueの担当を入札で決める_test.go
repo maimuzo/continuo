@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "c9c5bdf2301646da071d64fd433bf69f728a8746ca78fe4eb9e79fafdb839f57", "SOURCE": "docs/spec/usecases/particular_case/issueの担当を入札で決める.cfg.json"}
+// {"RUCM-CFG-SHA256": "17d07831938be0fcaea0624ba453f3c3432ebf948cc4e4afdb835e4eb10b7cc9", "SOURCE": "docs/spec/usecases/particular_case/issueの担当を入札で決める.cfg.json"}
 //
 // **ユースケース記述「issueの担当を入札で決める」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

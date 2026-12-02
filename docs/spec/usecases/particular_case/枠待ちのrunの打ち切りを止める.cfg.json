@@ -3,7 +3,7 @@
   "usecase_name": "枠待ちのrunの打ち切りを止める",
   "source": {
     "file": "docs/spec/usecases/particular_case/枠待ちのrunの打ち切りを止める.rucm.md",
-    "rucm_block_sha256": "3c23476e13c31c28e87a3d59786cb571370c6deb79a7095f756f3dcbcbcd8968"
+    "rucm_block_sha256": "ae03371870fc83164fa48e5493343a629b3f03d1a4ebf8646f95416fe434e1d3"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -56,10 +56,10 @@
           ]
         }
       ],
-      "postcondition": "herdr の pane は閉じていない。issue の担当者は変わっていない。workspace_hooks の after_run は実行していない。worktree は残っている。issue の Status は running_state の選択肢のままである。"
+      "postcondition": "herdr の pane は閉じていない。issue の担当continuo の欄は変わっていない。workspace_hooks の after_run は実行していない。worktree は残っている。issue の Status は running_state の選択肢のままである。"
     },
     "担当を外せない": {
-      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいないが、issue の担当者から自分を外す書き込みが失敗する場合",
+      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢であるが、欄を空にする書き込みが失敗する場合",
       "branch_from": [
         {
           "flow": "BASIC FLOW",
@@ -68,10 +68,10 @@
           ]
         }
       ],
-      "postcondition": "herdr の pane は閉じていない。issue の担当者は変わっていない。印は残っている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
+      "postcondition": "herdr の pane は閉じていない。issue の担当continuo の欄は変わっていない。印は残っている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
     },
     "担当が移っていた": {
-      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者が1人以上いて、issue の担当者に自分が入っていない場合",
+      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値がほかの continuo の選択肢である場合",
       "branch_from": [
         {
           "flow": "BASIC FLOW",
@@ -80,10 +80,10 @@
           ]
         }
       ],
-      "postcondition": "issue の担当者は別の機械のままである。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
+      "postcondition": "issue の担当continuo の欄はほかの continuo の選択肢のままである。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
     },
     "待つ上限を超えた": {
-      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいない場合",
+      "when": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢である場合",
       "branch_from": [
         {
           "flow": "BASIC FLOW",
@@ -92,7 +92,7 @@
           ]
         }
       ],
-      "postcondition": "issue の担当者から自分は外れている。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
+      "postcondition": "issue の担当continuo の欄は空である。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。"
     },
     "行き先を待つrunを作業へ戻す": {
       "when": "run に行き先を待つ印が立っていて、run が direct chat に入っておらず、run を終わらせる処理が走っておらず、使える値が無いか、使える値に使用率 100 の5時間の枠と1週間の全体の枠が無くマージンを切った枠も無い場合",
@@ -116,7 +116,7 @@
           ]
         }
       ],
-      "postcondition": "issue の Status は failure_state の選択肢である。issue に理由のコメントが1件ある。issue の担当者はこの機械のままである。印は外れている。worktree は残っている。"
+      "postcondition": "issue の Status は failure_state の選択肢である。issue に理由のコメントが1件ある。issue の担当continuo の欄はこの continuo の選択肢のままである。印は外れている。worktree は残っている。"
     },
     "行き先を待つrunを打ち切らない": {
       "when": "run に行き先を待つ印が立っていて、herdr から読んだ agent の状態が止まっている場合",
@@ -355,7 +355,7 @@
       "type": "action",
       "flow": "担当を外せない",
       "step": 2,
-      "statement": "システムは担当者を外せなかったことをログに出す。"
+      "statement": "システムは担当continuo の欄を空にできなかったことをログに出す。"
     },
     {
       "id": "担当を外せない-3",
@@ -383,7 +383,7 @@
       "type": "action",
       "flow": "担当が移っていた",
       "step": 2,
-      "statement": "システムは issue の担当者に触らない。"
+      "statement": "システムは issue の担当continuo の欄に触らない。"
     },
     {
       "id": "担当が移っていた-3",
@@ -418,7 +418,7 @@
       "type": "action",
       "flow": "待つ上限を超えた",
       "step": 2,
-      "statement": "システムは issue の担当者から自分を外す。"
+      "statement": "システムは issue の担当continuo の欄を空にする。"
     },
     {
       "id": "待つ上限を超えた-3",
@@ -543,19 +543,19 @@
       "from": "BASIC FLOW-1",
       "to": "担当を外せない-1",
       "kind": "global",
-      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいないが、issue の担当者から自分を外す書き込みが失敗する場合"
+      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢であるが、欄を空にする書き込みが失敗する場合"
     },
     {
       "from": "BASIC FLOW-1",
       "to": "担当が移っていた-1",
       "kind": "global",
-      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者が1人以上いて、issue の担当者に自分が入っていない場合"
+      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値がほかの continuo の選択肢である場合"
     },
     {
       "from": "BASIC FLOW-1",
       "to": "待つ上限を超えた-1",
       "kind": "global",
-      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいない場合"
+      "condition": "余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢である場合"
     },
     {
       "from": "BASIC FLOW-1",
@@ -1023,7 +1023,7 @@
       "id": "P007",
       "terminal": "cycle",
       "terminal_flow": "手放さずに待ち続ける",
-      "postcondition": "herdr の pane は閉じていない。issue の担当者は変わっていない。workspace_hooks の after_run は実行していない。worktree は残っている。issue の Status は running_state の選択肢のままである。",
+      "postcondition": "herdr の pane は閉じていない。issue の担当continuo の欄は変わっていない。workspace_hooks の after_run は実行していない。worktree は残っている。issue の Status は running_state の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "手放さずに待ち続ける-1",
@@ -1044,7 +1044,7 @@
       "id": "P008",
       "terminal": "cycle",
       "terminal_flow": "担当を外せない",
-      "postcondition": "herdr の pane は閉じていない。issue の担当者は変わっていない。印は残っている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
+      "postcondition": "herdr の pane は閉じていない。issue の担当continuo の欄は変わっていない。印は残っている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "担当を外せない-1",
@@ -1055,9 +1055,9 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいないが、issue の担当者から自分を外す書き込みが失敗する場合",
+        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢であるが、欄を空にする書き込みが失敗する場合",
         "システムは workspace_hooks の after_run を実行する。",
-        "システムは担当者を外せなかったことをログに出す。",
+        "システムは担当continuo の欄を空にできなかったことをログに出す。",
         "システムは herdr の pane を閉じない。",
         "RESUME STEP 1",
         "巡回タイマーはシステムに巡回の開始を要求する。"
@@ -1067,7 +1067,7 @@
       "id": "P009",
       "terminal": "abort",
       "terminal_flow": "担当が移っていた",
-      "postcondition": "issue の担当者は別の機械のままである。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
+      "postcondition": "issue の担当continuo の欄はほかの continuo の選択肢のままである。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "担当が移っていた-1",
@@ -1078,9 +1078,9 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者が1人以上いて、issue の担当者に自分が入っていない場合",
+        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値がほかの continuo の選択肢である場合",
         "システムは workspace_hooks の after_run を実行しない。",
-        "システムは issue の担当者に触らない。",
+        "システムは issue の担当continuo の欄に触らない。",
         "システムは herdr の pane を閉じる。",
         "システムは印を外す。",
         "ABORT"
@@ -1090,7 +1090,7 @@
       "id": "P010",
       "terminal": "abort",
       "terminal_flow": "待つ上限を超えた",
-      "postcondition": "issue の担当者から自分は外れている。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
+      "postcondition": "issue の担当continuo の欄は空である。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。issue の Status は running_state の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "待つ上限を超えた-1",
@@ -1102,9 +1102,9 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当者に自分が入っているか、issue の担当者が1人もいない場合",
+        "CONDITION: 余裕値が 0 以下の枠に1週間の枠が含まれ、その枠が明けるまでの待ち時間が weekly_wait_limit_minutes を超え、pane が完全に止まっており、issue の担当continuo の欄の値が自分の選択肢である場合",
         "システムは workspace_hooks の after_run を実行する。",
-        "システムは issue の担当者から自分を外す。",
+        "システムは issue の担当continuo の欄を空にする。",
         "システムは担当を外したことを issue にコメントする。",
         "システムは herdr の pane を閉じる。",
         "システムは印を外す。",
@@ -1138,7 +1138,7 @@
       "id": "P012",
       "terminal": "abort",
       "terminal_flow": "行き先を待つrunをBlockedへ戻す",
-      "postcondition": "issue の Status は failure_state の選択肢である。issue に理由のコメントが1件ある。issue の担当者はこの機械のままである。印は外れている。worktree は残っている。",
+      "postcondition": "issue の Status は failure_state の選択肢である。issue に理由のコメントが1件ある。issue の担当continuo の欄はこの continuo の選択肢のままである。印は外れている。worktree は残っている。",
       "node_ids": [
         "BASIC FLOW-1",
         "行き先を待つrunをBlockedへ戻す-1",

@@ -38,3 +38,9 @@
 | 25 | branch を issue に結びつける段を置かないこと | 置かない。本文の `Closes` でつなぐ | 結びつけは、向け先が既定の branch でない pull request ではつながらず、既定の branch なら `Closes` で足りる（issue #365 の測定。2026-12-01） | issue #365 の本文の「issue と pull request のリンク」、設計 5-3zf | 90% |
 | 26 | 止まる出口に「判断票を issue へ貼る」段を足したこと | push が通った出口だけ | 別の機械が、続きの周から数えるため。push できなければ貼らない。未 push のコードの判断票が残ると、別の機械が違うコードの続きを数える | スキル posting-review-verdict の「pull request ができる前の判断票」 | 85% |
 | 27 | 判断票を pull request へ貼る段と draft を外す段を、ここに置かないこと | 取り込む側に置いた | システムプロンプトのフローチャートで、H（push して作る）と P（貼って draft を外す）は別の箱である | `internal/prompt/flow.go` の `FlowNodes` | 85% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+流れ `別の人が担当になっている` は、`blocked` で止まるのではなく、push してよいと出たときだけ push して `working` で終える形に改めた（設計 3-77c。スキル implementing-and-pushing）。段の数と順は変えていない。

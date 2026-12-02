@@ -814,8 +814,8 @@ func countLines(s string) int {
 // 設定を作り直す自動化の経路を止めないためである。
 //
 // **カンバンは読むだけである。**選択肢が足りなければ、GitHub の画面から足すよう案内して打ち切る。
-// **API で足させない**（`updateProjectV2Field` は選択肢の指定を全件の置き換えとして扱うので、
-// 設定済みの Status が全部消える）。
+// **API で足させない**（`updateProjectV2Field` へ既存の選択肢の `id` を添えずに渡すと、
+// 設定済みの Status の値が消える）。
 //
 // **検証はファイルが先、カンバンがあとである。**どうせ止まる実行で、先に gh を叩いて
 // レートリミットを使う理由が無い。
@@ -1232,7 +1232,13 @@ func runTrust(d Deps, args []string, stdout, stderr io.Writer) int {
 
 	// **clone を引く相手も取ってくる相手も、接続先ホストである**（設計 3-86）。
 	host := loaded.Config.Tracker.Provider.Host
-	opts := trust.Options{Repositories: loaded.Config.Trust.Repositories, HomeDir: homeDir, Host: host}
+	// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` に書く**（issue #369）。
+	opts := trust.Options{
+		Repositories:    loaded.Config.Trust.Repositories,
+		HomeDir:         homeDir,
+		Host:            host,
+		ClaudeConfigDir: loaded.Config.Claude.ConfigDir,
+	}
 	// **`--dry-run` では clone を取りに行かない。**読むだけのつもりで叩いた人の
 	// ディスクを無断で使わないため（設計 3-22 / 3-33）。
 	if !*dryRunFlag {

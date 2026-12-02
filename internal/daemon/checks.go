@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/fsprobe"
 	"github.com/maimuzo/continuo/internal/i18n"
@@ -16,6 +17,7 @@ import (
 // **1つでも失敗したら起動を止める。**無言で止まる経路が多いので、ここで全部潰す。
 //
 //	書ける場所があるか              … **ホームが read-only なら着手のたびに落ちる**（issue #11）
+//	claude.config_dir のログイン    … **`.claude.json` が無いと信頼の検査が1件も通らない**（issue #369）
 //	gh が使えるか                  … エージェントが `gh issue comment` でコメントを書く（5-3）
 //	gh auth status の scope        … `project` が無いとカンバンを読めない
 //	herdr の socket と protocol     … 通信できない
@@ -62,6 +64,13 @@ func runStartupChecks(
 		return i18n.Errorf(i18n.KeyDaemonRunStartupChecksNotWritable, err)
 	}
 	logger.Info("書けなければならない場所に書けることを確かめました", "workspace_root", cfg.Workspace.Root)
+
+	// **`claude.config_dir` を書いていれば、その設定ディレクトリでログインを済ませたかを確かめる**（issue #369）。
+	// `.claude.json` が無いまま動くと、信頼の検査と statusline取得の clone 選びが1件も通らず、issue が1件も始まらない。
+	// 止めて、使う前の4つの手順（ログイン → 設定 → `continuo trust` → 起動）を案内する。書いていなければ何もしない。
+	if err := claudedir.CheckLoggedIn(cfg.Claude.ConfigDir); err != nil {
+		return err
+	}
 
 	if err := tracker.CheckGHAvailable(); err != nil {
 		return err

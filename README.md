@@ -95,7 +95,7 @@ A basso continuo is the bass part in Baroque music that keeps playing from the f
 - **No metered API calls.** No `claude -p`, no Agent SDK, no HTTP API — it stays on your usual subscription
 - **Progress shows up on the kanban board.** Results come back as a Status change, so there is nowhere else to check
 - **continuo leaves you a margin of your usage window.** When it is reached, Claude Code pushes its work, leaves a comment saying how far it got, and the issue moves to `Blocked`. Move it back to `Ready` after the reset, and the work picks up where it left off. If the weekly window would take too long to reset, continuo lets go of the issue so another machine can bid on it
-- **Several machines can share one kanban board.** They bid with the usage window they have left, and the one with the most room takes the issue
+- **Several continuo instances can share one kanban board.** They bid with the usage window they have left, and the one with the most room takes the issue. The owner shows up in the kanban board's `担当continuo` (assigned continuo) field; change it, and the previous owner pushes its work before the new one picks up where it left off. You keep one GitHub account and run one continuo per Claude account (even two on one machine — start each from its own directory). The issue's assignee is left for the person responsible; continuo does not read it
 - **Instructions from strangers are limited.** The brief tells the agent to obey only `OWNER` / `MEMBER` / `COLLABORATOR`, and never a comment that an AI marked as its own — read [Before you start](#before-you-start)
 - **English or Japanese.** `continuo doctor`, the command output and the dashboard all follow one setting
 - **`continuo setup` walks you through the configuration.** It reads your Status options and maps them to six roles (the sixth, direct chat, can be skipped)
@@ -114,7 +114,7 @@ Put your task in an issue, move it to `Ready`, and continuo takes it from there.
 | `In Review` | continuo | The agent finished. Open the issue and check the result — **moving it to `Done` is yours to decide**. To ask the agent to merge (or deploy, or release), comment on the issue and move it back to `Ready` (see "エージェントに本番へのデプロイ・マージ・release を頼みたいとき" in [docs/FAQ.md](docs/FAQ.md)) |
 | `Blocked` | continuo | The agent got stuck or needs an answer. Reply in an issue comment, then move it back to `Ready`. A finished issue also lands here when its worktree could not be cleaned up (pick one of the actions listed in the comment) |
 | `Done` | **You** | continuo removes the worktree and the branch (a merge you asked the agent for can also let the kanban board's automation move it here) |
-| `Direct Chat` (optional) | **You** | You keep talking to Claude Code in the pane yourself, and continuo sends nothing. Assign the issue to exactly one person — the `gh` account of the continuo on the machine that should open the pane. Move it back to `Ready` or `In Progress` when you are done |
+| `Direct Chat` (optional) | **You** | You keep talking to Claude Code in the pane yourself, and continuo sends nothing. Pick the continuo that should open the pane in the issue's `担当continuo` (assigned continuo) field. Move it back to `Ready` or `In Progress` when you are done |
 
 **Your Status names do not have to match.** `Ready` or `Todo`, `In Review` or `Needs review` — you map your own option names to these roles once, with `continuo setup` (six roles; the sixth, direct chat, can be skipped).
 
@@ -135,13 +135,13 @@ Start it with `continuo --port 8080` and you get a plain list of what is running
 A single kanban board can hold issues from as many repositories as you like. continuo creates a worktree per issue, under the repository it belongs to:
 
 ```
-~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-188/
-~/worktrees/github.com/octocat/sample-app/continuo-octocat-sample-app-42/
+~/worktrees/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/github.com/octocat/hello-world/continuo-octocat-hello-world-188/
+~/worktrees/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/github.com/octocat/sample-app/continuo-octocat-sample-app-42/
 ```
 
-The shape is always `<workspace.root>/<host>/<owner>/<repo>/<branch slug>`, where the slug is the branch name with `/` replaced by `-`.
+The shape is always `<workspace.root>/<ULID>/<host>/<owner>/<repo>/<branch slug>`, where the slug is the branch name with `/` replaced by `-`. The ULID is a 26-character ID each continuo picks for itself, so two continuo instances on one machine can share `workspace.root` without their worktrees overlapping.
 
-**That is [gwq](https://github.com/d-kuro/gwq)'s layout, on purpose.** If you use gwq, continuo's worktrees show up in `gwq list` next to the ones you made yourself, and `gwq remove` cleans them up. **gwq is not a requirement** — continuo never runs it, `continuo doctor` does not look for it, and everything works without it installed. Only the layout is shared, so the two can live under the same root.
+**Below `<ULID>/`, that is [gwq](https://github.com/d-kuro/gwq)'s layout, on purpose.** The extra ULID level means continuo's worktrees do not show up in `gwq list` (`git worktree list` still shows them). **gwq is not a requirement** — continuo never runs it, `continuo doctor` does not look for it, and everything works without it installed. Only the layout is shared, so the two can live under the same root.
 
 How many issues run at once is a setting (two by default).
 
@@ -308,7 +308,7 @@ cannot be checked — is it reported as a leftover, as before.
 
 **If it stops after parking, the Status stays at the parked value.** continuo does not move it back — the value it came from is a working state, so restoring it could have continuo pick the issue up again on the spot. **It tells you so in one line**; whether to move it back is your call on the kanban board.
 
-**If continuo is not running, it still checks the panes before deleting.** The lock file is fixed at `~/.continuo/continuo.lock`, so **as long as you do not use `--id <name>`**, a daemon started by launchd and an `abandon` typed into a terminal can never disagree about it. **If you do run continuo with `--id <name>`, pass the same name to `abandon`** — forget it and `abandon` looks at the free default lock and concludes nothing is running. **A live pane on that worktree stops the deletion**, whatever the lock file says.
+**If continuo is not running, it still checks the panes before deleting.** The lock file is `.continuo_state/continuo.lock` in the directory that holds `WORKFLOW.md`, so **pass `abandon` the same directory you started continuo from** (it looks at the current directory when you leave it out). Pass another directory and it stops, saying the continuo in that directory has not started yet. **A live pane on that worktree stops the deletion**, whatever the lock file says.
 
 **It leaves the Status where it is.** continuo cannot tell whether you are dropping the issue for good or rewriting it and filing it again, so **that call is yours to make on the kanban board.** If you already know, pass it: `--to "Ice Box"`.
 

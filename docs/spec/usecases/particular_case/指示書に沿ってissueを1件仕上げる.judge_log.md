@@ -77,3 +77,9 @@
 | **辿って読む記録の範囲** | `builtin.md` の 4-3 は深さの上限を書いていない。この記述も上限を書いていない |
 | 28 | 任意時点代替フロー `マージンを切って切り上げる` | 段14（前の run の進み具合を判断する）と段21（実装する）から分かれ、新しいサブエージェントを起動しない → 先に push → サブエージェントの結果も push → 判断票を issue へ貼る（置き場に在り、push が通り、開いた pull request が無いとき）→ 引き継ぎのコメント → `working` の表明 → システムが行き先を決める、の順で ABORT する | `builtin.md` の 5-8 の手順のとおりである。人間の決定「切り上げることで良い。ただし、sub agentはstopはせず、返信が来るまで作業を続けて良い。ただしそれ以上はsub agentを使わないこと。メインエージェントは作業を中断し、状態のpushと引き継ぎコメントを書くことに専念し、終わったら停止して良い」（2026-10-05）と「これは外部から制御する話ではない。スキルとして実装しておき、メインエージェントが自ら制御する話だ」（2026-10-06）。段14 を入れたのは、最初の文面に切り上げの文が添えられていたときに作業を始めずに切り上げるためである。`expires_at` を `date +%s` と数で比べるのは、指示書が `date -u` を使わせない決まり（issue #258）のためである | `internal/prompt/builtin.md` の 5-8、`internal/marginstatus/marginstatus.go` の `Format`、`docs/plans/continuo_design.md#3-27a` | 85% |
 | 29 | `マージンを切って切り上げる` を「run が止まる出口」の表に入れないこと | 入れずに、表の下に理由を書いた | 表は `blocked` を表明して止まる出口の一覧である。この経路は `working` で終え、行き先は continuo が決める | `internal/prompt/builtin.md` の 5-8 | 85% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+流れ `別の人が担当になっている` は、`blocked` で止まるのではなく、push してよいと出たときだけ push して `working` で終える形に改めた（設計 3-77c の「エージェントが先に気づいたとき」。スキル starting-run の「担当が移ったとき」）。段の数と順は変えていない。

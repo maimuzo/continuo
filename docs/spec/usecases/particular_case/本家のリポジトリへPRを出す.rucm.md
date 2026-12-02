@@ -82,7 +82,7 @@ RFS BASIC FLOW 5
 3. システムは issue に base を決められないことを書いた引き渡しの通知を1件投稿する。
 4. システムは先頭の issue を実行中の一覧から外す。
 5. ABORT
-POSTCONDITION: worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当者は変わっていない。
+POSTCONDITION: worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当continuo の欄は変わっていない。
 
 SPECIFIC ALTERNATIVE FLOW 公開のリポジトリ:
 RFS BASIC FLOW 7

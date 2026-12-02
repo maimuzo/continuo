@@ -5,14 +5,15 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/hookserver"
 )
 
-// defaultTranscriptDirName は transcript の置き場所の既定の根である（ホームからの相対）。
+// transcript の置き場所の既定の根は `~/.claude/projects` である（internal/claudedir の TranscriptRoot）。
 //
-// **Claude Code は `~/.claude/projects/<worktree ごとのディレクトリ>/<セッション UUID>.jsonl`
-// に書く**（設計 3-15 の実測。3-4 の脚注も同じ場所を指している）。
-var defaultTranscriptDirName = filepath.Join(".claude", "projects")
+// **Claude Code は `<設定ディレクトリ>/projects/<worktree ごとのディレクトリ>/<セッション UUID>.jsonl`
+// に書く**（設計 3-15 の実測。3-4 の脚注も同じ場所を指している）。設定ディレクトリは既定で `~/.claude`、
+// `claude.config_dir` を書いた continuo ではその値である（issue #369）。
 
 // sanitizeHookEvent は hook の JSON に入っている外部入力を検査する（設計 3-2 / 3-23）。
 //
@@ -77,7 +78,8 @@ func (o *Orchestrator) acceptHookCwd(rs *runState, cwd string) bool {
 // 3つを確かめる。
 //
 //	絶対パスであること           … 相対パスは continuo の作業ディレクトリ次第で別物を指す
-//	許可された根の内側であること  … 既定は `~/.claude/projects`（`Options.TranscriptRoot` で変えられる）
+//	許可された根の内側であること  … 既定は `~/.claude/projects`。`claude.config_dir` を書けば `<config_dir>/projects`
+//	                              （`Options.TranscriptRoot` で変えられる）
 //	通常のファイルであること      … **FIFO・デバイス・ディレクトリを弾く。**FIFO は開いた
 //	                              まま永久に返らない
 //
@@ -124,6 +126,7 @@ func (o *Orchestrator) acceptTranscriptPath(rs *runState, path string) bool {
 	if o.transcriptRoot != "" && !isUnder(o.transcriptRoot, resolved) {
 		o.logger.Warn("hook の transcript_path が許可された置き場所の外なので捨てました",
 			"identifier", identifier, "transcript_path", path, "根", o.transcriptRoot)
+		o.warnConfigDirNotPassed(identifier, path)
 		return false
 	}
 	if !info.Mode().IsRegular() {
@@ -134,19 +137,54 @@ func (o *Orchestrator) acceptTranscriptPath(rs *runState, path string) bool {
 	return true
 }
 
+// warnConfigDirNotPassed は、`claude.config_dir` を書いた continuo に根の外の `transcript_path` が届いたとき、
+// 「`CLAUDE_CONFIG_DIR` が pane に届いていない」と WARN を1度だけ書く（issue #369）。
+//
+// **項目を落とす扱いは変えない**（呼び出し側がいまどおり落とす）。hook の約束（届いた hook を本体がどう扱うか）に
+// 触れないためである。**run も失敗にしない。**`agent.start` の前の読み戻し（herdr.SendClaudeConfigDir）が主の守りで、
+// これは気づくための2つ目の手である。
+//
+// **1つの continuo で1度だけ書く。**hook は turn ごとに何本も届くので、毎回書くと同じ行でログが埋まる
+// （根の外で捨てたことは、すぐ上の WARN がいまどおり毎回書いている）。
+//
+// **`Options.TranscriptRoot` で根を明示したとき（テストの口）も、`claude.config_dir` を書いていれば書く。**
+//
+// identifier: issue の識別子。
+// path: 届いた `transcript_path`。
+func (o *Orchestrator) warnConfigDirNotPassed(identifier, path string) {
+	dir := o.cfg.Claude.ConfigDir
+	if dir == "" {
+		return
+	}
+	if !o.configDirNotPassedWarned.CompareAndSwap(false, true) {
+		return
+	}
+	o.logger.Warn("CLAUDE_CONFIG_DIR が pane に届いていない（会話の記録が <config_dir>/projects の外にある）。"+
+		"Claude Code が claude.config_dir と違うアカウントで動いているかもしれません。pane のシェルの設定を確かめてください",
+		"identifier", identifier, "transcript_path", path,
+		"根", filepath.Join(dir, claudedir.ProjectsDirName), "claude.config_dir", dir)
+}
+
 // resolveTranscriptRoot は transcript の置き場所の根を決める。
 //
-// configured: `Options.TranscriptRoot` の値。空ならホームから既定を組み立てる。
+// **決め方は3段である**（issue #369）。
+//
+//	Options.TranscriptRoot が空でない … その値（テストが一時ディレクトリを渡す口）
+//	claude.config_dir を書いた        … `<config_dir>/projects`
+//	どちらでもない                     … `~/.claude/projects`（いまどおり。continuo のプロセスの CLAUDE_CONFIG_DIR は見ない）
+//
+// configured: `Options.TranscriptRoot` の値。
+// configDir: `claude.config_dir` の値（空なら書いていない）。
 // 戻り値の1つ目: 解決した根（シンボリックリンクを解いた絶対パス）。決められなければ空文字。
 // 戻り値の2つ目: 決められなかった理由。決められた場合は nil。
-func resolveTranscriptRoot(configured string) (string, error) {
+func resolveTranscriptRoot(configured, configDir string) (string, error) {
 	root := configured
 	if root == "" {
-		home, err := os.UserHomeDir()
+		var err error
+		root, err = claudedir.TranscriptRoot(configDir, "")
 		if err != nil {
 			return "", err
 		}
-		root = filepath.Join(home, defaultTranscriptDirName)
 	}
 	if resolved, ok := resolvePath(root); ok {
 		return resolved, nil

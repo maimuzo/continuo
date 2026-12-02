@@ -837,12 +837,16 @@ func build(
 	// **herdr の workspace の開け閉めを1つずつ行う loop を作る**（issue #284）。
 	// goroutine は Run の中で起こす（deps.Loop の説明を見よ）。
 	lp := loop.New(logger)
+	// **worktree は `<workspace.root>/<ULID>/` の下だけに置いて扱い、branch の控えは
+	// `.continuo_state/branches.json` に持つ**（issue #369）。
 	ws, err := workspace.New(workspace.Options{
 		Config:       cfg,
 		Herdr:        hc,
 		Loop:         lp,
 		Logger:       logger,
 		SettingsRoot: settingsRoot,
+		InstanceULID: inst.ULID(),
+		BranchesPath: inst.Paths().BranchesPath(),
 	})
 	if err != nil {
 		return nil, i18n.Errorf(i18n.KeyDaemonBuildWorkspaceFailed, err)

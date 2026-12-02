@@ -197,6 +197,9 @@ type fakeHerdr struct {
 	// slRequests は statusline取得の agent に対するリクエストである。
 	// **requests には積まない。**issue の run の呼び出しを数えるテストの数を変えないため。
 	slRequests []recordedRequest
+	// paneSent は `pane.send_text` で pane ごとに最後に送られた文字である（issue #369）。
+	// 既定の `pane.wait_for_output` は、ここから本物のシェルが出す印の行を組み立てて突き合わせる。
+	paneSent map[string]string
 }
 
 // statuslineAgentPrefix は statusline取得の agent の名前の接頭辞である（issue #284）。
@@ -440,6 +443,7 @@ func newFakeHerdr(t *testing.T) *fakeHerdr {
 		workspaces: map[string]fakeWorkspace{},
 		drops:      map[string]bool{},
 		slHandlers: map[string]herdrHandler{},
+		paneSent:   map[string]string{},
 	}
 	fh.installDefaults()
 
@@ -602,6 +606,57 @@ func (fh *fakeHerdr) installDefaults() {
 			"agent": map[string]any{"name": params["target"], "agent_status": "idle", "interactive_ready": true},
 		}, nil
 	})
+	// **pane へ CLAUDE_CONFIG_DIR を渡す3つ**（issue #369）。`claude.config_dir` を書いたときにしか呼ばれない。
+	// 既定は「シェルが前面に居て、送った1行をシェルが実行する」pane である（2026-12-03 の herdr 0.9.1 の実測の形）。
+	fh.Handle(herdr.MethodPaneProcessInfo, func(params map[string]any) (any, *rpcErr) {
+		return map[string]any{
+			"type": "pane_process_info",
+			"process_info": map[string]any{
+				"pane_id": fmt.Sprint(params["pane_id"]), "shell_pid": 100, "foreground_process_group_id": 100,
+				"foreground_processes": []any{map[string]any{"pid": 100, "name": "zsh", "cmdline": "-zsh"}},
+			},
+		}, nil
+	})
+	fh.Handle(herdr.MethodPaneSendText, func(params map[string]any) (any, *rpcErr) {
+		fh.mu.Lock()
+		fh.paneSent[fmt.Sprint(params["pane_id"])] = fmt.Sprint(params["text"])
+		fh.mu.Unlock()
+		return map[string]any{"type": "ok"}, nil
+	})
+	fh.Handle(herdr.MethodPaneWaitForOutput, func(params map[string]any) (any, *rpcErr) {
+		pane := fmt.Sprint(params["pane_id"])
+		match, _ := params["match"].(map[string]any)
+		want := fmt.Sprint(match["value"])
+		fh.mu.Lock()
+		sent := fh.paneSent[pane]
+		fh.mu.Unlock()
+		if line := shellEchoOfExportLine(sent); line != "" && strings.Contains(line, want) {
+			return map[string]any{"type": "output_matched", "pane_id": pane, "revision": 1, "matched_line": line,
+				"read": map[string]any{"pane_id": pane, "source": "recent_unwrapped", "text": line, "revision": 1}}, nil
+		}
+		return nil, &rpcErr{Code: "timeout", Message: "timed out waiting for output match"}
+	})
+}
+
+// shellEchoOfExportLine は、`herdr.PaneEnvExportLine` の1行を本物のシェルが実行したときに出る印の行を返す
+// （issue #369）。形が違えば空文字（シェルは何も出さない）。
+//
+// 送る1行は `export CLAUDE_CONFIG_DIR='<パス>'; printf 'continuo-env-%s:%s\n' '<一度きりの値>' "$CLAUDE_CONFIG_DIR"` である。
+func shellEchoOfExportLine(sent string) string {
+	const head = "export CLAUDE_CONFIG_DIR='"
+	rest, ok := strings.CutPrefix(sent, head)
+	if !ok {
+		return ""
+	}
+	dir, rest, ok := strings.Cut(rest, "'; printf 'continuo-env-%s:%s\\n' '")
+	if !ok {
+		return ""
+	}
+	nonce, _, ok := strings.Cut(rest, "'")
+	if !ok {
+		return ""
+	}
+	return herdr.PaneEnvMarker(dir, nonce)
 }
 
 // Handle はメソッドの台本を差し替える。

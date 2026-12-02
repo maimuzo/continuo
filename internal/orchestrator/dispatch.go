@@ -1556,7 +1556,9 @@ func (o *Orchestrator) startRunFromWorktree(
 		PaneID: paneID,
 		Args:   o.claudeStartArgs(issue.Identifier, settingsPath, sessionUUID, resumeUUID),
 	}, busySince)
-	if startErr != nil && !errors.Is(startErr, ErrStartupBusy) && resumeUUID != "" {
+	// **pane へ `CLAUDE_CONFIG_DIR` を渡せなかったときも、ここへ入れない**（issue #369。isPaneEnvFailed）。
+	// `agent.start` を叩いておらず、復帰の失敗ではない。そのまま着手を失敗にする。
+	if startErr != nil && !errors.Is(startErr, ErrStartupBusy) && !isPaneEnvFailed(startErr) && resumeUUID != "" {
 		// **`ErrStartupBusy` はここへ入れてはならない**（設計 3-80）。
 		// **復帰そのものは成功していて、Claude Code はもう作業を始めている。**
 		// ここへ入れると `restartWithNewSession` が hook の宛先を新しい UUID へ張り替え、
@@ -1643,7 +1645,10 @@ func (o *Orchestrator) startRunFromWorktree(
 
 // launchClaude は着手の段9（`agent.start`）と段10（起動の確認）を1回通す（設計 3-16）。
 //
-// **環境変数は設定ファイルの env に書く。**pane にも `agent.start` にも渡さない（設計 3-12）。
+// **環境変数は設定ファイルの env に書く。**`agent.start` には渡さない（設計 3-12）。
+// **ただし `claude.config_dir` を書いた continuo では、`agent.start` の前に pane のシェルへ
+// `CLAUDE_CONFIG_DIR` を送る**（issue #369。設定ファイルの env は Claude Code が設定を読んだあとにしか効かず、
+// アカウントを選べない）。
 //
 // **段10 で通らなければ `agent.start` からやり直す**（2026-08-21 に E2E で確定）。
 // **herdr が pane を「使える」と判断しても、シェルのプロンプトが出ていないことがある。**
@@ -1658,6 +1663,12 @@ func (o *Orchestrator) startRunFromWorktree(
 func (o *Orchestrator) launchClaude(
 	ctx context.Context, rs *runState, worktreePath string, params herdr.AgentStartParams, since time.Time,
 ) error {
+	// **`claude.config_dir` を書いた continuo だけ、`agent.start` の直前に pane のシェルへ `CLAUDE_CONFIG_DIR` を渡す**
+	// （issue #369。passClaudeConfigDir）。初回の起動と、復帰に失敗したあとの起動のやり直しの両方がここを通る。
+	// **渡せなければ `agent.start` を叩かずに着手を失敗にする。**既定のアカウントで黙って動かさない。
+	if err := o.passClaudeConfigDir(ctx, params.PaneID); err != nil {
+		return err
+	}
 	// **`agent.start` そのものが失敗したときは、`ErrStartupBusy` にしない**（設計 3-80）。
 	// **一度そうしたが、取り下げた。**`AgentStartWithRetry` が `agent_pane_busy` を
 	// 30秒返され続けて戻ったなら、**herdr はその名前の agent を1つも登録していない。**

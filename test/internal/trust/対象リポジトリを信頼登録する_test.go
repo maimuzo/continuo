@@ -88,7 +88,7 @@ func Test_対象リポジトリを信頼登録する_P001_書き込んだもの�
 		t.Fatalf("確認できた項目が返っていない: %+v", result.Verified)
 	}
 
-	trusted, reason, err := workspace.CheckTrustForClonePath(repo, home)
+	trusted, reason, err := workspace.CheckTrustForClonePath(repo, filepath.Join(home, workspace.ClaudeConfigFileName))
 	if err != nil {
 		t.Fatalf("巡回のループと同じ判定を実行できなかった: %v", err)
 	}

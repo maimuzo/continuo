@@ -181,7 +181,8 @@ func TestDaemon_sourceがnoneでも閉じ残しのstatusline取得のworkspace�
 	})
 	env.Herdr.Handle(herdr.MethodWorkspaceList, func(map[string]any) (any, *rpcErr) {
 		return map[string]any{"type": "workspace_list", "workspaces": []any{
-			map[string]any{"workspace_id": "w77", "label": herdr.StatuslineFetchLabel},
+			// **label にはこの continuo の ULID が入る**（issue #369。他の continuo の閉じ残しを閉じない）。
+			map[string]any{"workspace_id": "w77", "label": herdr.StatuslineFetchLabelFor(env.ULID)},
 			map[string]any{"workspace_id": "w78", "label": "octocat/hello-world/issues/5"},
 		}}, nil
 	})

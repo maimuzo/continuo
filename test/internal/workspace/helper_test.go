@@ -437,6 +437,10 @@ type fixtureOptions struct {
 	// DirAccess と RemoveAll は、消し切れるかの確かめの差し替えである（nil なら本物）。
 	DirAccess workspace.DirAccessFunc
 	RemoveAll func(path string) error
+	// InstanceULID は Manager に渡す continuo の ULID である（issue #369）。空なら ULID の段を入れない。
+	InstanceULID string
+	// BranchesPath は branch の控え（branches.json）のパスである（issue #369）。空なら控えを持たない。
+	BranchesPath string
 }
 
 // newFixture はテスト用の Manager を組み立てる。
@@ -497,6 +501,8 @@ func newFixture(t *testing.T, opts fixtureOptions) *managerFixture {
 		Logger:       opts.Logger,
 		DirAccess:    opts.DirAccess,
 		RemoveAll:    opts.RemoveAll,
+		InstanceULID: opts.InstanceULID,
+		BranchesPath: opts.BranchesPath,
 	})
 	if err != nil {
 		t.Fatalf("workspace.New に失敗した: %v", err)

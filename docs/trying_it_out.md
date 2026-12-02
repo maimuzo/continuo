@@ -175,8 +175,6 @@ push 済みの remote の branch は消しません。次の着手で取り込�
     	何を消すかを見せるだけで、消さない
   -force
     	コミットされていない変更や push されていない commit があっても消す
-  -id string
-    	片付ける continuo の名前（常駐側に --id を付けているなら同じ名前を渡すこと。省略すると既定の1本を見る）
   -park string
     	continuo が動いているときに、手を離させるため一時的に動かす先（省略すると tracker.failure_state）
   -to string
@@ -260,8 +258,8 @@ Size: XS, S, M, L, XL
 | **設定を縮める** | `Status` に実在する名前だけで回るように `WORKFLOW.md` を書き換える（段4） | 無し |
 
 > **選択肢を API で足してはならない。**足す API は `updateProjectV2Field` しか無く、
-> **選択肢の指定を全件置き換えとして扱う。**GitHub が全部の選択肢に ID を採番し直すので、
-> **設定済みの Status の値が全部消える。**必ず GitHub の画面から追加する。
+> **既存の選択肢の `id` を添えずに渡すと、**GitHub がその選択肢に新しい ID を振るので、
+> **設定済みの Status の値が消える。**渡し漏れを避けるため、必ず GitHub の画面から追加する。
 
 ### 専用のフィールドを使ってもよい
 
@@ -409,7 +407,7 @@ cd ~/continuo-try && /tmp/continuo prompt --show
 
 **手順の本文は、ここには出ない。**手順は plugin `continuo-agent-procedures` の11本のスキルにあり、
 リポジトリの [plugins/continuo-agent-procedures/skills/](../plugins/continuo-agent-procedures/skills/) で読める。
-continuo は Claude Code を起動するたびに、それを実行時ディレクトリへ書き出して `--plugin-dir` で渡す。
+continuo は Claude Code を起動するたびに、それを起動したディレクトリの `.continuo_state/plugins/` へ書き出して `--plugin-dir` で渡す。
 **組み込みの側だけを読みたいときは `--builtin` を付ける。**
 
 ```bash
@@ -910,6 +908,7 @@ cd ~/continuo-try
 > 取り直したものである**（2026-08-21）。**`claude` から `worktree の場所` までの4行は、
 > 同じ macOS で別に叩いて取ったものである**（2026-08-24）。**`herdr` の行は、herdr 0.9.1 を入れた環境で別に叩いて取ったものである**（2026-09-24）。**件数の行はそれに合わせて数え直してある。**
 > **hook の socket の場所は、機械ごとに変わる文字列を `$TMPDIR` に置き換えてある。**
+> **`<ULID>` の所には、まだ起動していないあいだは、その doctor だけの仮の値が入る**（2行目の注がそれを知らせる。1度起動したあとは、その continuo の ULID になり、2行目は出ない）。この2行は 2026-12-03 に、雛形を置いただけのディレクトリで叩いて取り直した。
 >
 > **このあとに出てくる `continuo doctor` の出力は、どれも見出し語が7つ足りない。**
 > `片付けの状態` と `未記入の項目` と `プロンプトの変数` と `Status の名前` と `対応表のキー` と
@@ -919,7 +918,8 @@ cd ~/continuo-try
 ```text
 ✓ 設定ファイル    ~/continuo-try/WORKFLOW.md を読めました（front matter の検証も通りました）
 ✓ claude          ~/.local/bin/claude
-✓ hook の置き場所 $TMPDIR/continuo/hooks.sock に socket を作れます
+✓ hook の置き場所 $TMPDIR/continuo/<ULID>/hooks.sock に socket を作れます
+                  まだ起動していません（ULID はまだ決まっていません）。この検査は、この doctor だけの仮の ULID で確かめました
 ✓ Claude の設定   ~/.claude/session-env に書けます
 ✓ worktree の場所 ~/worktrees に書けます（workspace.root）
 ✓ herdr           protocol 22（設定と一致）／herdr 0.9.1／socket ~/.config/herdr/herdr.sock
@@ -1010,7 +1010,8 @@ hook の socket の場所を `$TMPDIR` に置き換え、`herdr` の行を herdr
 ```text
 ✓ 設定ファイル    ~/continuo-try/WORKFLOW.md を読めました（front matter の検証も通りました）
 ✓ claude          ~/.local/bin/claude
-✓ hook の置き場所 $TMPDIR/continuo/hooks.sock に socket を作れます
+✓ hook の置き場所 $TMPDIR/continuo/<ULID>/hooks.sock に socket を作れます
+                  まだ起動していません（ULID はまだ決まっていません）。この検査は、この doctor だけの仮の ULID で確かめました
 ✓ Claude の設定   ~/.claude/session-env に書けます
 ✓ worktree の場所 ~/worktrees に書けます（workspace.root）
 ✓ herdr           protocol 22（設定と一致）／herdr 0.9.1／socket ~/.config/herdr/herdr.sock
@@ -1035,7 +1036,8 @@ hook の socket の場所を `$TMPDIR` に置き換え、`herdr` の行を herdr
                   → ファイルは読めています。front matter を直してください（`continuo init --force` は使わないでください。設定を雛形で潰します）
 ✓ claude          ~/.local/bin/claude
                   設定ファイルを読めなかったので、既定値で確かめました
-✓ hook の置き場所 $TMPDIR/continuo/hooks.sock に socket を作れます
+✓ hook の置き場所 $TMPDIR/continuo/<ULID>/hooks.sock に socket を作れます
+                  まだ起動していません（ULID はまだ決まっていません）。この検査は、この doctor だけの仮の ULID で確かめました
                   設定ファイルを読めなかったので、既定値で確かめました
 ✓ Claude の設定   ~/.claude/session-env に書けます
 ! worktree の場所 設定ファイルを読めないので、worktree の置き場所を決められません
@@ -1144,13 +1146,14 @@ continuo は知らない Status になった issue を、
 ```text
 continuo を起動します（設定ファイル: ~/continuo-try/WORKFLOW.md）
 level=INFO msg=設定ファイルを読み込みました path=~/continuo-try/WORKFLOW.md
-level=INFO msg="hook を受ける socket の場所を決めました" socket=/tmp/cnt-run/hooks.sock
-level=INFO msg=二重起動防止のロックを獲得しました lock_file=~/.continuo/continuo.lock
+level=INFO msg=二重起動防止のロックを獲得しました lock_file=~/continuo-try/.continuo_state/continuo.lock
+level=INFO msg="この continuo の識別子を決めました" continuo_id=01JF3Z8Q4W5N6P7R8S9T0V1X2Y display_name=01JF3Z8Q4W5N6P7R8S9T0V1X2Y state_dir=~/continuo-try/.continuo_state
+level=INFO msg="hook を受ける socket の場所を決めました" socket=/tmp/cnt-run/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/hooks.sock
 level=INFO msg=リポジトリの信頼はこのファイルで判定します claude_config=~/.claude.json
 level=INFO msg="gh の認証と scope を確かめました" scope=project
 level=INFO msg="herdr の socket に到達しました" protocol=19
 level=INFO msg="tracker アダプタの起動時検査が完了しました" owner=<ACCOUNT> project_number=<PROJECT> status_options=6
-level=INFO msg="hook を受ける socket の listen を始めました" socket=/tmp/cnt-run/hooks.sock
+level=INFO msg="hook を受ける socket の listen を始めました" socket=/tmp/cnt-run/01JF3Z8Q4W5N6P7R8S9T0V1X2Y/hooks.sock
 level=INFO msg="hook の配送を始めました"
 level=INFO msg=復元を終えました worktrees=0 adopted=0 closed_panes=0 cleaned=0
 level=INFO msg="ダッシュボードは開きません（server.port が未設定）"
@@ -1190,8 +1193,9 @@ herdr workspace list                            # worktree が herdr の workspa
 > 段2 の「専用のフィールド」を使っている場合、この行は空を返す。
 > そのときは `--format json` の生の出力を見て、フィールド名に合わせて `jq` を書き換えること。
 
-**`ls ~/worktrees` に出るのは `github.com` の1行だけである。**worktree の並べ方は gwq の規則に固定してあり
-（設定では変えられない）、`~/worktrees/<ホスト>/<owner>/<repo>/<branch の / を - にしたもの>` に掘られる。
+**`ls ~/worktrees` に出るのは、この continuo の ULID の1行だけである。**worktree の並べ方は gwq の規則に ULID の段を1つ足したものに固定してあり
+（設定では変えられない）、`~/worktrees/<ULID>/<ホスト>/<owner>/<repo>/<branch の / を - にしたもの>` に掘られる。
+**ULID の段があるので、`gwq list` には出ない。**ULID は起動したときのログの `continuo_id` に出る。
 **どの issue のものかは、この階層を辿っても分からない。**
 その中の `.continuo.json` に、どの issue の worktree かが書いてある。
 
@@ -1203,8 +1207,8 @@ herdr workspace list                            # worktree が herdr の workspa
   "branch": "continuo/<REPO>/12",
   "base": "main",
   "herdr_workspace_id": "w1",
-  "socket_path": "/tmp/continuo-run/hooks.sock",
-  "settings_path": "/tmp/continuo-run/issues/<owner>-<repo>-12/settings.json",
+  "socket_path": "/tmp/continuo-run/<ULID>/hooks.sock",
+  "settings_path": "~/continuo-try/.continuo_state/issues/<owner>-<repo>-12/settings.json",
   "agent_name": "continuo-<repo>-12",
   "session_uuid": "550a5f08-a837-4e00-aed2-7ed2f9ca9ecf",
   "created_at": "2026-08-20T17:01:43.775528+09:00",
@@ -1338,7 +1342,8 @@ level=INFO msg=continuo を終了しました
 | 信頼の登録 | `~/.claude.json.continuo-backup-<日時>` から戻すか、`projects` の該当キーを消す。**バックアップを消すのは人間である** |
 | 作業ディレクトリ | `~/continuo-try` を消す |
 | 実行ファイル | `/tmp/continuo` を消す |
-| 実行時ディレクトリ | **上から順に最初に見つかった場所。**`CONTINUO_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/continuo` → macOS なら `$TMPDIR/continuo` → `~/.continuo/run`。**`XDG_RUNTIME_DIR` は macOS でも先に見る。**中に socket が残っていれば消す |
+| continuo の状態 | **`~/continuo-try/.continuo_state/`。**作業ディレクトリを消せば一緒に消える。担当continuo の欄に足された選択肢は、カンバンの画面で消す（値を持つ item があれば先に付け替える） |
+| socket の置き場所 | **上から順に最初に見つかった場所の `<ULID>/`。**`CONTINUO_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/continuo` → macOS なら `$TMPDIR/continuo` → `/tmp/continuo-<uid>`。**`XDG_RUNTIME_DIR` は macOS でも先に見る。**中に socket が残っていれば消す |
 
 ---
 

@@ -320,16 +320,19 @@ stateDiagram-v2
 上限に達したら `failure_state` へ落とす。**数えないと、クラッシュし続ける状況で打ち切りが一度も発火しない。**
 
 **二重起動は `flock` で防ぐ**（3-17）。`ps` は使わない。**hook を届けるサブコマンドが本体と同じ実行ファイル名なので誤判定する。**
+**ロックは起動したディレクトリ（`WORKFLOW.md` の親）の `.continuo_state/continuo.lock` に置く。1つのディレクトリが1つの continuo である**（issue #369）。
+`.continuo_state/` には、初回の起動で作る ULID（`state.json`）と、issue ごとの設定・`quota.json` などの状態もまとめる。**socket だけは、パスの長さのため `<socket の置き場所>/<ULID>/` に置く**（3-23）。`--id` は無くした。
 
 ---
 
 ## 7. worktree をどう扱うか
 
-**言いたいこと。**置き場所は **gwq の規則**に合わせる。人間が `gwq list` で見て `gwq remove` で消せるからである。
-**衝突は branch 名を issue ごとに一意にすることで防ぐ。**
+**言いたいこと。**置き場所は **gwq の規則**に、continuo ごとの ULID の段を1つ足したものにする。
+**衝突は branch 名を issue ごとに一意にすることと、ULID の段で continuo ごとに分けることで防ぐ。**
+**ULID の段があるので、`gwq list` には出ない**（同じ機械の2つの continuo が `workspace.root` を共有しても、互いの worktree と pane を触らないことを優先した。issue #369。設計 3-22）。
 
 ```text
-<workspace.root>/<host>/<owner>/<repo>/<branch 名のスラグ>
+<workspace.root>/<ULID>/<host>/<owner>/<repo>/<branch 名のスラグ>
 branch 名: continuo/{{.issue.owner}}/{{.issue.repo}}/{{.issue.number}}
 ```
 
@@ -445,7 +448,7 @@ flowchart TB
 | --- | --- | --- |
 | **新しい issue を取るか** | **どちらかの枠の余裕値が0以下**（`100 − 使用率 − マージン`。マージンは既定10なので使用率90%から） | 入札の要る issue を取らない。**担当が既に自分にある issue と走っている run は、この線では止めない。**9-2 のマージンの判定で止める |
 | **この run は枠待ちか** | **使用率が100** | 打ち切りの時計を止める。**余裕値へ広げた時期があったが取り下げた**（使用率90%では Claude Code は普通に応答するので、本当に固まった run が最大6時間殺されない） |
-| **この run の担当を手放すか** | **1週間の枠の余裕値が0以下で、明けるまでが `weekly_wait_limit_minutes` を超えている** | `after_run` を走らせ、担当者から自分を外し、`released` を1件書き、pane を閉じる。**worktree と Status はそのまま。****枠待ちの印は見ない**ので、使用率90〜99 の帯では印が立たないまま手放しだけが成立する |
+| **この run の担当を手放すか** | **1週間の枠の余裕値が0以下で、明けるまでが `weekly_wait_limit_minutes` を超えている** | `after_run` を走らせ、担当continuo の欄が自分の選択肢なら空にし、`released` を1件書き、pane を閉じる。**worktree と Status はそのまま。****枠待ちの印は見ない**ので、使用率90〜99 の帯では印が立たないまま手放しだけが成立する |
 
 **手放しは、上の2本に加えていくつもの門を通る**（人間が引き取っていないか・画面を持っているか・止まっているか…）。
 **門の一覧は設計 3-27 の「段0 へ入る前に外すもの」が持つ。ここには写さない。**
@@ -463,7 +466,7 @@ rate_limit:
 **「何分待つか」ではない。「あと何分以内にリセットされるなら待つか」である。**
 **5時間ぶんのレートリミットには効かない。**
 
-**超えたら担当を手放す。**`workspace_hooks.after_run` を走らせ、issue の担当者から自分を外し、
+**超えたら担当を手放す。**`workspace_hooks.after_run` を走らせ、issue の担当continuo の欄が自分の選択肢なら空にし、
 `released` のコメントを1件書き、pane を閉じる。**worktree と Status はそのままである。**
 
 **手放す前にいくつもの門を通す。**人間が pane で作業している（direct chat）run は手放さない。
@@ -481,7 +484,7 @@ rate_limit:
 | **turn の終わり** | 「続けてください」の代わりに切り上げの指示を1回送る（済んでいれば何もせずに終える）。その turn の終わりに行き先を決める |
 | **担当が自分の issue の着手の前** | Claude Code を起動せずに `Blocked` へ戻す。1週間の期間で待つ上限を超えるなら担当を外す（Claude Code が動けるなら、着手して最初の turn で切り上げさせてから） |
 
-**行き先。**5時間の期間だけなら `Blocked`（担当者は残す）。1週間の期間は、待つ上限が0か、リセットまでが上限以内なら `Blocked`。上限を超えるなら担当を外す（走っている run では「行き先を待つ」印を立て、9-1 の巡回の手放しに任せる）。リセットの時刻を読めないときは、走っている run は巡回の手放しに任せ、着手の前は `Blocked`。
+**行き先。**5時間の期間だけなら `Blocked`（担当continuo の欄は残す）。1週間の期間は、待つ上限が0か、リセットまでが上限以内なら `Blocked`。上限を超えるなら担当を外す（走っている run では「行き先を待つ」印を立て、9-1 の巡回の手放しに任せる）。リセットの時刻を読めないときは、走っている run は巡回の手放しに任せ、着手の前は `Blocked`。
 **Claude Code が動けない（5時間の期間か全体の1週間の期間が使用率100%）ときは、走っている run は今どおりリセットを待つ。**
 **使用率を読めていない（最後に読めてから30分を過ぎた）ときは、どこでも止めない。**
 
@@ -523,6 +526,19 @@ herdr がその workspace を issue の親にしてしまう（実測）。**開
 **画面が変わらないのは枠を待っているからであって、固まっているからではない。**
 
 **worker を止めた場合は文脈が切れるので、issue のコメントに残した成果を次のセッションが読む**（第5節）。
+
+### 9-3. 複数の continuo で持ち回り、担当は「担当continuo」の欄で決める
+
+**言いたいこと。**Claude アカウントごとに continuo を動かし、レートリミットをアカウントの数だけ使う。**GitHub アカウントは1つのままでよい**（issue #369。設計 3-77）。
+
+| 何 | どうするか |
+| --- | --- |
+| **continuo の見分け方** | 初回の起動で作る ULID（`.continuo_state/state.json`）。カンバンとコメントには表示名（`WORKFLOW.local.md` の `continuo_local_name` があれば `<呼び名>_<ULID>`、無ければ ULID）を出す。比べるのは ULID だけ |
+| **担当** | カンバンの単一選択の欄「担当continuo」の値が自分の選択肢なら自分の担当。空なら、生きた hold の持ち主の担当。どちらも無ければ入札で決める。**assignee は人間の担当者を表し、continuo は読みも書きもしない** |
+| **選択肢** | continuo が起動時に自分の選択肢を足す。**既存の選択肢を全部 `id` 付きで渡すので、他の continuo の選択肢と設定済みの値は消えない**（`id` を添えなければ消える。Status の欄の選択肢は今までどおり人間が画面で足す） |
+| **引き継ぎ** | 人間が欄を別の continuo へ書き換えると、前の担当は turn の終わりで「commit して push し、続きを issue に書いて」を1度送り、pane を閉じて `released` を書く。新しい担当は、その `released` を見てから remote の branch と issue のコメントで続ける |
+| **Claude アカウント** | `WORKFLOW.local.md` の `claude.config_dir` を書いた continuo だけが、pane のシェルへ `CLAUDE_CONFIG_DIR` を送り、読み戻してから Claude Code を起動する。書かなければ今までと同じ |
+| **欄を空にする場面** | 期限切れ（`idle_timeout_ms`）・着手の取りやめ・1週間の手放しの3つだけ（前の版で assignee を外していた場面）。別の continuo の値へは書き換えない |
 
 ---
 
@@ -741,8 +757,8 @@ tracker:
 **そもそも適用外。**第10節（Codex のプロトコル）／5.3.6 の `codex` セクション／Appendix A（SSH の worker 拡張）。
 
 **REQUIRED だが一部だけ実装しているもの。**6.2 の設定の読み直し（3-24）。
-**走行中に差し替えるのは4キーだけである**（`on_assignee_gate` / `automated_state_rewrite` /
-`max_concurrent_agents` / `max_concurrent_agents_by_state`）。**残りは凍結し、変わっていたら「効きません」と知らせる。**
+**走行中に差し替えるのは3キーだけである**（`automated_state_rewrite` /
+`max_concurrent_agents` / `max_concurrent_agents_by_state`。`on_assignee_gate` は issue #369 で無くした）。**残りは凍結し、変わっていたら「効きません」と知らせる。**
 **理由。**新しい Status 名を持ち込むとカンバンへ Status を書けなくなり、
 走っている run が起動時の値を前提に外部（プロンプト・worktree・branch）へ既に書いているため。
 
@@ -755,6 +771,7 @@ tracker:
 | `tracker.write_interval_ms` | 仕様に無い | 読むコードが無い。書き込みはもともと間隔が空く（閉じた記録は Status の書き込み・引き渡しの通知と続けて書かれることがあるが、pane を閉じるたびに1件だけ） |
 | `workspace.layout` | 仕様に無い | `gwq` 以外を弾くだけで、値を見て処理を変える場所が無い |
 | `claude.hook_bridge.mode` | 仕様に無い | `settings_flag` 以外を弾くだけ |
+| `claude.hook_bridge`（`listen` ごと）・`tracker.provider.handoff.on_assignee_gate`・`tracker.provider.handoff.recheck_interval_ms` | 仕様に無い | issue #369 で無くした。**書いてあると、未知のキーではなく「このキーは無くなりました」とキーの名前を挙げて起動を止める**（`docs/upgrading.md`） |
 | `tracker.provider.comments.fetch` | 仕様に無い | `false` にすると全 run が `Blocked` に落ちる |
 
 **名前を変えたもの。仕様の名前で書いても通らない**（詳細は [continuo_design.md](continuo_design.md) の 8-5）。

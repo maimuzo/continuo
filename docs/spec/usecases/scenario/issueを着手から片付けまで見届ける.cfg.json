@@ -3,7 +3,7 @@
   "usecase_name": "issueを着手から片付けまで見届ける",
   "source": {
     "file": "docs/spec/usecases/scenario/issueを着手から片付けまで見届ける.rucm.md",
-    "rucm_block_sha256": "fe79d726fd81cbcf565bba952cefed4bd8b4a26e2ce38c008440a6294128fbbd"
+    "rucm_block_sha256": "ed15757909c6f8f9212894ec819ac99cdd32cae4c4fe6b1a5a729a40e7a1b440"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -53,7 +53,7 @@
       "postcondition": "issue の Status は dispatch_state の選択肢である。issue に人間へ引き渡す通知のコメントが1件ある。worktree と branch は残っている。前の run の herdr の pane は閉じている。"
     },
     "人間が引き取る": {
-      "when": "issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
+      "when": "issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
       "branch_from": [
         {
           "flow": "BASIC FLOW",
@@ -125,7 +125,7 @@
           ]
         }
       ],
-      "postcondition": "issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当者はこの機械の投稿者のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。"
+      "postcondition": "issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当continuo の欄はこの continuo の選択肢のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。"
     },
     "別の機械へ引き継ぐ": {
       "rfs": {
@@ -134,7 +134,7 @@
           2
         ]
       },
-      "postcondition": "issue の担当者からこの機械の投稿者は外れている。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。"
+      "postcondition": "issue の担当continuo の欄は空である。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。"
     }
   },
   "nodes": [
@@ -540,7 +540,7 @@
       "type": "action",
       "flow": "別の機械へ引き継ぐ",
       "step": 3,
-      "statement": "システムは issue の担当者からこの機械の投稿者を外す。"
+      "statement": "システムは issue の担当continuo の欄を空にする。"
     },
     {
       "id": "別の機械へ引き継ぐ-4",
@@ -599,7 +599,7 @@
       "from": "BASIC FLOW-5",
       "to": "人間が引き取る-1",
       "kind": "global",
-      "condition": "issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合"
+      "condition": "issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合"
     },
     {
       "from": "BASIC FLOW-5",
@@ -1100,7 +1100,7 @@
         "利用者はボードの issue の Status に Ice Box の選択肢を書く。",
         "利用者はボードの issue の Status に dispatch_state の選択肢を書く。",
         "INCLUDE USE CASE issueを1件処理する",
-        "CONDITION: issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
+        "CONDITION: issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
         "システムは run に direct chat の印を立てる。",
         "システムはエージェントへの turn の送信を止める。",
         "利用者は herdr の pane でエージェントに直接指示する。",
@@ -1145,7 +1145,7 @@
         "利用者はボードの issue の Status に Ice Box の選択肢を書く。",
         "利用者はボードの issue の Status に dispatch_state の選択肢を書く。",
         "INCLUDE USE CASE issueを1件処理する",
-        "CONDITION: issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
+        "CONDITION: issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
         "システムは run に direct chat の印を立てる。",
         "システムはエージェントへの turn の送信を止める。",
         "利用者は herdr の pane でエージェントに直接指示する。",
@@ -1188,7 +1188,7 @@
         "利用者はボードの issue の Status に Ice Box の選択肢を書く。",
         "利用者はボードの issue の Status に dispatch_state の選択肢を書く。",
         "INCLUDE USE CASE issueを1件処理する",
-        "CONDITION: issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
+        "CONDITION: issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合",
         "システムは run に direct chat の印を立てる。",
         "システムはエージェントへの turn の送信を止める。",
         "利用者は herdr の pane でエージェントに直接指示する。",
@@ -1324,7 +1324,7 @@
       "id": "P013",
       "terminal": "cycle",
       "terminal_flow": "マージンの切り上げ",
-      "postcondition": "issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当者はこの機械の投稿者のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。",
+      "postcondition": "issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当continuo の欄はこの continuo の選択肢のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1359,7 +1359,7 @@
       "id": "P014",
       "terminal": "abort",
       "terminal_flow": "別の機械へ引き継ぐ",
-      "postcondition": "issue の担当者からこの機械の投稿者は外れている。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。",
+      "postcondition": "issue の担当continuo の欄は空である。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1386,7 +1386,7 @@
         "CONDITION: NOT 行き先が Blocked である",
         "システムは run に行き先を待つ印を立てる。",
         "システムは workspace_hooks の after_run を実行する。",
-        "システムは issue の担当者からこの機械の投稿者を外す。",
+        "システムは issue の担当continuo の欄を空にする。",
         "システムは担当を外したことを issue にコメントする。",
         "ABORT"
       ]

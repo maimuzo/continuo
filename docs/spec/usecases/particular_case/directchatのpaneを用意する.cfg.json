@@ -3,7 +3,7 @@
   "usecase_name": "directchatのpaneを用意する",
   "source": {
     "file": "docs/spec/usecases/particular_case/directchatのpaneを用意する.rucm.md",
-    "rucm_block_sha256": "975a02104340f4447ff90bdc78644fbad9f1d843f9015452d97175683d2afe08"
+    "rucm_block_sha256": "de24c5c23ee052a23f71355a1dc7763f2a12dda7002304348fbdc4e529487898"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -27,14 +27,14 @@
       },
       "postcondition": "システムは候補に印を付けていない。システムはカンバンへ書いていない。システムは pane を開いていない。候補の worktree に既にある pane は閉じていない。候補が次の巡回でも direct chat の候補なら、システムは次の巡回で同じ門をもう一度見る。"
     },
-    "担当者が1人でない": {
+    "担当continuoの欄が空": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
           3
         ]
       },
-      "postcondition": "システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。"
+      "postcondition": "システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。"
     },
     "用意の失敗が上限を超えた": {
       "rfs": {
@@ -103,7 +103,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "システムは VALIDATES THAT 候補の担当者が1人である。"
+      "statement": "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。"
     },
     {
       "id": "BASIC FLOW-4",
@@ -117,7 +117,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 5,
-      "statement": "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。"
+      "statement": "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。"
     },
     {
       "id": "BASIC FLOW-6",
@@ -215,7 +215,7 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 19,
-      "statement": "システムは GitHub Projects v2 に候補の Status と担当者を要求する。"
+      "statement": "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。"
     },
     {
       "id": "BASIC FLOW-20",
@@ -229,7 +229,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 21,
-      "statement": "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。"
+      "statement": "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。"
     },
     {
       "id": "BASIC FLOW-22",
@@ -243,7 +243,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 23,
-      "statement": "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない。"
+      "statement": "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない。"
     },
     {
       "id": "BASIC FLOW-24",
@@ -274,23 +274,23 @@
       "statement": "ABORT"
     },
     {
-      "id": "担当者が1人でない-1",
+      "id": "担当continuoの欄が空-1",
       "type": "action",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 1,
       "statement": "システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。"
     },
     {
-      "id": "担当者が1人でない-2",
+      "id": "担当continuoの欄が空-2",
       "type": "action",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 2,
       "statement": "システムは候補の関門の記録を消す。"
     },
     {
-      "id": "担当者が1人でない-3",
+      "id": "担当continuoの欄が空-3",
       "type": "abort",
-      "flow": "担当者が1人でない",
+      "flow": "担当continuoの欄が空",
       "step": 3,
       "statement": "ABORT"
     },
@@ -457,13 +457,13 @@
       "from": "BASIC FLOW-3",
       "to": "BASIC FLOW-4",
       "kind": "true",
-      "condition": "候補の担当者が1人である"
+      "condition": "候補の担当continuo の欄が2回続けて空でない"
     },
     {
       "from": "BASIC FLOW-3",
-      "to": "担当者が1人でない-1",
+      "to": "担当continuoの欄が空-1",
       "kind": "false",
-      "condition": "NOT 候補の担当者が1人である"
+      "condition": "NOT 候補の担当continuo の欄が2回続けて空でない"
     },
     {
       "from": "BASIC FLOW-4",
@@ -481,13 +481,13 @@
       "from": "BASIC FLOW-5",
       "to": "BASIC FLOW-6",
       "kind": "true",
-      "condition": "候補の担当者がシステムのアカウントである"
+      "condition": "候補の担当continuo の欄の値がシステムの選択肢である"
     },
     {
       "from": "BASIC FLOW-5",
       "to": "この巡回では用意しない-1",
       "kind": "false",
-      "condition": "NOT 候補の担当者がシステムのアカウントである"
+      "condition": "NOT 候補の担当continuo の欄の値がシステムの選択肢である"
     },
     {
       "from": "BASIC FLOW-6",
@@ -631,13 +631,13 @@
       "from": "BASIC FLOW-21",
       "to": "BASIC FLOW-22",
       "kind": "true",
-      "condition": "GitHub Projects v2 が候補の Status と担当者を返した"
+      "condition": "GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した"
     },
     {
       "from": "BASIC FLOW-21",
       "to": "用意を取りやめる-1",
       "kind": "false",
-      "condition": "NOT GitHub Projects v2 が候補の Status と担当者を返した"
+      "condition": "NOT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した"
     },
     {
       "from": "BASIC FLOW-22",
@@ -655,13 +655,13 @@
       "from": "BASIC FLOW-23",
       "to": "BASIC FLOW-24",
       "kind": "true",
-      "condition": "判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない"
+      "condition": "判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない"
     },
     {
       "from": "BASIC FLOW-23",
       "to": "用意を取りやめる-1",
       "kind": "false",
-      "condition": "NOT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない"
+      "condition": "NOT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない"
     },
     {
       "from": "BASIC FLOW-24",
@@ -674,13 +674,13 @@
       "kind": "seq"
     },
     {
-      "from": "担当者が1人でない-1",
-      "to": "担当者が1人でない-2",
+      "from": "担当continuoの欄が空-1",
+      "to": "担当continuoの欄が空-2",
       "kind": "seq"
     },
     {
-      "from": "担当者が1人でない-2",
-      "to": "担当者が1人でない-3",
+      "from": "担当continuoの欄が空-2",
+      "to": "担当continuoの欄が空-3",
       "kind": "seq"
     },
     {
@@ -809,9 +809,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -825,11 +825,11 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
-        "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない。",
+        "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない。",
         "システムは run に direct chat の印を立てる。",
         "システムは issue に pane を用意したことの案内のコメントを1件書く。"
       ]
@@ -870,9 +870,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -886,12 +886,12 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
-        "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない。",
-        "CONDITION: NOT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない",
+        "システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない。",
+        "CONDITION: NOT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない",
         "システムは herdr の自分で開いた pane を閉じる。",
         "システムは印を外す。",
         "ABORT"
@@ -937,9 +937,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -953,9 +953,9 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
         "CONDITION: NOT 判定に使う Status が active_states に入っていない",
         "システムは run の direct chat の印を下ろす。",
@@ -1007,9 +1007,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1023,9 +1023,9 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
         "CONDITION: NOT 判定に使う Status が active_states に入っていない",
         "システムは run の direct chat の印を下ろす。",
@@ -1077,9 +1077,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1093,9 +1093,9 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
         "CONDITION: NOT 判定に使う Status が active_states に入っていない",
         "システムは run の direct chat の印を下ろす。",
@@ -1146,9 +1146,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1162,9 +1162,9 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
         "システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。",
         "CONDITION: NOT 判定に使う Status が active_states に入っていない",
         "システムは run の direct chat の印を下ろす。",
@@ -1211,9 +1211,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1227,10 +1227,10 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
-        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。",
-        "CONDITION: NOT GitHub Projects v2 が候補の Status と担当者を返した",
+        "システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。",
+        "CONDITION: NOT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した",
         "システムは herdr の自分で開いた pane を閉じる。",
         "システムは印を外す。",
         "ABORT"
@@ -1268,9 +1268,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1284,7 +1284,7 @@
         "システムは herdr に worktree の pane での Claude Code の起動を要求する。",
         "システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。",
         "システムは用意の失敗の記録を消す。",
-        "システムは GitHub Projects v2 に候補の Status と担当者を要求する。",
+        "システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。",
         "システムは VALIDATES THAT 印が用意を始めた run のものである。",
         "CONDITION: NOT 印が用意を始めた run のものである",
         "システムは herdr の自分で開いた pane を閉じる。",
@@ -1322,9 +1322,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1369,9 +1369,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1409,9 +1409,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1447,9 +1447,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1484,9 +1484,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1519,9 +1519,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1551,9 +1551,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "システムは VALIDATES THAT 候補の worktree の置き場所が決まる。",
@@ -1581,9 +1581,9 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
         "システムは herdr に pane の一覧と workspace の一覧を要求する。",
         "システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。",
         "CONDITION: NOT herdr が pane の一覧と workspace の一覧を返した",
@@ -1608,10 +1608,10 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
-        "システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。",
-        "CONDITION: NOT 候補の担当者がシステムのアカウントである",
+        "システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。",
+        "CONDITION: NOT 候補の担当continuo の欄の値がシステムの選択肢である",
         "システムは候補の関門の記録を消す。",
         "ABORT"
       ]
@@ -1632,7 +1632,7 @@
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
         "システムは VALIDATES THAT システムが自分のログイン名を取れる。",
         "CONDITION: NOT システムが自分のログイン名を取れる",
         "システムは候補の関門の記録を消す。",
@@ -1642,21 +1642,21 @@
     {
       "id": "P019",
       "terminal": "abort",
-      "terminal_flow": "担当者が1人でない",
-      "postcondition": "システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。",
+      "terminal_flow": "担当continuoの欄が空",
+      "postcondition": "システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
-        "担当者が1人でない-1",
-        "担当者が1人でない-2",
-        "担当者が1人でない-3"
+        "担当continuoの欄が空-1",
+        "担当continuoの欄が空-2",
+        "担当continuoの欄が空-3"
       ],
       "steps": [
         "巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。",
         "システムは VALIDATES THAT 候補が draft issue でない。",
-        "システムは VALIDATES THAT 候補の担当者が1人である。",
-        "CONDITION: NOT 候補の担当者が1人である",
+        "システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。",
+        "CONDITION: NOT 候補の担当continuo の欄が2回続けて空でない",
         "システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。",
         "システムは候補の関門の記録を消す。",
         "ABORT"

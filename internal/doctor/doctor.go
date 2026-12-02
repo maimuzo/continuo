@@ -232,7 +232,7 @@ func Run(ctx context.Context, opts Options) Report {
 	// Claude Code は SessionStart hook を走らせる前に `~/.claude/session-env/<session_id>/`
 	// を作り、continuo はその hook を必ず張る。**ここが書けないと issue は1件も始まらない**
 	// のに、doctor はこの場所を一度も見ていなかった（issue #11）。
-	report.add(checkClaudeHome(opts))
+	report.add(checkClaudeHome(opts, cfg, configResult.Symbol))
 	// **worktree の置き場所に書けるかも確かめる。**書けないと着手は段3 で必ず落ちる。
 	// **置き場所は `workspace.root` にしか書いていないので、設定が読めているときだけ走る。**
 	report.add(checkWorkspaceRoot(opts, cfg, configResult.Symbol))
@@ -302,7 +302,7 @@ func Run(ctx context.Context, opts Options) Report {
 	report.add(cloneResult)
 
 	// 段7: 信頼登録。**鍵にするのは clone の絶対パスである**（worktree のパスではない。3-32）。
-	report.add(checkTrust(opts, repos, clonePaths, boardResult.Symbol))
+	report.add(checkTrust(opts, cfg, repos, clonePaths, boardResult.Symbol))
 
 	// 段8: 資格情報。**上流が落ちても飛ばさない。**設定が読めたかどうかだけで記号を分ける。
 	// **期限を切る。**`token_source: keychain` のときは外部コマンド（`security`）を起動し、

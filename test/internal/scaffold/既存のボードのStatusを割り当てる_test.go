@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "8d589fc83c8eb1ce6e5f20c0184ac0229dfc87928b48f183b4273b070eb02f1e", "SOURCE": "docs/spec/usecases/particular_case/既存のボードのStatusを割り当てる.cfg.json"}
+// {"RUCM-CFG-SHA256": "a3c3f3983cb1f6019726f684cc7c8c2ce2e4dff737d02aa24bfd45a4c93205d9", "SOURCE": "docs/spec/usecases/particular_case/既存のボードのStatusを割り当てる.cfg.json"}
 //
 // **ユースケース記述「既存のボードのStatusを割り当てる」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

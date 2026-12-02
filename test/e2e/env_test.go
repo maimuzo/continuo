@@ -32,11 +32,19 @@ type e2eEnv struct {
 	TryDir string
 	// WorkflowPath は `WORKFLOW.md` の絶対パスである。
 	WorkflowPath string
-	// RuntimeDir は実行時ディレクトリである（hook の socket・逃がし先・ロックの置き場所）。
-	RuntimeDir string
-	// TmpDir は OmitRuntimeDirEnv のときに TMPDIR として渡すディレクトリである。
+	// ShortRoot は socket の置き場所だけを置く、短い一時ディレクトリである（`/tmp` の直下。issue #369）。
 	//
-	// **macOS の探索順3（`$TMPDIR/continuo`）がここを使う。**
+	// **socket のパスには ULID の段（26文字）が入る**（`<socket の置き場所>/<ULID>/hooks.sock`）。
+	// macOS の `$TMPDIR` の下の Root に置くと 103 バイトを超え、`continuo doctor` と起動が止まる
+	// （実測: 2026-12-03。Root の下の rt で 112 バイト、Root の下の tmp/continuo で 122 バイト）。
+	// **利用者の既定の長さ**（macOS の既定の `$TMPDIR/continuo/<ULID>/hooks.sock`）は 95 バイトで収まる。
+	ShortRoot string
+	// RuntimeDir は socket の置き場所である（`CONTINUO_RUNTIME_DIR`。hook と使用率の socket）。ShortRoot の下に置く。
+	RuntimeDir string
+	// TmpDir は OmitRuntimeDirEnv のときに、本番の探索順に渡す一時ディレクトリである。ShortRoot の下に置く。
+	//
+	// **macOS では TMPDIR として渡す**（探索順3の `$TMPDIR/continuo`）。**それ以外では XDG_RUNTIME_DIR として渡す**
+	// （探索順2の `$XDG_RUNTIME_DIR/continuo`）。最後の候補 `/tmp/continuo-<uid>` はテストの一時ディレクトリの外なので使わせない。
 	TmpDir string
 	// OmitRuntimeDirEnv は、子プロセスへ CONTINUO_RUNTIME_DIR を渡さないかどうかである。
 	//
@@ -89,6 +97,16 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	if err != nil {
 		t.Fatalf("一時ディレクトリを解決できません: %v", err)
 	}
+	// **socket の置き場所は `/tmp` の直下の短いディレクトリに置く**（ShortRoot を見よ）。
+	shortRoot, err := os.MkdirTemp("/tmp", "ce2s")
+	if err != nil {
+		t.Fatalf("短い一時ディレクトリを作れません: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(shortRoot) })
+	shortRoot, err = filepath.EvalSymlinks(shortRoot)
+	if err != nil {
+		t.Fatalf("短い一時ディレクトリを解決できません: %v", err)
+	}
 
 	env := &e2eEnv{
 		Root:         root,
@@ -96,8 +114,9 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		BinDir:       filepath.Join(root, "bin"),
 		TryDir:       filepath.Join(root, "try"),
 		WorkflowPath: filepath.Join(root, "try", "WORKFLOW.md"),
-		RuntimeDir:   filepath.Join(root, "rt"),
-		TmpDir:       filepath.Join(root, "tmp"),
+		ShortRoot:    shortRoot,
+		RuntimeDir:   filepath.Join(shortRoot, "rt"),
+		TmpDir:       filepath.Join(shortRoot, "tmp"),
 		WorktreeRoot: filepath.Join(root, "wt"),
 		OriginDir:    filepath.Join(root, "origin.git"),
 		RepoDir:      filepath.Join(root, "repo"),
@@ -245,10 +264,14 @@ func (e *e2eEnv) ChildEnv() []string {
 	if e.OmitRuntimeDirEnv {
 		// **逃げ道を渡さず、本番の探索順に決めさせる**（設計 3-23 / 6-8）。
 		//
-		// **TMPDIR を短いディレクトリへ向ける。**macOS の枝（`$TMPDIR/continuo`）が
-		// ここを使う。Linux は `$HOME/.continuo/run` に落ちるので HOME だけで足りる。
+		// **短いディレクトリを、macOS では TMPDIR、それ以外では XDG_RUNTIME_DIR として渡す。**
+		// macOS の枝（`$TMPDIR/continuo`）と Linux の枝（`$XDG_RUNTIME_DIR/continuo`）がここを使う。
+		// 渡さないと、最後の候補の `/tmp/continuo-<uid>` に落ちる（issue #369。テストの一時ディレクトリの外になる）。
 		// **どちらもテストの一時ディレクトリの中に収まるので、実機を汚さない。**
-		return append(env, "TMPDIR="+e.TmpDir)
+		if runtime.GOOS == "darwin" {
+			return append(env, "TMPDIR="+e.TmpDir)
+		}
+		return append(env, "XDG_RUNTIME_DIR="+e.TmpDir)
 	}
 	return append(env, "CONTINUO_RUNTIME_DIR="+e.RuntimeDir)
 }
@@ -523,4 +546,29 @@ func mustContain(t *testing.T, label, out string, want ...string) {
 // 戻り値: branch 名。
 func branchName(owner, repo string, number int) string {
 	return fmt.Sprintf("continuo/%s/%s/%d", owner, repo, number)
+}
+
+// ContinuoULID は、TryDir で起動した continuo の ULID を `.continuo_state/state.json` から読む（issue #369）。
+//
+// **worktree は `<workspace.root>/<ULID>/<host>/<owner>/<repo>/<スラグ>` に置かれる**ので、パスを組むのに要る。
+// 起動する前に呼ぶと落ちる（state.json は起動で作られる）。
+func (e *e2eEnv) ContinuoULID(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(e.TryDir, ".continuo_state", "state.json")
+	var ulid string
+	waitFor(t, 30*time.Second, ".continuo_state/state.json が作られる", func() bool {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		var st struct {
+			ContinuoID string `json:"continuo_id"`
+		}
+		if json.Unmarshal(raw, &st) != nil || st.ContinuoID == "" {
+			return false
+		}
+		ulid = st.ContinuoID
+		return true
+	})
+	return ulid
 }

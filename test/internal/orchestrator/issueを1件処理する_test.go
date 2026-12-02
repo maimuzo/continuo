@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "ed4b122cc76808baf42272688c6e36012ac56b87f6d4ca6028a3bd935bbbffc5", "SOURCE": "docs/spec/usecases/particular_case/issueを1件処理する.cfg.json"}
+// {"RUCM-CFG-SHA256": "5930422d4a3fc5a0b5cc9b80049ca2c36257306ebba82ca7e920e24aa41e1144", "SOURCE": "docs/spec/usecases/particular_case/issueを1件処理する.cfg.json"}
 //
 // **ユースケース記述「issueを1件処理する」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

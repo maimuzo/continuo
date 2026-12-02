@@ -5,7 +5,7 @@
 - `docs/plans/continuo_design.md` の「3-83b. direct chat の候補は、専用の1パスへ分ける」（候補を2つに分け、direct chat の側を先に走らせる）
 - `docs/plans/continuo_design.md` の「3-83c. pane を用意するかどうかを決める門」（門1〜門7）
 - `docs/plans/continuo_design.md` の「3-83d. pane と worktree を用意する — 用意の段1〜段3」（踏む段と踏まない段、外れ方の表）
-- `docs/plans/continuo_design.md` の「3-83h. direct chat に入れるのは、担当者が1人で、それが自分のアカウントのときだけ」（判定の表と、`failure_state` を書く経路）
+- `docs/plans/continuo_design.md` の3-83h（direct chat に入れるのは、担当continuo の欄の値が自分の選択肢のときだけ）（判定の表と、`failure_state` を書く経路）
 - `internal/orchestrator/orchestrator.go` の `Tick`（`splitDirectChatCandidates` と `prepareDirectChatPanes` を呼ぶ場所）
 - `internal/orchestrator/directchat.go` の `prepareDirectChatPanes` / `judgeDirectChatAssignees` / `directChatPanes` / `directChatPaneExists` / `beginDirectChatSetupLimitWrite` / `directChatSetupBackoff` / `setUpDirectChat` / `failDirectChatSetup` / `noteDirectChatSetupFailure` / `forgetDirectChatSetupFailuresNotIn` / `finishDirectChatSetup` / `abandonDirectChatSetup` / `closeDirectChatSetupPane` / `writeDirectChatAssigneeFailureAsync` / `writeDirectChatFailure` / `postDirectChatReady` / `postDirectChatHold` / `writeRunningStateOnReturn`
 - `internal/orchestrator/dispatch.go` の `preflight` / `startRunFromWorktree`
@@ -51,7 +51,7 @@
 
 ## failure_state を書く経路の結末
 
-段3 の代替フロー `担当者が1人でない` と、段10 の代替フロー `用意の失敗が上限を超えた` は、同じ関数（`writeDirectChatFailure`）で書く。
+段3 の代替フロー `担当continuoの欄が空` と、段10 の代替フロー `用意の失敗が上限を超えた` は、同じ関数（`writeDirectChatFailure`）で書く。
 どちらも巡回のループの外（別の goroutine）で書き、巡回は結果を待たない。結末がどれでも、この記述の流れは変わらないので、段にせず表に書く。
 
 | 結末 | 何が起きるか |
@@ -113,9 +113,9 @@ GENERALIZATION: なし
 BASIC FLOW:
 1. 巡回タイマーはシステムに direct chat の候補の pane の用意を要求する。
 2. システムは VALIDATES THAT 候補が draft issue でない。
-3. システムは VALIDATES THAT 候補の担当者が1人である。
+3. システムは VALIDATES THAT 候補の担当continuo の欄が2回続けて空でない。
 4. システムは VALIDATES THAT システムが自分のログイン名を取れる。
-5. システムは VALIDATES THAT 候補の担当者がシステムのアカウントである。
+5. システムは VALIDATES THAT 候補の担当continuo の欄の値がシステムの選択肢である。
 6. システムは herdr に pane の一覧と workspace の一覧を要求する。
 7. システムは VALIDATES THAT herdr が pane の一覧と workspace の一覧を返した。
 8. システムは VALIDATES THAT 候補の worktree の置き場所が決まる。
@@ -129,11 +129,11 @@ BASIC FLOW:
 16. システムは herdr に worktree の pane での Claude Code の起動を要求する。
 17. システムは VALIDATES THAT worktree の用意と Claude Code の起動が失敗していない。
 18. システムは用意の失敗の記録を消す。
-19. システムは GitHub Projects v2 に候補の Status と担当者を要求する。
+19. システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する。
 20. システムは VALIDATES THAT 印が用意を始めた run のものである。
-21. システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当者を返した。
+21. システムは VALIDATES THAT GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した。
 22. システムは VALIDATES THAT 判定に使う Status が active_states に入っていない。
-23. システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない。
+23. システムは VALIDATES THAT 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない。
 24. システムは run に direct chat の印を立てる。
 25. システムは issue に pane を用意したことの案内のコメントを1件書く。
 POSTCONDITION: worktree と pane がある。pane で Claude Code が起動している。システムは Claude Code に指示を1つも送っていない。候補の Status は tracker.direct_chat_state の選択肢のままである。run は印と direct chat の印を持っている。案内のコメントを投稿できたときは、issue に案内のコメントが1件増えている。用意の失敗の記録は消えている。
@@ -144,12 +144,12 @@ RFS BASIC FLOW 2,4,5,7,8,9,11,12,13
 2. ABORT
 POSTCONDITION: システムは候補に印を付けていない。システムはカンバンへ書いていない。システムは pane を開いていない。候補の worktree に既にある pane は閉じていない。候補が次の巡回でも direct chat の候補なら、システムは次の巡回で同じ門をもう一度見る。
 
-SPECIFIC ALTERNATIVE FLOW 担当者が1人でない:
+SPECIFIC ALTERNATIVE FLOW 担当continuoの欄が空:
 RFS BASIC FLOW 3
 1. システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。
 2. システムは候補の関門の記録を消す。
 3. ABORT
-POSTCONDITION: システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。
+POSTCONDITION: システムは候補に印を付けていない。システムは pane を開いていない。書けたときは、候補の Status は failure_state の選択肢である。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。書けなかったときは、システムは候補の Status を変えておらず、コメントも書いていない。
 
 SPECIFIC ALTERNATIVE FLOW 用意の失敗が上限を超えた:
 RFS BASIC FLOW 10
@@ -200,9 +200,9 @@ POSTCONDITION: run は direct chat の印を持っていない。システムは
 flowchart TD
     BS1["1 巡回タイマーはシステムに direct chat の候補の pane の用意を要求する"]
     BS2{"2 候補が draft issue でない"}
-    BS3{"3 候補の担当者が1人である"}
+    BS3{"3 候補の担当continuo の欄が2回続けて空でない"}
     BS4{"4 システムが自分のログイン名を取れる"}
-    BS5{"5 候補の担当者がシステムのアカウントである"}
+    BS5{"5 候補の担当continuo の欄の値がシステムの選択肢である"}
     BS6["6 システムは herdr に pane の一覧と workspace の一覧を要求する"]
     BS7{"7 herdr が pane の一覧と workspace の一覧を返した"}
     BS8{"8 候補の worktree の置き場所が決まる"}
@@ -216,18 +216,18 @@ flowchart TD
     BS16["16 システムは herdr に worktree の pane での Claude Code の起動を要求する"]
     BS17{"17 worktree の用意と Claude Code の起動が失敗していない"}
     BS18["18 システムは用意の失敗の記録を消す"]
-    BS19["19 システムは GitHub Projects v2 に候補の Status と担当者を要求する"]
+    BS19["19 システムは GitHub Projects v2 に候補の Status と担当continuo の欄の値を要求する"]
     BS20{"20 印が用意を始めた run のものである"}
-    BS21{"21 GitHub Projects v2 が候補の Status と担当者を返した"}
+    BS21{"21 GitHub Projects v2 が候補の Status と担当continuo の欄の値を返した"}
     BS22{"22 判定に使う Status が active_states に入っていない"}
-    BS23{"23 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当者が1人であり、かつ担当者が別のアカウントでない"}
+    BS23{"23 判定に使う Status が tracker.direct_chat_state の選択肢であり、かつ担当continuo の欄が2回続けて空でなく、かつ欄の値が別の continuo の選択肢でない"}
     BS24["24 システムは run に direct chat の印を立てる"]
     BS25["25 システムは issue に pane を用意したことの案内のコメントを1件書く"]
     A1S1["この巡回では用意しない 1 システムは候補の関門の記録を消す"]
     A1S2(["この巡回では用意しない 2 ABORT"])
-    A2S1["担当者が1人でない 1 システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する"]
-    A2S2["担当者が1人でない 2 システムは候補の関門の記録を消す"]
-    A2S3(["担当者が1人でない 3 ABORT"])
+    A2S1["担当continuoの欄が空 1 システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する"]
+    A2S2["担当continuoの欄が空 2 システムは候補の関門の記録を消す"]
+    A2S3(["担当continuoの欄が空 3 ABORT"])
     A3S1["用意の失敗が上限を超えた 1 システムは候補の関門の記録を消す"]
     A3S2["用意の失敗が上限を超えた 2 システムは GitHub Projects v2 に候補の Status への failure_state の選択肢の書き込みと理由のコメントを要求する"]
     A3S3(["用意の失敗が上限を超えた 3 ABORT"])
@@ -322,9 +322,9 @@ sequenceDiagram
     participant CC as Claude Code
 
     巡回タイマー->>システム: direct chat の候補の pane の用意を要求する
-    alt draft issue である、ログイン名が取れない、担当者が別のアカウントである
+    alt draft issue である、ログイン名が取れない、担当continuo の欄の値が別の continuo の選択肢である
         システム->>システム: 関門の記録を消す（この巡回では用意しない）
-    else 担当者が1人でない
+    else 担当continuoの欄が空
         システム->>GitHub: Status への failure_state の書き込みと理由のコメントを要求する
     else 門3 まで通った
         システム->>herdr: pane の一覧と workspace の一覧を要求する
@@ -345,10 +345,10 @@ sequenceDiagram
                 システム->>herdr: 自分で開いた pane を閉じる
                 システム->>システム: 印を外す
             else 用意できた
-                システム->>GitHub: 候補の Status と担当者を要求する
+                システム->>GitHub: 候補の Status と担当continuo の欄の値を要求する
                 alt 印が外れていた
                     システム->>herdr: 自分で開いた pane を閉じる
-                else 取り直せない、担当者が自分1人でない、Status が作業中でも direct chat でもない
+                else 取り直せない、担当continuo の欄の値が自分の選択肢でない、Status が作業中でも direct chat でもない
                     システム->>herdr: 自分で開いた pane を閉じる
                     システム->>システム: 印を外す
                 else Status が active_states に入っている

@@ -183,6 +183,12 @@ type HerdrClient interface {
 	AgentList(ctx context.Context) (*herdr.AgentListResult, error)
 	// AgentSendKeys は agent にキーを送る。**blocked のとき `["esc"]` を送る**（設計 3-11）。
 	AgentSendKeys(ctx context.Context, params herdr.AgentSendKeysParams) error
+	// PaneProcessInfo は pane のシェルと前面のプロセスを読む（issue #369。`claude.config_dir` を書いたときだけ呼ぶ）。
+	PaneProcessInfo(ctx context.Context, params herdr.PaneProcessInfoParams) (*herdr.PaneProcessInfoResult, error)
+	// PaneSendText は pane へ文字をそのまま送る（issue #369。`export CLAUDE_CONFIG_DIR=…` を送る）。
+	PaneSendText(ctx context.Context, params herdr.PaneSendTextParams) (*herdr.PaneSendTextResult, error)
+	// PaneWaitForOutput は pane の出力に印の行が出るのを待つ（issue #369。送った値の読み戻し）。
+	PaneWaitForOutput(ctx context.Context, params herdr.PaneWaitForOutputParams) (*herdr.PaneWaitForOutputResult, error)
 	// AgentRead は agent の画面を読む。**確認の画面で止まったときに、閉じる前に1回だけ読む**
 	// （設計 3-11。issue #347）。入力は送らない。
 	AgentRead(ctx context.Context, params herdr.AgentReadParams) (*herdr.AgentReadResult, error)
@@ -327,6 +333,11 @@ type Orchestrator struct {
 	inst           *instance.Instance
 	continuoPath   string
 	transcriptRoot string
+	// configDirNotPassedWarned は「CLAUDE_CONFIG_DIR が pane に届いていない」を1度書いた印である（issue #369。hookinput.go）。
+	configDirNotPassedWarned atomic.Bool
+	// paneEnvOpts は pane へ CLAUDE_CONFIG_DIR を渡すときの予算と間隔である（issue #369。claudeconfigdir.go）。
+	// ゼロ値なら herdr の既定（30秒・500ms）。テストだけが SetPaneEnvOptionsForTest で縮める。
+	paneEnvOpts    herdr.PaneEnvOptions
 	logger         *slog.Logger
 	now            func() time.Time
 	newSessionUUID func() (string, error)
@@ -593,7 +604,7 @@ func New(opts Options) (*Orchestrator, error) {
 	}
 
 	// hook が渡す transcript_path を受け入れる根を決める（外部入力の検査に使う）。
-	transcriptRoot, rootErr := resolveTranscriptRoot(opts.TranscriptRoot)
+	transcriptRoot, rootErr := resolveTranscriptRoot(opts.TranscriptRoot, opts.Config.Claude.ConfigDir)
 	if rootErr != nil {
 		// **起動は止めない。**根が決まらなくても「通常のファイルか」の検査は効く。
 		logger.Warn("transcript の置き場所の根を決められません（置き場所の検査だけを行いません）",
@@ -915,7 +926,7 @@ func (o *Orchestrator) candidateStates() []string {
 		// どちらでも「足さない」が正しい。
 		if len(options) > 0 && o.noteDirectChatMissing() {
 			o.logger.Warn("tracker.direct_chat_state の Status がカンバンにありません（direct chat は使えません。"+
-				"使うなら GitHub の画面で Status の選択肢を1つ足してください。API で足すと設定済みの Status が全部消えます）",
+				"使うなら GitHub の画面で Status の選択肢を1つ足してください。API で足すとき既存の選択肢の id を添えないと、設定済みの Status の値が消えます）",
 				"direct_chat_state", want,
 				"カンバンの選択肢", strings.Join(options, ", "))
 		}

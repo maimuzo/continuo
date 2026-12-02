@@ -16,8 +16,8 @@
 - `docs/plans/continuo_design.md#3-25`（表明を transcript から読む。コメントが無かったらセッションを復元して書かせる）
 - `docs/plans/continuo_design.md#3-34`（候補の絞り込みはサーバ側の検索であり、書いた値の反映が遅れる）
 - `docs/plans/continuo_design.md#3-77`（余裕値の出し方と、投稿するかどうか）
-- `docs/plans/continuo_design.md#3-77b`（担当は assignee で持ち、期限は hold のコメントで持つ）
-- `docs/plans/continuo_design.md#3-77c`（走っている最中の担当の確かめ直しと `recheck_interval_ms`。担当を外された機械は push してはならない）
+- `docs/plans/continuo_design.md#3-77b`（担当は担当continuo の欄で持ち、期限は hold のコメントで持つ。issue #369）
+- `docs/plans/continuo_design.md#3-77c`（就業時間を過ぎて PC を落としたとき・担当continuo を書き換えたとき。走っている最中の担当の確かめ直し（巡回ごとと turn の終わりごと）と引き継ぎ。期限切れで外された continuo は push してはならない）
 - `docs/plans/continuo_design.md#4-1`（誰がどの遷移を起こすか）
 - `docs/plans/continuo_design.md#3-4f`（巡回は、statusline取得の値が届いた知らせでも回す）
 - `docs/plans/continuo_design.md#3-4c`（herdr の workspace の開け閉めは、1つの loop で1つずつ行う。statusline取得の workspace が開いている clone では着手の `worktree.open` が後に回る）
@@ -54,7 +54,7 @@
 
 ```rucm
 USE CASE NAME: issueを1件処理する
-BRIEF DESCRIPTION: 巡回タイマーが巡回を起こす。巡回は statusline取得の値が届いた知らせでも起きる。システムはボードから候補を取り、着手できることを確かめ、入札で担当を決めてから先頭の1件に印を付けて worktree と worker を用意する。システムは既存の身元ファイルを読んでどのセッションで起動するかを決め、復帰つきの起動が完了しなければ会話を捨てて新しいセッションで立て直す。システムは turn を送り、Stop hook で turn の終わりを判定する。システムは turn の終わりごとに、担当が自分のままかを recheck_interval_ms に1回確かめ、transcript の表明を読み、表明の値どおりにボードの Status を書く。システムは取り直した Status が active_states から外れたら、run を終えて worker を止める。システムは切り上げの指示を送った turn の終わりに Status が作業中のままなら、使える値でマージンを切った期間の行き先を決め、Status を failure_state へ戻すか、行き先を待つ印を立てて turn ループを抜ける。
+BRIEF DESCRIPTION: 巡回タイマーが巡回を起こす。巡回は statusline取得の値が届いた知らせでも起きる。システムはボードから候補を取り、着手できることを確かめ、入札で担当を決めてから先頭の1件に印を付けて worktree と worker を用意する。システムは既存の身元ファイルを読んでどのセッションで起動するかを決め、復帰つきの起動が完了しなければ会話を捨てて新しいセッションで立て直す。システムは turn を送り、Stop hook で turn の終わりを判定する。システムは turn の終わりごとに、担当が自分のままかを毎回確かめ、transcript の表明を読み、表明の値どおりにボードの Status を書く。システムは取り直した Status が active_states から外れたら、run を終えて worker を止める。システムは切り上げの指示を送った turn の終わりに Status が作業中のままなら、使える値でマージンを切った期間の行き先を決め、Status を failure_state へ戻すか、行き先を待つ印を立てて turn ループを抜ける。
 PRECONDITION: システムは常駐している。システムはロックファイルの flock を取っている。ボードの Status の選択肢名は設定と一致する。ボードの active_states の Status に issue が1件以上ある。herdr は待ち受けている。
 PRIMARY ACTOR: 巡回タイマー
 SECONDARY ACTORS: GitHub Projects v2、herdr、Claude Code、ほかの機械
@@ -72,7 +72,7 @@ BASIC FLOW:
 8. システムは VALIDATES THAT 先頭の issue の対象リポジトリが Claude Code に信頼登録されている。
 9. システムは VALIDATES THAT 先頭の issue が required_labels をすべて持っている。
 10. システムは VALIDATES THAT 空きスロットが1つ以上ある。
-11. システムは VALIDATES THAT 先頭の issue に担当者がいるか、システムが入札できる枠の余裕を持っている。
+11. システムは VALIDATES THAT 先頭の issue の担当continuo の欄に値があるか、システムが入札できる枠の余裕を持っている。
 12. システムは VALIDATES THAT 先頭の issue の branch を置き場所以外の worktree が使っていない。
 13. システムは VALIDATES THAT 先頭の issue の worktree の置き場所をそのまま使える。
 14. INCLUDE USE CASE issueの担当を入札で決める
@@ -81,7 +81,7 @@ BASIC FLOW:
 17. システムは VALIDATES THAT 入札のあいだに、先頭の issue に別の run の印が付いていない。
 18. システムは先頭の issue に印を付ける。
 19. システムは VALIDATES THAT ID 指定で取り直したボードの issue の Status が active_states に入っている。
-20. システムは VALIDATES THAT この着手がバックオフ明けのやり直しであるか、候補の一覧で担当者だったこの機械の投稿者が、取り直した issue の担当者から外れていない。
+20. システムは VALIDATES THAT この着手がバックオフ明けのやり直しであるか、候補の一覧で担当continuo の欄の値が自分の選択肢だった issue が、取り直しても欄の値が自分の選択肢のままである。
 21. システムは VALIDATES THAT 書く直前に取り直した issue がボードから見えており、かつ Status が running_state を書いてはいけない Status に入っていない。
 22. システムは、書く直前に取り直した Status が running_state でなければ、ボードの issue の Status に running_state の選択肢を書く。
 23. システムは、Status を書き込んだ場合に、Status を動かした記録を issue にコメントする。
@@ -110,8 +110,8 @@ BASIC FLOW:
 46.   システムは settle_ms のあいだ待つ。
 47.   システムは VALIDATES THAT settle_ms のあいだに task-notification で始まる UserPromptSubmit も background_tasks が空でない Stop hook も届かない。
 48.   システムは VALIDATES THAT settle_ms が過ぎた時点の agent_status が working でない。
-49.   システムは、担当を前に確かめてから recheck_interval_ms を過ぎていれば、issue を ID 指定で取り直す。
-50.   システムは VALIDATES THAT 取り直した issue の担当者が、ほかのアカウントだけになっていない。
+49.   システムは、issue を ID 指定で取り直し、担当continuo の欄の値を読む。
+50.   システムは VALIDATES THAT 取り直した issue の担当continuo の欄の値が、ほかの continuo の選択肢になっていない。
 51.   システムは transcript から表明の行を読む。
 52.   システムは、表明の値に遷移先が決まっていれば、ボードの issue の Status に表明の値の遷移先の選択肢を書く。
 53.   システムは Status を動かした記録を issue にコメントする。
@@ -121,7 +121,7 @@ BASIC FLOW:
 57. UNTIL 取り直した issue の Status が active_states に入っていない
 58. システムは、Stop hook が申告したバックグラウンド処理が残っていれば、申告が空になるのを claude.poll_wait_ms まで待つ。
 59. INCLUDE USE CASE runを終えてworkerを止める
-POSTCONDITION: issue の担当者はこの機械の投稿者1人のままである。印は外れている。run を終える段が成果のコメントを確かめられた場合は、issue の Status は表明の値の遷移先の選択肢であり、issue にエージェントが書いたコメントが1件以上あり、herdr の pane は閉じており、issue に Claude Code を閉じた記録のコメントが1件増えている。run を終える段が代替フローで終わった場合は、Status とコメントと pane は、runを終えてworkerを止める の代替フローの事後条件のとおりである。遷移先の選択肢が cleanup.on_states に入っていなければ、worktree と branch は残っている。
+POSTCONDITION: issue の担当continuo の欄はこの continuo の選択肢のままである。印は外れている。run を終える段が成果のコメントを確かめられた場合は、issue の Status は表明の値の遷移先の選択肢であり、issue にエージェントが書いたコメントが1件以上あり、herdr の pane は閉じており、issue に Claude Code を閉じた記録のコメントが1件増えている。run を終える段が代替フローで終わった場合は、Status とコメントと pane は、runを終えてworkerを止める の代替フローの事後条件のとおりである。遷移先の選択肢が cleanup.on_states に入っていなければ、worktree と branch は残っている。
 
 SPECIFIC ALTERNATIVE FLOW 巡回のdispatchの見送り:
 RFS BASIC FLOW 3
@@ -211,22 +211,22 @@ SPECIFIC ALTERNATIVE FLOW 入札で降りた:
 RFS BASIC FLOW 16
 1. システムはこの issue を dispatch の対象から外す。
 2. ABORT
-POSTCONDITION: システムは印を付けていない。システムは issue の Status を書いていない。worktree は作っていない。入札の段が issue に書いたコメントと担当者は、入札の記述の事後条件のとおりである。他の候補の dispatch は続いている。
+POSTCONDITION: システムは印を付けていない。システムは issue の Status を書いていない。worktree は作っていない。入札の段が issue に書いたコメントと担当continuo の欄は、入札の記述の事後条件のとおりである。他の候補の dispatch は続いている。
 
 SPECIFIC ALTERNATIVE FLOW 印の取り損ね:
 RFS BASIC FLOW 17
-1. システムは、この巡回の入札で担当者を書いていれば、書いた担当者を issue から外す。
-2. システムは、担当者を外せた場合に、released の印を先頭に置いたコメントを issue に1件書く。
+1. システムは、この巡回の入札で担当continuo の欄を書いていれば、書いた欄を空に戻す。
+2. システムは、欄を空に戻せた場合に、released の印を先頭に置いたコメントを issue に1件書く。
 3. ABORT
-POSTCONDITION: システムは新しい印を付けていない。issue の Status はボードにある選択肢のままである。worktree は作られていない。担当者を外せなかった場合は、書いた担当者が issue に残っている。他の候補の dispatch は続いている。
+POSTCONDITION: システムは新しい印を付けていない。issue の Status はボードにある選択肢のままである。worktree は作られていない。欄を空に戻せなかった場合は、書いた値が欄に残っている。他の候補の dispatch は続いている。
 
 BOUNDED ALTERNATIVE FLOW 書かずに取りやめる:
 RFS BASIC FLOW 19,20,21
 1. システムは印を外す。
-2. システムは、この着手で担当者を書いており、かつ direct_chat_state へ動かされた issue のやり直しでなければ、書いた担当者を issue から外す。
-3. システムは、担当者を外せた場合に、released の印を先頭に置いたコメントを issue に1件書く。
+2. システムは、この着手で担当continuo の欄を書いており、かつ direct_chat_state へ動かされた issue のやり直しでなければ、書いた欄を空に戻す。
+3. システムは、欄を空に戻せた場合に、released の印を先頭に置いたコメントを issue に1件書く。
 4. ABORT
-POSTCONDITION: issue の Status はボードにある選択肢のままである。システムはこの着手で worktree を作っていない。やり直しの着手では、前の着手で作った worktree が残っている。issue に Status を動かした記録のコメントは付いていない。issue に人間へ引き渡す通知のコメントは付いていない。印は外れている。担当者を外せなかった場合は、書いた担当者が issue に残っている。
+POSTCONDITION: issue の Status はボードにある選択肢のままである。システムはこの着手で worktree を作っていない。やり直しの着手では、前の着手で作った worktree が残っている。issue に Status を動かした記録のコメントは付いていない。issue に人間へ引き渡す通知のコメントは付いていない。印は外れている。欄を空に戻せなかった場合は、書いた値が欄に残っている。
 
 GLOBAL ALTERNATIVE FLOW 壊れたref:
 BRANCH FROM BASIC FLOW 24
@@ -448,14 +448,14 @@ POSTCONDITION: turn 数は増えていない。システムは settle_ms ごと�
 
 SPECIFIC ALTERNATIVE FLOW 担当が移った:
 RFS BASIC FLOW 50
-1. システムは issue のコメントを1件残らず取り直す。
-2. システムは担当が移った先のアカウント名と、この機械の担当を外した released の印が先頭に付いたコメントの中身を記録に残す。
-3. システムは workspace_hooks の after_run を実行しない。
+1. システムは issue のコメントを1件残らず取り直し、いちばん新しい hold と released を読む。
+2. システムは、いちばん新しい hold が自分のもので、それより後に自分を from に持つ released が無ければ、次の turn として commit と push と判断票と続きのコメントを頼む指示を1度だけ送り、その turn の終わりを待つ。
+3. システムはこの turn と push を頼んだ turn の表明を読まず、Status を書かず、workspace_hooks の after_run を実行せず、Claude Code を閉じた記録を issue に書かない。
 4. システムは herdr の pane を閉じる。
-5. システムは Claude Code を閉じた記録を issue に書かない。
-6. システムは印を外す。
+5. システムは、push 済みで手元に変更が無ければ worktree を片付け、from に自分の ULID と push した先端の hash と worktree を片付けたかを書いた released の印のコメントを issue に1件書く。
+6. システムは印を外し、run の登録から外す。
 7. ABORT
-POSTCONDITION: issue の担当者はこの機械の投稿者ではない。この機械は branch へ1バイトも push していない。システムはこの turn の表明を読んでいない。issue の Status は running_state の選択肢のままである。herdr の pane は閉じている。issue に Claude Code を閉じた記録のコメントは増えていない。印は外れている。worktree は残っている。
+POSTCONDITION: issue の担当continuo の欄はこの continuo の選択肢ではない。いちばん新しい hold が自分のものだった場合は、エージェントが branch へ push し、続きのコメントを issue に書いている。期限切れで外されていた場合は、この continuo は push を頼んでいない。システムは表明を読んでいない。issue の Status は running_state の選択肢のままである。herdr の pane は閉じている。issue に Claude Code を閉じた記録のコメントは増えていない。issue に released のコメントが1件増えている。印は外れている。手元に変更が残っていれば worktree は残っている。
 
 GLOBAL ALTERNATIVE FLOW 既に同じStatus:
 BRANCH FROM BASIC FLOW 52
@@ -486,7 +486,7 @@ RFS BASIC FLOW 56
 7.   システムは Claude Code に次の turn を送らずに turn ループを抜ける。
 8. ENDIF
 9. ABORT
-POSTCONDITION: 行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、issue に理由のコメントが1件あり、issue の担当者はこの機械の投稿者のままであり、herdr の pane は閉じていて、印は外れている。行き先を待つ場合は、issue の Status は running_state の選択肢のままであり、run に行き先を待つ印が立っていて、herdr の pane は開いたままで、印は残っている。担当を外すかは巡回の手放しが決める。どちらの場合も worktree は残っている。
+POSTCONDITION: 行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、issue に理由のコメントが1件あり、issue の担当continuo の欄はこの continuo の選択肢のままであり、herdr の pane は閉じていて、印は外れている。行き先を待つ場合は、issue の Status は running_state の選択肢のままであり、run に行き先を待つ印が立っていて、herdr の pane は開いたままで、印は残っている。担当を外すかは巡回の手放しが決める。どちらの場合も worktree は残っている。
 ```
 
 ## 段は名前で指す
@@ -497,7 +497,7 @@ POSTCONDITION: 行き先が Blocked だった場合は、issue の Status は fa
 
 ## 担当を決めるのは、印を付けるより前である
 
-**言いたいこと。**同じボードを複数の機械が見張るので、**着手してよいのは担当者になった1台だけである。**
+**言いたいこと。**同じボードを複数の機械が見張るので、**着手してよいのは担当continuo の欄の値が自分の選択肢の continuo だけである。**
 だから「担当を入札で決める」の段（`INCLUDE USE CASE issueの担当を入札で決める`）を、
 **「印を付ける」より前に置く**（設計 [3-77b](../../../plans/continuo_design.md)）。
 
@@ -521,23 +521,18 @@ POSTCONDITION: 行き先が Blocked だった場合は、issue の Status は fa
 
 ## 走っている最中も、担当が自分のままかを確かめる
 
-**言いたいこと。**担当者の最後の進捗報告から `idle_timeout_ms`（既定18時間）が過ぎると、
-**ほかの機械がこの issue の担当を外して拾い直す**（設計 [3-77c](../../../plans/continuo_design.md)）。
-**外された機械は、その branch へ push してはならない。**
+**言いたいこと。**担当が移る道は2つある。人間が担当continuo の欄を別の continuo へ書き換えたときと、
+いちばん新しい hold とそれより後の最後の進捗報告から `idle_timeout_ms`（既定18時間）が過ぎて、
+**ほかの continuo が欄を空にして拾い直した**ときである（設計 [3-77c](../../../plans/continuo_design.md)）。
+**人間が書き換えたときは、前の担当が push してから手放す。期限切れで外されたときは、push してはならない**（新しい担当が既に始めているため）。
 
 | いつ確かめるか | どうやって | 担当が移っていたら |
 | --- | --- | --- |
-| **turn の終わりごと**（`recheck_interval_ms` を過ぎていれば） | issue を ID 指定で取り直し、担当者を読む | `担当が移った` へ入り、**その turn の終わりで止まる** |
-| 作業を再開するとき | 同じく担当者を読む | 着手の対象から外す（`夜に機械を落として翌朝に担当を続ける`） |
+| **巡回ごと**（既定30秒）と**turn の終わりごと** | run の issue の担当continuo の欄の値と、いちばん新しい hold と released を読む | run に引き継ぎの印を付け、`担当が移った` へ入り、**その turn の終わりで止まる**。いちばん新しい hold が自分のもので released が付いていなければ、push を頼む turn を1度送ってから手放す |
+| 作業を再開するとき | 同じく担当continuo の欄を読む | 着手の対象から外す（`夜に機械を落として翌朝に担当を続ける`） |
 
-**既定は1時間である。**
-
-```yaml
-tracker:
-  provider:
-    handoff:
-      recheck_interval_ms: 3600000   # 走っている最中に担当を確かめ直す間隔。既定は1時間
-```
+**確かめる間隔の設定は無い**（issue #369 で `tracker.provider.handoff.recheck_interval_ms` を消した。巡回で読む値をそのまま使うので、余分な読み取りは増えない）。
+**push を頼む turn は `agent.max_dispatch_turns` に数えない。**その turn の終わりでも表明を読まず、Status を書かず、after_run を走らせない。
 
 **turn の途中では止めない。**Claude Code は turn の途中で止められないので、
 **止められる場所は turn の終わりしかない。**だから確かめる段も turn の終わりに置く。
@@ -545,15 +540,15 @@ tracker:
 `handoffLostOnTurnEnd` を `readSignals` より先に呼ぶ）。**担当が移っていたら、その turn の表明は読まず、
 Status も書かない。**
 
-**判定に使うのは担当者だけである**（`internal/orchestrator/handoff.go` の `verifyHandoff`）。
-担当者が1人もいないときと、issue を取り直せなかったときは、止めない。
+**判定に使うのは担当continuo の欄と、いちばん新しい hold と released だけである**（`internal/orchestrator/handoff.go` の `verifyHandoff`）。
+欄が空でいちばん新しい hold が自分のもので released が付いていないときと、issue を取り直せなかったときは、止めない。
 **コメントを読むのは、担当が移ったと決まったあとである。**外された記録をログへ残すためだけに読む。
 
 **`担当が移った` は `workspace_hooks.after_run` を実行しない**（`stopHandoffLostClaimed`）。
 `after_run` は利用者が書いた任意のコマンドで、`git push` を書いている人がいる。
-担当を外された機械が push すると、新しい担当の機械が書いた続きと衝突する。
-**だから branch へは1バイトも push されない。**push していない変更は remote に載らないが、
-**worktree は1バイトも消さない。**取り出せる唯一の場所が、その機械のディスクだからである。
+**push は、いちばん新しい hold が自分のもので released が付いていないときにだけ、エージェントに頼む**（新しい担当は前の担当の released を待ってから着手するので、ぶつからない）。
+期限切れで外されたときは、新しい担当が既に始めているので push を頼まない。
+**push していない変更が残る worktree は消さない。**取り出せる唯一の場所が、その機械のディスクだからである。released に branch と短い hash を書く。
 
 ## 着手の段と、落ちたときに外側へ残るもの
 
@@ -564,7 +559,7 @@ Status も書かない。**
 | 落ちた段 | 外側に残るもの | 次の巡回でどうなるか |
 | --- | --- | --- |
 | 「別の run の印を見る」から「worktree の置き場所を見る」まで | 何も残らない | issue はボードにある Status のままなので、直せばまた候補に上がる |
-| 「担当を入札で決める」 | 入札のコメントと、勝ったときの担当者と hold のコメント | 勝てば次の段へ進む。負ければ担当者を書かないので、次の巡回で入札がやり直される |
+| 「担当を入札で決める」 | 入札のコメントと、勝ったときの担当continuo の欄と hold のコメント | 勝てば次の段へ進む。負ければ担当continuo の欄を書かないので、次の巡回で入札がやり直される |
 | 「印を付ける」の直後 | 何も残らない | issue は dispatch_state のままなので候補に上がる |
 | 「running_state を書く」の直後 | ボードの Status だけ | running_state は active_states に入るので候補に上がる |
 | 「running_state を書いた記録をコメントする」の直後 | Status と、動かした記録のコメント | 同上。記録が残るので、誰がいつ動かしたかは追える |
@@ -766,17 +761,17 @@ after_run と pane を閉じる段を、フローの中に自分で持つ。
 | 失敗の回数を見る | 失敗の回数が max_retries を超えていないか | 人間が Status を動かすまで拾わない |
 | 信頼登録を見る | 対象リポジトリが Claude Code に信頼登録されているか | その issue だけ飛ばす。コメントはリポジトリにつき1件だけ書く |
 | required_labels を見る | required_labels をすべて持っているか | その issue だけ飛ばす。ボードへは1バイトも書かない |
-| 枠の余裕を見る | 担当者のいない issue について、入札できる枠の余裕があるか（空きスロットの検査のあと） | その issue だけ飛ばす。理由は巡回につき1回だけ記録に残す。担当者のいる issue は通す |
+| 枠の余裕を見る | 担当continuo の欄が空の issue について、入札できる枠の余裕があるか（空きスロットの検査のあと） | その issue だけ飛ばす。理由は巡回につき1回だけ記録に残す。担当continuo の欄に値がある issue は通す |
 | branch の使われ方を見る | その branch を置き場所以外の worktree が使っていないか | Status を1バイトも書かずに飛ばす |
 | worktree の置き場所を見る | 目的のパスに実体があるのに git の登録が無いか。別の branch を出しているか。どの branch にも載っていないか | Status を1バイトも書かずに飛ばす |
 
 **空きスロットの検査は、required_labels の検査と枠の余裕の検査のあいだにある。**落ちたら、その issue だけでなく残りの候補も飛ばす。
 
 **枠の余裕の検査を、入札の記述ではなくこちらに置いた理由。**判定そのものは入札と同じ（`handoff.Evaluate`）だが、
-`dispatchCandidates` はこれを `preflight` より前で見る。**担当者がいなくて枠に余裕が無い issue は、
+`dispatchCandidates` はこれを `preflight` より前で見る。**担当continuo の欄が空で枠に余裕が無い issue は、
 branch の検査も置き場所の検査も通らずに落ちる。**入札の段（`INCLUDE USE CASE issueの担当を入札で決める`）は
 その2つの検査のあとにあるので、入札の側に書くと、通っていない検査を通ったことになる。
-担当者のいる issue を通すのは、期限切れの担当を外す経路と、再起動のあとの拾い直しが、入札の段の中にあるためである。
+担当continuo の欄に値がある issue を通すのは、期限切れの担当を外す経路と、再起動のあとの拾い直しが、入札の段の中にあるためである。
 
 **信頼登録の検査の結果は3通りある**（代替フロー `未信頼のリポジトリ` の中。終わり方はどれも「その issue を飛ばす」である）。
 
@@ -813,17 +808,17 @@ worktree の置き場所を決められない場合と、置き場所が `worksp
 | 分岐元の段 | 何を見たか |
 | --- | --- |
 | 取り直した Status が active_states か見る | ID 指定で取り直した Status が `active_states` に無い。取り直しが失敗した。item が見えない |
-| 取り直した担当者を見る | 候補の写しでは自分が担当だったのに、取り直したら担当者にいない。**バックオフ明けのやり直しでは見ない** |
+| 取り直した担当continuo の欄を見る | 候補の写しでは自分が担当だったのに、取り直したら欄の値が自分の選択肢でない。**バックオフ明けのやり直しでは見ない** |
 | 書く直前の取り直しを見る | `UpdateStatus` が書く直前に取り直したら、item が見えないか、書いてはいけない Status（`terminal_states`・`failure_state`・`dispatch_state`・`direct_chat_state`・表明の遷移先）に入っていた |
 
-**担当者の消し戻しには、段にしていない分岐がある。**
+**担当continuo の欄の消し戻しには、段にしていない分岐がある。**
 
 | 何が起きたか | 実装がすること |
 | --- | --- |
-| この着手で担当者を書いていない（もともと自分が担当だった） | 消し戻さない |
+| この着手で担当continuo の欄を書いていない（もともと自分が担当だった） | 消し戻さない |
 | やり直しで、取り直した Status が `direct_chat_state` だった | 消し戻さない。released も書かない。人間が担当のまま引き取ったので、次の巡回で direct chat の用意が pane を作る |
-| 担当者を外せた | released の印を先頭に置いたコメントを1件書く。コメントを書けなくても、警告を残して終える |
-| 担当者を外せなかった。gh の持ち主を取れなかった | 警告を記録に残す。担当者は issue に残る |
+| 担当continuo の欄を空に戻せた | released の印を先頭に置いたコメントを1件書く。コメントを書けなくても、警告を残して終える |
+| 担当continuo の欄を空にできなかった。gh の持ち主を取れなかった | 警告を記録に残す。書いた値は欄に残る |
 
 **`印の取り損ね` も同じ消し戻しを通る。**入札のあいだに同じ issue へ別の run の印が付いた場合で、印を付けていないので、外す印が無い。
 
@@ -906,7 +901,7 @@ loose を消した瞬間に packed 側が有効になり、**やり直しはそ�
 | 順 | 段 | 実装 |
 | --- | --- | --- |
 | 0 | 人間が引き取っていないかを見る（引き取っていたら、表明を読まずに turn ループを終える） | `handleTurnEnd` の先頭 |
-| 1 | 担当が自分のままかを確かめる（`recheck_interval_ms` に1回） | `handoffLostOnTurnEnd` |
+| 1 | 担当が自分のままかを確かめる（毎回。引き継ぎの印が付いていれば表明を読まない） | `handoffLostOnTurnEnd` |
 | 2 | transcript から表明の行を読む | `readSignals` |
 | 3 | 表明の値に遷移先が決まっていれば、Status を書く | `applySignals` |
 | 4 | 書き込んだなら、動かした記録をコメントする | `postStatusMove` |
@@ -1077,7 +1072,7 @@ rucm ブロックには入口を足していない。基本フローの段のう
 | 信頼登録を見る、branch の使われ方を見る、worktree の置き場所を見る | **通る**（`preflight`） |
 | 担当を入札で決める、印を付ける | **通らない** |
 | 取り直した Status が active_states か見る | 通る |
-| 取り直した担当者を見る | **通らない**（やり直しでは見ない） |
+| 取り直した担当continuo の欄を見る | **通らない**（やり直しでは見ない） |
 | 書く直前の取り直しを見る 以降 | 通る。worktree は再利用し、身元ファイルの引き継いだ回数を1つ増やす。送るのは1回目の本文である |
 
 **検査に落ちたやり直しは、何もせずに戻る。**バックオフの期限は過去の値のまま残るので、同じ巡回の停滞の検知が、
@@ -1093,7 +1088,7 @@ rucm ブロックには入口を足していない。基本フローの段のう
 **Claude Code を起動した pane を閉じた段のあとには、「Claude Code を閉じました」のコメント（1行目が `<!-- continuo:closed -->`）を1件書く段を置いた**（設計 3-85c）。
 次に Claude Code を起動するとき、この記録より後に人間が書いたコメントを最初のメッセージに付けて渡すための境目である。
 **書くのは、relay が有効なとき（既定の `auto` で、`agent.relay_trusted_comments` が真で、`self_marker` が空でない）だけである。**
-記述を読みやすくするため、各段にはこの条件を書いていない。**担当者が他人のアカウントのとき・pane を閉じ損ねたときも書かない。**
+記述を読みやすくするため、各段にはこの条件を書いていない。**担当continuo の欄の値がほかの continuo の選択肢のとき・pane を閉じ損ねたときも書かない。**
 **draft issue にも書かない**（コメントできない。`internal/orchestrator/relay.go` の `recordWorkerClosed`）。
 
 | 閉じ方 | 記録 |
@@ -1117,7 +1112,7 @@ flowchart TD
     BS8{"8 先頭の issue の対象リポジトリが Claude Code に信頼登録されている"}
     BS9{"9 先頭の issue が required_labels をすべて持っている"}
     BS10{"10 空きスロットが1つ以上ある"}
-    BS11{"11 先頭の issue に担当者がいるか、システムが入札できる枠の余裕を持っている"}
+    BS11{"11 先頭の issue の担当continuo の欄に値があるか、システムが入札できる枠の余裕を持っている"}
     BS12{"12 先頭の issue の branch を置き場所以外の worktree が使っていない"}
     BS13{"13 先頭の issue の worktree の置き場所をそのまま使える"}
     BS14[["14 INCLUDE USE CASE issueの担当を入札で決める"]]
@@ -1126,7 +1121,7 @@ flowchart TD
     BS17{"17 入札のあいだに、先頭の issue に別の run の印が付いていない"}
     BS18["18 システムは先頭の issue に印を付ける"]
     BS19{"19 ID 指定で取り直したボードの issue の Status が active_states に入っている"}
-    BS20{"20 この着手がバックオフ明けのやり直しであるか、候補の一覧で担当者だったこの機械の投稿者が、取り直した issue の担当者から外れていない"}
+    BS20{"20 この着手がバックオフ明けのやり直しであるか、候補の一覧で担当continuo の欄の値が自分の選択肢だった issue が、取り直しても欄の値が自分の選択肢のままである"}
     BS21{"21 書く直前に取り直した issue がボードから見えており、かつ Status が running_state を書いてはいけない Status に入っていない"}
     BS22["22 システムは、書く直前に取り直した Status が running_state でなければ、ボードの issue の Status に running_state の選択肢を書く"]
     BS23["23 システムは、Status を書き込んだ場合に、Status を動かした記録を issue にコメントする"]
@@ -1154,8 +1149,8 @@ flowchart TD
     BS46["46 システムは settle_ms のあいだ待つ"]
     BS47{"47 settle_ms のあいだに task-notification で始まる UserPromptSubmit も background_tasks が空でない Stop hook も届かない"}
     BS48{"48 settle_ms が過ぎた時点の agent_status が working でない"}
-    BS49["49 システムは、担当を前に確かめてから recheck_interval_ms を過ぎていれば、issue を ID 指定で取り直す"]
-    BS50{"50 取り直した issue の担当者が、ほかのアカウントだけになっていない"}
+    BS49["49 システムは、issue を ID 指定で取り直し、担当continuo の欄の値を読む"]
+    BS50{"50 取り直した issue の担当continuo の欄の値が、ほかの continuo の選択肢になっていない"}
     BS51["51 システムは transcript から表明の行を読む"]
     BS52["52 システムは、表明の値に遷移先が決まっていれば、ボードの issue の Status に表明の値の遷移先の選択肢を書く"]
     BS53["53 システムは Status を動かした記録を issue にコメントする"]
@@ -1203,12 +1198,12 @@ flowchart TD
     A12S2(["入札での巡回の打ち切り 2 ABORT"])
     A13S1["入札で降りた 1 システムはこの issue を dispatch の対象から外す"]
     A13S2(["入札で降りた 2 ABORT"])
-    A14S1["印の取り損ね 1 システムは、この巡回の入札で担当者を書いていれば、書いた担当者を issue から外す"]
-    A14S2["印の取り損ね 2 システムは、担当者を外せた場合に、released の印を先頭に置いたコメントを issue に1件書く"]
+    A14S1["印の取り損ね 1 システムは、この巡回の入札で担当continuo の欄を書いていれば、書いた欄を空に戻す"]
+    A14S2["印の取り損ね 2 システムは、欄を空に戻せた場合に、released の印を先頭に置いたコメントを issue に1件書く"]
     A14S3(["印の取り損ね 3 ABORT"])
     A15S1["書かずに取りやめる 1 システムは印を外す"]
-    A15S2["書かずに取りやめる 2 システムは、この着手で担当者を書いており、かつ direct_chat_state へ動かされた issue のやり直しでなければ、書いた担当者を issue から外す"]
-    A15S3["書かずに取りやめる 3 システムは、担当者を外せた場合に、released の印を先頭に置いたコメントを issue に1件書く"]
+    A15S2["書かずに取りやめる 2 システムは、この着手で担当continuo の欄を書いており、かつ direct_chat_state へ動かされた issue のやり直しでなければ、書いた欄を空に戻す"]
+    A15S3["書かずに取りやめる 3 システムは、欄を空に戻せた場合に、released の印を先頭に置いたコメントを issue に1件書く"]
     A15S4(["書かずに取りやめる 4 ABORT"])
     A16S1{"壊れたref 1 壊れた ref が branch_template の接頭辞で始まり refs/heads の下の通常のファイルであり中身が ref として読めない"}
     A16S2["壊れたref 2 システムは壊れた ref のファイルを1つ消す"]
@@ -1324,12 +1319,12 @@ flowchart TD
     A38S2["turnの継続 2 RESUME STEP 44"]
     A39S1["書き直しの待ち 1 システムは受けた空の Stop hook を turn の終わりとして扱わない"]
     A39S2["書き直しの待ち 2 RESUME STEP 46"]
-    A40S1["担当が移った 1 システムは issue のコメントを1件残らず取り直す"]
-    A40S2["担当が移った 2 システムは担当が移った先のアカウント名と、この機械の担当を外した released の印が先頭に付いたコメントの中身を記録に残す"]
-    A40S3["担当が移った 3 システムは workspace_hooks の after_run を実行しない"]
+    A40S1["担当が移った 1 システムは issue のコメントを1件残らず取り直し、いちばん新しい hold と released を読む"]
+    A40S2["担当が移った 2 システムは、いちばん新しい hold が自分のもので、それより後に自分を from に持つ released が無ければ、次の turn として commit と push と判断票と続きのコメントを頼む指示を1度だけ送り、その turn の終わりを待つ"]
+    A40S3["担当が移った 3 システムはこの turn と push を頼んだ turn の表明を読まず、Status を書かず、workspace_hooks の after_run を実行せず、Claude Code を閉じた記録を issue に書かない"]
     A40S4["担当が移った 4 システムは herdr の pane を閉じる"]
-    A40S5["担当が移った 5 システムは Claude Code を閉じた記録を issue に書かない"]
-    A40S6["担当が移った 6 システムは印を外す"]
+    A40S5["担当が移った 5 システムは、push 済みで手元に変更が無ければ worktree を片付け、from に自分の ULID と push した先端の hash と worktree を片付けたかを書いた released の印のコメントを issue に1件書く"]
+    A40S6["担当が移った 6 システムは印を外し、run の登録から外す"]
     A40S7(["担当が移った 7 ABORT"])
     A41S1["既に同じStatus 1 システムはボードへ書き込まない"]
     A41S2["既に同じStatus 2 RESUME STEP 54"]
@@ -1639,30 +1634,30 @@ sequenceDiagram
         alt 空きスロットがない
             Note over S: ABORT この巡回では残りの候補を1件も dispatch しない
         else 空きスロットがある
-            S->>S: 担当者がいるか、入札できる枠の余裕があることを検証する
+            S->>S: 担当continuo の欄に値があるか、入札できる枠の余裕があることを検証する
             S->>S: branch の使われ方と worktree の置き場所を検証する
-            alt 担当者がおらず枠の余裕も無い、branch が使われている、または置き場所を使えない
+            alt 担当continuo の欄が空で枠の余裕も無い、branch が使われている、または置き場所を使えない
                 Note over S: ABORT ボードへは1バイトも書かない
             else 着手できる
                 Note over S,GH: INCLUDE USE CASE issueの担当を入札で決める
                 S->>GH: 入札の印を付けたコメントの投稿を要求する
                 M->>GH: ほかの機械も入札の印を付けたコメントを投稿する
-                S->>GH: 勝ったときの担当者への追加と hold の印を付けたコメントの投稿を要求する
+                S->>GH: 勝ったときの担当continuo の欄の書き込みと hold の印を付けたコメントの投稿を要求する
                 alt 入札の段がコメントの読み取りの上限に達した
                     Note over S: ABORT この巡回では残りの候補を見ない
                 else 入札の段がこの issue から降りた
                     Note over S: ABORT この issue だけ飛ばす。印は付けない
                 end
                 alt 入札のあいだに別の run の印が付いている
-                    S->>GH: 入札で書いた担当者の取り外しと、released のコメントの投稿を要求する
+                    S->>GH: 入札で書いた担当continuo の欄の消し戻しと、released のコメントの投稿を要求する
                     Note over S: ABORT 印は付けない
                 end
                 S->>S: 先頭の issue に印を付ける
                 S->>GH: issue の ID 指定での取り直しを要求する
-                GH-->>S: いまの Status と担当者を応答する
-                alt Status が active_states に無い、この機械が担当者から外れている、または書く直前の取り直しで断られる
+                GH-->>S: いまの Status と担当continuo の欄の値を応答する
+                alt Status が active_states に無い、担当continuo の欄の値が自分の選択肢でない、または書く直前の取り直しで断られる
                     S->>S: 印を外す
-                    S->>GH: この着手で書いた担当者の取り外しと、released のコメントの投稿を要求する
+                    S->>GH: この着手で書いた担当continuo の欄の消し戻しと、released のコメントの投稿を要求する
                     Note over S: ABORT Status は書かない。worktree は作らない
                 else 書いてよい
                     S->>GH: Status への running_state の書き込みを要求する
@@ -1750,9 +1745,9 @@ sequenceDiagram
                         else settle_ms のあとも agent_status が working である
                             Note over S: RESUME STEP 46 書き直しを待つ。working でなくなれば turn の終わりとして進む
                         else turn が終わっている
-                            S->>GH: recheck_interval_ms を過ぎていれば issue の取り直しを要求する
-                            GH-->>S: 担当者を応答する
-                            alt 担当者がほかのアカウントだけになっている
+                            S->>GH: issue の取り直しを要求する
+                            GH-->>S: 担当continuo の欄の値を応答する
+                            alt 担当continuo の欄の値がほかの continuo の選択肢になっている
                                 S->>H: pane の close を要求する
                                 Note over S: ABORT 表明を読まない。after_run を実行しない。閉じた記録を書かない
                             end
@@ -1771,7 +1766,7 @@ sequenceDiagram
                             else Status が作業中のままで、切り上げの指示を送った turn で、Claude Code が動け、マージンを切った期間がある
                                 alt 行き先が Blocked
                                     S->>GH: Status への failure_state の書き込みと、理由のコメントの投稿を要求する
-                                    Note over S: ABORT INCLUDE USE CASE runを終えてworkerを止める。担当者は残す
+                                    Note over S: ABORT INCLUDE USE CASE runを終えてworkerを止める。担当continuo の欄は残す
                                 else 行き先を待つ
                                     S->>S: 行き先を待つ印を立てる
                                     Note over S: ABORT 次の turn を送らずに turn ループを抜ける。行き先は巡回が引き直す

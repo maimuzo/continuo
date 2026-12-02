@@ -130,7 +130,7 @@ POSTCONDITION: issue の Status は failure_state の選択肢である。issue 
 | `after_run` が失敗した | 警告を記録に残して次の段へ進む | `runAfterRunOK` |
 | pane を閉じ損ねた | 警告を記録に残す。閉じた記録を書かない。保留していた記録も捨てる。印は外す | `stopWorker`、`settleClosedRecord` |
 | 閉じようとした pane が既に無かった | 閉じたものとして扱い、閉じた記録を書く | `stopWorker`、`paneAlreadyGone` |
-| relay が無効である。issue が draft issue である。担当者がほかのアカウント1人である | 閉じた記録を書かない | `recordWorkerClosed` |
+| relay が無効である。issue が draft issue である。担当continuo の欄の値がほかの continuo の選択肢である | 閉じた記録を書かない | `recordWorkerClosed` |
 | issue のコメントを読めなかった | 書かれていないものとして扱い、`コメントの取り戻し` へ進む | `hasRunComment` |
 | 人間へ渡す3本のフロー（`復元の断念`・`取り戻しの復帰の失敗`・`コメントの取り戻しの失敗`）の「failure_state を書く」で、取り直した Status が `terminal_states` か `tracker.direct_chat_state` に入っている | Status を書かない。引き渡しの通知からあとの段はそのまま続く（`完了` で終える run の成果の報告が無かった場合がこれである） | `failCommentRecovery`、`protectedStates` |
 | 同じ3本のフローの「failure_state を書く」で、Status が既に `failure_state` である（打ち切りや上限で先に落としてある） | 書き込みを省く | `UpdateStatus` |

@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/i18n"
 )
 
 // ClaudeConfigFileName は Claude Code が信頼済みフォルダを記録しているファイルの名前である。
-// ホームディレクトリの直下に置かれる。**読むだけで、絶対に書き換えない**（4-3）。
-const ClaudeConfigFileName = ".claude.json"
+// 既定ではホームディレクトリの直下に置かれ、`claude.config_dir` を書いた continuo ではその中を読む
+// （issue #369。claudedir.ConfigFile）。**読むだけで、絶対に書き換えない**（4-3）。
+const ClaudeConfigFileName = claudedir.ConfigFileName
 
 // trustCheckTimeout は信頼の判定が外部コマンド（ghq / git）を待つ上限である。
 //
@@ -79,7 +81,20 @@ func (m *Manager) CheckTrust(owner, repo string) (bool, string, error) {
 			GhqListTarget(m.cfg.Tracker.Provider.Host, owner, repo)), nil
 	}
 
-	return CheckTrustForClonePath(clonePath, m.homeDir)
+	return CheckTrustForClonePath(clonePath, m.claudeConfigPath())
+}
+
+// claudeConfigPath は、この Manager が信頼の判定に読む `.claude.json` の絶対パスを返す（issue #369）。
+//
+// **`claude.config_dir` を書いていれば `<config_dir>/.claude.json`、書いていなければいまどおり
+// `<ホーム>/.claude.json`**（claudedir.ConfigFile）。ホームは New が決めたもの（`Options.HomeDir`）を使う。
+func (m *Manager) claudeConfigPath() string {
+	path, err := claudedir.ConfigFile(m.cfg.Claude.ConfigDir, m.homeDir)
+	if err != nil {
+		// **ここへは来ない。**m.homeDir は New が必ず埋めている（空なら New が誤りで止まる）。
+		return filepath.Join(m.homeDir, ClaudeConfigFileName)
+	}
+	return path
 }
 
 // TrustedClonePath は、そのリポジトリの手元の clone が Claude Code に信頼されていれば、
@@ -103,7 +118,7 @@ func (m *Manager) TrustedClonePath(owner, repo string) (string, error) {
 	if clonePath == "" {
 		return "", nil
 	}
-	trusted, _, err := CheckTrustForClonePath(clonePath, m.homeDir)
+	trusted, _, err := CheckTrustForClonePath(clonePath, m.claudeConfigPath())
 	if err != nil {
 		return "", err
 	}
@@ -127,12 +142,13 @@ func (m *Manager) TrustedClonePath(owner, repo string) (string, error) {
 // worktree のパスでは必ず「未承認」になる（1-2 の実測）。
 //
 // clonePath: clone の絶対パス（`ghq list -p -e` が返した値）。
-// homeDir: `~/.claude.json` を探すホームディレクトリ。
+// configPath: 読む `.claude.json` の絶対パス（claudedir.ConfigFile で決める。issue #369 でホームから
+// ファイルのパスへ替えた。`claude.config_dir` を書いた continuo ではその中のファイルを読むため）。
 // 戻り値の1つ目: 信頼登録されていれば true。
 // 戻り値の2つ目: 人間に見せる理由。信頼済みのときは鍵に使ったパスを書く。
 // 戻り値の3つ目: git を実行できない・`~/.claude.json` を読めない・JSON として解析できない
 // 場合のエラー（判定できなかったことを表す）。
-func CheckTrustForClonePath(clonePath, homeDir string) (bool, string, error) {
+func CheckTrustForClonePath(clonePath, configPath string) (bool, string, error) {
 	// **上限を置く。**CheckTrust と同じ理由である（固まると呼び出し側ごと止まる）。
 	ctx, cancel := context.WithTimeout(context.Background(), trustCheckTimeout)
 	defer cancel()
@@ -143,7 +159,6 @@ func CheckTrustForClonePath(clonePath, homeDir string) (bool, string, error) {
 			i18n.KeyWorkspaceCheckTrustForClonePathToplevelFailed, clonePath, err)
 	}
 
-	configPath := filepath.Join(homeDir, ClaudeConfigFileName)
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

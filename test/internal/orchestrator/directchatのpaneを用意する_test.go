@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "cb9e3a2126768e664dc07a5ab28e8820f532913db058968b55dba9865cd90fc5", "SOURCE": "docs/spec/usecases/particular_case/directchatのpaneを用意する.cfg.json"}
+// {"RUCM-CFG-SHA256": "21ca7357a90ffa05f46141ea01d142239b6e0c0155f281e042f1db0ce7fc7030", "SOURCE": "docs/spec/usecases/particular_case/directchatのpaneを用意する.cfg.json"}
 //
 // **ユースケース記述「directchatのpaneを用意する」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

@@ -253,6 +253,20 @@ func TestWorkspaceCreate_cwdとlabelとfocusを送りroot_paneのIDを読む(t *
 // 閉じ残しを「別の workspace」と見なして閉じずに一覧から外してしまう）。
 // 与える情報: なし。
 // 成功条件: herdr.StatuslineFetchLabel が "continuo statusline fetch" であること。
+// 目的: statusline取得の label に ULID を足す関数が、`continuo statusline fetch <ULID>` を返し、ULID が空なら
+// 固定の文字列のままにすることを確かめる（issue #369。閉じ残しの片付けが自分の label だけを見るため）。
+// 与える情報: ULID と空文字。
+// 成功条件: 前者は `continuo statusline fetch 01JF3Z8Q4W5N6P7R8S9T0V1X2Y`、後者は StatuslineFetchLabel であること。
+func TestStatuslineFetchLabelFor_ULIDを後ろに足す(t *testing.T) {
+	const ulid = "01JF3Z8Q4W5N6P7R8S9T0V1X2Y"
+	if got := herdr.StatuslineFetchLabelFor(ulid); got != "continuo statusline fetch "+ulid {
+		t.Fatalf("StatuslineFetchLabelFor(%q) = %q", ulid, got)
+	}
+	if got := herdr.StatuslineFetchLabelFor(""); got != herdr.StatuslineFetchLabel {
+		t.Fatalf("StatuslineFetchLabelFor(\"\") = %q, want %q", got, herdr.StatuslineFetchLabel)
+	}
+}
+
 func TestStatuslineFetchLabel_固定の文字列である(t *testing.T) {
 	if herdr.StatuslineFetchLabel != "continuo statusline fetch" {
 		t.Fatalf("StatuslineFetchLabel = %q, want %q", herdr.StatuslineFetchLabel, "continuo statusline fetch")

@@ -47,6 +47,10 @@ type OrphanBranchSweepRequest struct {
 //     （全部の branch が対象になってしまう）
 //   - その branch をチェックアウトしている worktree が無いこと
 //   - KeepBranches に入っていないこと（＝実行中の issue が無いこと）
+//   - **この continuo の控え（`.continuo_state/branches.json`。branches.go）に在ること**（issue #369）。
+//     同じ機械の別の continuo も同じ clone を使うので、接頭辞だけで選ぶと、その continuo の
+//     まだ push していない branch を消す。**控えを読めなければ、そのリポジトリでは1本も消さない。**
+//     控えを持たない Manager（テストと `continuo doctor`）は、この条件を見ない
 //
 // **消す前に SHA をログへ残す。**削除は `git branch -D`（マージ状態を見ない強制削除）なので、
 // 未 push の commit が載ったままの branch も消える。ログの `restore` に、そのまま実行すれば
@@ -163,9 +167,26 @@ func (m *Manager) sweepRepoBranches(ctx context.Context, repoDir, prefix string,
 		inWorktree[name] = true
 	}
 
+	// **控えに在るものだけを消す**（issue #369）。控えを持たない Manager では recorded は nil で、見ない。
+	var recorded map[string]bool
+	if m.TracksBranches() {
+		recorded, err = m.recordedBranchSet(repoDir)
+		if err != nil {
+			m.logger.Warn("branch の控え（branches.json）を読めないので、このリポジトリの孤児 branch は消しません",
+				"repo", repoDir, "error", err)
+			return nil
+		}
+	}
+	var foreign []string
+
 	var deleted []string
 	for _, raw := range branches {
 		if !strings.HasPrefix(raw, prefix) || inWorktree[raw] || keep[raw] {
+			continue
+		}
+		if recorded != nil && !recorded[raw] {
+			// **この continuo が作った branch ではない**（同じ clone を使う別の continuo か、前の版のもの）。消さない。
+			foreign = append(foreign, raw)
 			continue
 		}
 		// **正規化で変わる名前は消さない。**continuo が書いた値なら正規化を通しても
@@ -193,8 +214,15 @@ func (m *Manager) sweepRepoBranches(ctx context.Context, repoDir, prefix string,
 			"repo", repoDir, "branch", raw, "sha", tip,
 			"restore", "git -C "+repoDir+" branch "+raw+" "+tip)
 		deleted = append(deleted, repoDir+": "+raw)
+		if recorded != nil {
+			m.forgetDeletedBranch(repoDir, raw)
+		}
 	}
-	deleted = append(deleted, m.sweepBrokenRefs(ctx, repoDir, commonDir, prefix, keep, inWorktree)...)
+	if len(foreign) > 0 {
+		m.logger.Info("この continuo が作った branch ではないので、孤児 branch として消しません（同じ clone を使う別の continuo か、前の版の branch です。要らなければ git branch -D で消してください）",
+			"repo", repoDir, "branches", strings.Join(foreign, ", "))
+	}
+	deleted = append(deleted, m.sweepBrokenRefs(ctx, repoDir, commonDir, prefix, keep, inWorktree, recorded)...)
 	return deleted
 }
 
@@ -215,11 +243,12 @@ func (m *Manager) sweepRepoBranches(ctx context.Context, repoDir, prefix string,
 // prefix: continuo が作った branch の接頭辞（空文字ではないこと）。
 // keep: 消してはならない branch 名の集合。
 // inWorktree: worktree が使っている branch 名の集合（HEAD のファイルから補ったもの）。
+// recorded: この continuo の控えに在る branch 名の集合。nil なら控えを見ない（控えを持たない Manager）。
 // 戻り値: 消した branch を `<リポジトリ>: <branch>` の形で並べたもの。
 func (m *Manager) sweepBrokenRefs(
 	ctx context.Context,
 	repoDir, commonDir, prefix string,
-	keep, inWorktree map[string]bool,
+	keep, inWorktree, recorded map[string]bool,
 ) []string {
 	headsDir := filepath.Join(commonDir, "refs", "heads")
 	var candidates []string
@@ -259,6 +288,9 @@ func (m *Manager) sweepBrokenRefs(
 		if !strings.HasPrefix(raw, prefix) || inWorktree[raw] || keep[raw] {
 			continue
 		}
+		if recorded != nil && !recorded[raw] {
+			continue
+		}
 		name, warnings := normalize.Normalize(raw)
 		m.logWarnings(warnings)
 		if name.String() != raw {
@@ -282,6 +314,9 @@ func (m *Manager) sweepBrokenRefs(
 			continue
 		}
 		deleted = append(deleted, repoDir+": "+raw)
+		if recorded != nil {
+			m.forgetDeletedBranch(repoDir, raw)
+		}
 	}
 	return deleted
 }

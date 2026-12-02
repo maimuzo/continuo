@@ -167,7 +167,7 @@ POSTCONDITION: continuo は常駐していない。herdr の pane は残って�
 - **`continuo trust --dry-run`。**`README.ja.md` は、登録の前に `--dry-run` で対象を見る段を書いている。`対象リポジトリを信頼登録する` の記述が持つ。
 - **`continuo allow-keychain-access` の中の分岐。**macOS では Keychain から Claude Code の資格情報の項目を読み、読めた項目の名前を標準出力へ出して終了コード 0 を返す。macOS 以外では、何も読まずに終了コード 0 を返す（`docs/trying_it_out.md` は「飛ばしてよい」と書いている）。期限内に返らない・読めない・`accessToken` が無い場合は、直し方を標準出力へ出して終了コード 1 を返す。対応する記述が無いので、このシナリオでは OS の違いも失敗も分岐にしていない。OS の違いを分岐にすると、起動の段と掛け合わさって経路が2倍になる。
 - **issue を用意したあとの2回目の `continuo doctor`。**`docs/trying_it_out.md` の段7 は、issue をボードに載せたあとでもう一度叩くと `clone` と `信頼登録` の判定が出ると書いている。基本フローには1回だけ書いた。
-- **常駐の引数の誤り。**知らないフラグ・範囲外の `--port`・使えない `--id`・2個以上の位置引数は、起動の前に終了コード 2 で止まる（`internal/cli/cli.go` の `runMain`）。
+- **常駐の引数の誤り。**知らないフラグ・範囲外の `--port`・2個以上の位置引数は、起動の前に終了コード 2 で止まる（`internal/cli/cli.go` の `runMain`）。
   いまいるディレクトリを引けない場合と、設定ファイルの場所を決められない場合は、理由をログへ出して終了コード 1 で止まる。
 - **起動を止めない警告。**片付けを始める Status の食い違い（`WarnCleanupStates`）、ダッシュボードを開けないこと、`rate_limit.source` が `oauth_usage_api` のときに使用率を受ける socket を開けないことは、警告を出して先へ進む。
 - **2回目の Ctrl+C。**1回目は後始末を待つ。2回目は待たずに終わらせる（`internal/daemon/daemon.go` の `WatchInterrupt`）。

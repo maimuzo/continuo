@@ -32,8 +32,10 @@ type daemonEnv struct {
 	StateDir string
 	// SocketPath は hook を受ける socket の絶対パスである。
 	SocketPath string
-	// WorktreeRoot は worktree の置き場所である。
+	// WorktreeRoot は worktree の置き場所である（`workspace.root`。worktree はその下の `<ULID>/` に置かれる。issue #369）。
 	WorktreeRoot string
+	// ULID は先に作った state.json の continuo の ULID である。
+	ULID string
 	// RepoDir は本物の git の clone である。
 	RepoDir string
 	// Herdr はテスト用herdr mock である。
@@ -131,6 +133,7 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 		StateDir:     paths.StateDir(),
 		SocketPath:   filepath.Join(socketDir, "hooks.sock"),
 		WorktreeRoot: worktreeRoot,
+		ULID:         st.ContinuoID,
 		RepoDir:      repoDir,
 		Herdr:        fh,
 		Binary:       buildBinary(t, root),
@@ -217,7 +220,8 @@ func (e *daemonEnv) prepareRun(t *testing.T, number int, workspaceID, sessionUUI
 
 	branch := fmt.Sprintf("continuo/octocat/hello-world/%d", number)
 	slug := strings.ReplaceAll(branch, "/", "-")
-	path := filepath.Join(e.WorktreeRoot, "github.com", "octocat", "hello-world", slug)
+	// **常駐は `<workspace.root>/<ULID>/` の下だけを自分の worktree として扱う**（issue #369）。
+	path := filepath.Join(e.WorktreeRoot, e.ULID, "github.com", "octocat", "hello-world", slug)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatalf("worktree の置き場所を作れません: %v", err)
 	}

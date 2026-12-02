@@ -26,7 +26,7 @@
 ```rucm
 USE CASE NAME: 表明を読んでStatusを動かす
 BRIEF DESCRIPTION: エージェントが最終応答に表明の1行を書く。システムは transcript から表明を読む。システムは status_signal_map から遷移先を引く。システムはボードの issue の Status を取り直してから、遷移先の選択肢を書く。システムは Status を動かした記録を issue にコメントする。
-PRECONDITION: システムは常駐している。issue は印の集合に入っている。run は direct chat に入っていない。issue の担当者は自分のままである。エージェントの turn が終わっている。
+PRECONDITION: システムは常駐している。issue は印の集合に入っている。run は direct chat に入っていない。issue の担当continuo の欄の値は自分の選択肢のままである。エージェントの turn が終わっている。
 PRIMARY ACTOR: エージェント
 SECONDARY ACTORS: GitHub Projects v2
 DEPENDENCY: なし

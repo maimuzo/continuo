@@ -90,8 +90,8 @@ gh workflow run release.yml --ref main
 ### 実機で issue を1件通す
 
 **言いたいこと。**動いている continuo は止めなくてよい。
-**テスト用の設定ファイルで worktree と socket を分け、`--id <名前>` を付けて起動すれば、
-2つ目の continuo を並べて動かせる。**
+**本番とは別のディレクトリに置いたテスト用の `WORKFLOW.md` で起動すれば、
+2つ目の continuo を並べて動かせる。**ロック・socket・worktree の置き場所は、ディレクトリごとの ULID で分かれる。
 **AI だけで最後まで回せる。**人間の判断を待つ段ではない。
 
 **ただし Claude Code が実際に動くので、定額プランの枠を消費する。**続けて何度も回さない。
@@ -128,44 +128,25 @@ echo "SHA=$SHA BIN=$TMP/bin/continuo SRC=$TMP/src"    # この3つを控える
 （`(cd "$TMP/src" && mise trust)`。CONTRIBUTING.md と同じ前提）。上の `go build -C` は root を cwd にして叩くので、信頼しなくても通る。
 
 **片付けは、[docs/test_environment.md](test_environment.md) の「終わったあとの片付け」で検証用の continuo を止め、
-`abandon --id e2e` を済ませてから、控えた `SRC=` のパスを `git worktree remove <SRC>` で片付ける。**
+`abandon` を済ませてから、控えた `SRC=` のパスを `git worktree remove <SRC>` で片付ける。**
 **`$TMP/bin` は消さない。**検証用の run の hook と statusline は控えた `BIN=` を exec するので、消すと、
 残った pane の hook が無いパスを叩く。一時のディレクトリの下にあるので、残しておいてかまわない。
 
-**一、テスト用の `WORKFLOW.md` で、隔離する設定を2つ変える。**
+**一、テスト用の `WORKFLOW.md` を、本番とは別のディレクトリに置く。**
 
-**本番とは別のディレクトリに `WORKFLOW.md` を1枚置き、そちらだけを書き換える。**
-**本番の `WORKFLOW.md` には触れない。**
+**本番の `WORKFLOW.md` には触れない。**分けるために書き換える設定は無い。
 
-```yaml
-workspace:
-  root: ~/continuo-e2e-worktrees            # worktree の置き場所を本番と分ける
-claude:
-  hook_bridge:
-    listen: /tmp/continuo-e2e/hooks.sock    # socket を分ける
-```
+| 分ける対象 | どうやって分かれるか |
+| --- | --- |
+| **ロック** | 起動したディレクトリの `.continuo_state/continuo.lock`。ディレクトリが違えば別のロックになる |
+| **socket** | `<socket の置き場所>/<ULID>/hooks.sock`。ULID は `.continuo_state/state.json` にあり、ディレクトリごとに違う |
+| **worktree の置き場所** | `<workspace.root>/<ULID>/…`。`workspace.root` を本番と同じにしても、ULID の段で分かれる |
 
-**二重起動を止めるロックは、この2つでは分かれない。**
-**`~/.continuo/continuo.lock` の1本に機械で固定されているので、`--id <名前>` で分ける**
-（下の段四）。**`runtime` の節は無くなった。**書いてあると front matter の検査で弾かれる。
+**`--id` は無くなった。**付けると起動しない。**`claude.hook_bridge` も無くなった。**書いてあると起動を止める。
+**`runtime` の節は無くなった。**書いてあると front matter の検査で弾かれる。
 
-**二、socket を置くディレクトリの権限を 0700 にする。**
-
-```bash
-mkdir -p /tmp/continuo-e2e ~/continuo-e2e-worktrees
-chmod 0700 /tmp/continuo-e2e
-```
-
-**忘れると `doctor` がここで落ちる。**
-
-```
-✗ hook の置き場所 hook を受ける socket を用意できません: 既にある hook を受ける socket の
-                  ディレクトリ /tmp/continuo-e2e の権限が 0755 です。0700 にしてから起動してください
-                  （continuo は自分が作っていないディレクトリの権限を書き換えません）
-```
-
-**パスは短くする。**macOS の Unix domain socket は104バイト以上で bind に失敗するので、
-**深いディレクトリを指すと、権限とは別の理由でここが `✗` になる。**
+**本番の continuo が前の版のままなら、検証用の continuo とは担当の持ち方が違う**（前の版は assignee、新しい版は担当continuo の欄）。
+**カンバンが別なので、互いの issue には触らない。**検証用の continuo は、検証用のカンバンに「担当continuo」の欄を作り、自分の選択肢を足す（検証用のカンバンでは許されている。[docs/test_environment.md](test_environment.md)）。
 
 **三、検証用のカンバンで設定を作り、検査を通す。**
 
@@ -175,43 +156,25 @@ OWNER="$(gh repo view --json owner --jq .owner.login)"
 WORK=~/continuo-e2e-work        # 置き場所は好きにしてよい。本番の作業ディレクトリと分けること
 mkdir -p "$WORK"
 continuo init --project 10 --owner "$OWNER" --force "$WORK"
-# ここで、一の2つの設定を WORKFLOW.md へ書き込む
 continuo doctor "$WORK"
 ```
 
 **`✗` が0件になること。**
 **カンバンに着手待ちの issue が無いうちは、`clone` と `信頼登録` が `!` のまま残る。**それでよい。
 
-**四、`--id <名前>` を付けて起動し、issue を1件通す。**
+**四、テスト用のディレクトリで起動し、issue を1件通す。**
 
 ```bash
-continuo --id e2e "$WORK"
+continuo "$WORK"
 ```
 
-**`--id` を落とすと、本番の continuo が握っている `~/.continuo/continuo.lock` に当たり、
-「二重起動を検出しました」で起動できない。**
-
-**`--id` が分けるのは、二重起動を止めるロック1本だけである。**
-
-| 分ける対象 | どうやって分けるか |
-| --- | --- |
-| **ロック** | **`--id e2e` を付ける。**`~/.continuo/id/e2e/continuo.lock` になる |
-| **worktree の置き場所** | **テスト用の `WORKFLOW.md` の `workspace.root`**（段一） |
-| **socket** | **テスト用の `WORKFLOW.md` の `claude.hook_bridge.listen`**（段一） |
-
-**名前に書けるのは、小文字の英数字とハイフンだけである。**先頭は英数字、32文字まで。
-**大文字・空白・`..`・`/` は起動する前に弾かれる。**
-
-**段一の2つを分け忘れても、continuo は止めない。**`--id` が分けるのはロックだけで、
-**分け忘れは検知できない。****分け忘れると、2本が同じ worktree に Claude Code を二重に立て、
-片方の成果が黙って消える。****さらに、2本目が1本目の worktree を「自分の前の run のもの」と見て、
-走行中の pane を巡回のたびに閉じる**（既定30秒ごと）。
+**初めて起動したときに ULID が決まり、`$WORK/.continuo_state/` ができる。**それより前の `doctor`（段三）は「まだ起動していません（ULID はまだ決まっていません）。この検査は、この doctor だけの仮の ULID で確かめました」を出し、仮の値で検査を回す。
 
 **着手待ちの issue が拾われ、`In Progress` になり、Claude Code が起動する。**
 **前の回の作業が残っているときは、段四で起動する前に片付ける**（起動したあとに検証用の issue が着手待ちにあると、片付ける前に拾われる）。残っていると、エージェントは前の回の続きとして扱い、新しく確かめずに終えることがある。次の順で行う。
 
 1. 前の回の pull request が開いていれば閉じる（マージはしない）
-2. 手元の worktree と branch を、控えた絶対パスの `abandon --id e2e` で片付ける
+2. 手元の worktree と branch を、控えた絶対パスの `abandon` で片付ける（`continuo abandon <issue の URL> "$WORK"`）
 3. そのあとで、その branch を origin から消す（[docs/test_environment.md](test_environment.md) の「終わったあとの片付け」の `push origin --delete` の1行）。
    **先に消すと、手元のリモート追跡 ref も消えて、2 の `abandon` が「失うものがある」と見て止まる**
 4. **検証用の issue に**、前の回の作業を片付けたので新しく作業してほしい、とコメントする（エージェントは閉じた pull request のコメントも読むので、いちばん新しい指示として issue に書く）
@@ -225,11 +188,11 @@ continuo --id e2e "$WORK"
 
 **本番の continuo は動いたままでよい。**socket もロックも worktree も分かれているので、互いに触らない。
 
-**片付けるときは、`continuo abandon` にも同じ名前を渡すこと。**渡さないと、空いている既定のロックを見て
-「continuo は動いていません」と判定し、**生きている worktree を消しにいく。**
+**片付けるときは、`continuo abandon` にテスト用のディレクトリを渡すこと。**渡さないとカレントディレクトリの `.continuo_state/` を見るので、
+別のディレクトリで叩くと「このディレクトリ（<パス>）の continuo はまだ起動していません（片付けるものはありません）」で止まる。
 
 ```bash
-continuo abandon --id e2e <issue の URL> "$WORK"
+continuo abandon <issue の URL> "$WORK"
 ```
 
 **五、詰まりやすいところ。**前の検証の残り物で止まることがある。
@@ -240,9 +203,7 @@ level=WARN msg="目的の worktree をそのまま使えません（Status を�
   【対処】continuo abandon <issue の URL> を実行してください。"
 ```
 
-**案内に出たコマンドへ `--id e2e` を足して叩く**（`continuo abandon --id e2e <issue の URL> <ディレクトリ>`）。
-**案内の文面には `--id` が入らない。**足さないと、空いている既定のロックを見て
-「continuo は動いていません」と判定する。
+**案内に出たコマンドへテスト用のディレクトリを足して叩く**（`continuo abandon <issue の URL> "$WORK"`）。
 **それでも消えないなら、git の登録だけが残っている。**
 
 ```bash

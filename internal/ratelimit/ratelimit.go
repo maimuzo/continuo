@@ -101,6 +101,11 @@ const (
 
 // CredentialsRelPath はホームディレクトリからの資格情報ファイルの相対パスである。
 // **`token_source: claude_credentials` のときだけ読む。**
+//
+// **`claude.config_dir` を書いた continuo では読まない**（issue #369）。資格情報を読むのは
+// `rate_limit.source: oauth_usage_api` のときだけ（Reader.Enabled）で、その組は設定の検査が起動を止めている
+// （internal/config の instance_keys.go）。別のアカウントの設定ディレクトリで、資格情報と Keychain の項目名が
+// どう変わるかを測っていないためである。
 var CredentialsRelPath = filepath.Join(".claude", ".credentials.json")
 
 // ErrNoCredentials は資格情報を取れなかったことを表す。

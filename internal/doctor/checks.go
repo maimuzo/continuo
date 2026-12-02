@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/claudeversion"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/fsprobe"
@@ -261,9 +262,18 @@ func checkCleanupStates(cfg loadedConfig, configSymbol Symbol) Result {
 // **設定ファイルが読めなくても走らせる。**この検査は設定を1バイトも読まないので、
 // 設定が `✗` でも成立する。**今回の `EROFS` を先に捕まえるのはこの検査である。**
 //
+// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` が在るかも見る**（issue #369）。
+// 無ければ、その設定ディレクトリの Claude アカウントにまだログインしていない。`✗` にして、使う前の4つの手順
+// （ログイン → 設定 → `continuo trust` → 起動）を案内する。設定が読めていないときは見ない（値が分からない）。
+//
+// **`session-env` は `~/.claude` の下のまま確かめる。**`CLAUDE_CONFIG_DIR` を変えたときに設定ディレクトリの下へ
+// 移るかを、Claude Code を対話で起動せずには測れなかった（internal/claudedir の冒頭）。
+//
 // opts: `HomeDir` を使う（テストは一時ディレクトリを渡すこと）。
+// cfg: 読めた場合の設定（`claude.config_dir` を見る）。
+// configSymbol: 上流（設定ファイル）の記号。
 // 戻り値: 検査の結果。
-func checkClaudeHome(opts Options) Result {
+func checkClaudeHome(opts Options, cfg loadedConfig, configSymbol Symbol) Result {
 	dir, err := fsprobe.ProbeClaudeSessionEnv(opts.HomeDir)
 	if err != nil {
 		res := Result{
@@ -277,6 +287,19 @@ func checkClaudeHome(opts Options) Result {
 			res.Notes = append(res.Notes, i18n.T(i18n.KeyDoctorFilesystemFault))
 		}
 		return res
+	}
+	if configSymbol == SymbolOK {
+		if configDir := cfg.Config.Claude.ConfigDir; configDir != "" {
+			if err := claudedir.CheckLoggedIn(configDir); err != nil {
+				return Result{
+					Label:    LabelClaudeHome,
+					Symbol:   SymbolMissing,
+					Detail:   i18n.T(i18n.KeyDoctorClaudeHomeConfigDirNotLoggedIn, configDir),
+					Notes:    []string{err.Error()},
+					Remedies: []string{claudedir.LoginSteps(configDir)},
+				}
+			}
+		}
 	}
 	return Result{
 		Label:  LabelClaudeHome,
@@ -1044,12 +1067,16 @@ func countDetail(symbol Symbol, ok, missing, unknown string, unknownCount int) s
 // **鍵にするのは `ghq list -p -e` が返した clone の絶対パスである**（設計 3-32）。
 // worktree のパスでは必ず「未承認」になる。**`~/.claude.json` は読むだけである。**
 //
+// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` を読む**（issue #369。
+// claudedir.ConfigFile。着手の検査と `continuo trust` と同じ場所）。
+//
 // opts: ホームディレクトリを含む入力。
+// cfg: 読めた場合の設定（`claude.config_dir` を見る。読めていなければカンバンも読めないので、ここまで来ない）。
 // repos: カンバンから集めた対象リポジトリ。
 // clonePaths: リポジトリごとの clone の絶対パス（checkClone の戻り値）。
 // boardSymbol: 上流（カンバン）の記号。
 // 戻り値: 検査結果。
-func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardSymbol Symbol) Result {
+func checkTrust(opts Options, cfg loadedConfig, repos []Repo, clonePaths map[string]string, boardSymbol Symbol) Result {
 	if boardSymbol != SymbolOK {
 		return Result{
 			Label:  LabelTrust,
@@ -1066,6 +1093,16 @@ func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardS
 	}
 
 	home, err := resolveHomeDir(opts.HomeDir)
+	if err != nil && cfg.Config.Claude.ConfigDir == "" {
+		return Result{
+			Label:  LabelTrust,
+			Symbol: SymbolUnknown,
+			Detail: i18n.T(i18n.KeyDoctorTrustHomeUnresolved,
+				workspace.ClaudeConfigFileName, err),
+		}
+	}
+	// **`claude.config_dir` を書いていればホームは引かない**（claudedir.ConfigFile がそのまま返す）。
+	claudeConfig, err := claudedir.ConfigFile(cfg.Config.Claude.ConfigDir, home)
 	if err != nil {
 		return Result{
 			Label:  LabelTrust,
@@ -1087,7 +1124,7 @@ func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardS
 			notes = append(notes, i18n.T(i18n.KeyDoctorTrustNoteNoClone, repo))
 			continue
 		}
-		trusted, reason, err := workspace.CheckTrustForClonePath(path, home)
+		trusted, reason, err := workspace.CheckTrustForClonePath(path, claudeConfig)
 		switch {
 		case err != nil:
 			symbol = worse(symbol, SymbolUnknown)

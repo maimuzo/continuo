@@ -72,23 +72,20 @@ continuo init --project 10 --owner "$OWNER" --force .
 mkdir -p ~/continuo-e2e-worktrees
 ```
 
-**本番の continuo を動かしたまま回すなら、socket も分ける。**
-`claude.hook_bridge.listen` を `/tmp/continuo-e2e/hooks.sock` のような専用のパスに向け、
-そのディレクトリを `chmod 0700` する。
+**本番の continuo を動かしたまま回せる。**ロック（`.continuo_state/continuo.lock`）・socket（`<socket の置き場所>/<ULID>/`）・
+worktree の ULID の段は、起動したディレクトリごとに分かれるので、分けるための設定は要らない。
+**`workspace.root` を分けるのは、本番の continuo が前の版のまま動いているときのためである。**前の版は
+`<workspace.root>/<ULID>/…` の worktree を自分の規則に合わない worktree として読みうる。
 
-**二重起動を止めるロックは、それでは分かれない。**`~/.continuo/continuo.lock` の1本に
-機械で固定されているので、**起動のときに `--id <名前>` を付けて分ける。**
+**`--id` は無くなった。**付けると起動しない。**`claude.hook_bridge` も無くなった。**書いてあると起動を止める。
 
 ```bash
-continuo --id e2e .                          # ロックは ~/.continuo/id/e2e/continuo.lock
-continuo abandon --id e2e <issue の URL> .   # 片付けにも同じ名前を渡す
+continuo .                          # ロックは ./.continuo_state/continuo.lock
+continuo abandon <issue の URL> .   # 片付けにも同じディレクトリを渡す
 ```
 
-**`workspace.root` と `claude.hook_bridge.listen` を分け忘れても、continuo は止めない。**
-`--id` が分けるのはロックだけで、**分け忘れは検知できない。**
-**分け忘れると、2本が同じ worktree に Claude Code を二重に立て、片方の成果が黙って消える。**
-**さらに、2本目が1本目の worktree を「自分の前の run のもの」と見て、
-走行中の pane を巡回のたびに閉じる**（既定30秒ごと）。
+**この環境で continuo を起動すると、カンバンに「担当continuo」の欄ができ、その continuo の選択肢が足される。**
+選択肢を書く `updateProjectV2Field` は、このカンバンに対してだけ許されている（下の「注意」）。
 
 手順は [docs/releasing.md](releasing.md) の「実機で issue を1件通す」にある。
 
@@ -100,7 +97,7 @@ continuo abandon --id e2e <issue の URL> .   # 片付けにも同じ名前を�
 ```bash
 continuo trust --dry-run .    # 何を許すかを見る
 continuo doctor .             # ✗ が0件になること
-continuo --id e2e             # 起動（別の端末か背後で）
+continuo .                    # 起動（別の端末か背後で）
 ```
 
 **issue を着手待ちへ動かす。**画面を触らずに API でできる。
@@ -133,28 +130,21 @@ gh project item-list 10 --owner "$OWNER" --format json --jq '.items[0] | "\(.tit
 
 ```bash
 # continuo を止める（pane は閉じないので、必要なら自分で閉じる）
-# --id e2e を付けて起動したものだけに当てる。
-# プロセスの名前が continuo のものだけを拾い、その中から、コマンド行に --id e2e を持つものを選ぶ。
-# pgrep -f でコマンド行だけを見て探さない:
-#   - pgrep -f 'continuo$' は、--id e2e . で起動した検証用には当たらず、引数なしで起動した本番の continuo に当たる
-#   - pgrep -f 'continuo --id e2e' は、背後で起動したときのシェル（コマンド行に同じ文字列を持つ）にも当たる
-pid=""
-for p in $(pgrep -x continuo); do
-    if ps -o args= -p "$p" | grep -Eq -- '--id e2e( |$)'; then
-        pid="$p"
-    fi
-done
+# このディレクトリで起動したものだけに当てる。ロックファイルを開いているプロセスを lsof で引く
+# （continuo はロックファイルを開いたまま flock で握る。子プロセスには引き継がない）。
+# pgrep -f でコマンド行だけを見て探さない。引数なしで起動した本番の continuo にも当たる
+pid=$(lsof -t ./.continuo_state/continuo.lock 2>/dev/null)
 if [ -n "$pid" ]; then
-    kill -INT "$pid"
+    kill -INT $pid
 else
-    echo "--id e2e を付けて起動した continuo は見つかりません（止めていません）"
+    echo "このディレクトリで起動した continuo は見つかりません（止めていません）"
 fi
 
 # worktree と branch と herdr の workspace をまとめて消す
-# --id は起動したときと同じ名前を渡す。渡さないと、空いている既定のロックを見て
-# 「continuo は動いていません」と判定し、生きている worktree を消しにいく
-continuo abandon --id e2e https://github.com/<ACCOUNT>/continuo-e2e/issues/1 . --dry-run   # 先に見る
-continuo abandon --id e2e https://github.com/<ACCOUNT>/continuo-e2e/issues/1 .
+# 起動したディレクトリ（.continuo_state/ のあるところ）を渡す。別のディレクトリを渡すと
+# 「このディレクトリの continuo はまだ起動していません」で止まる
+continuo abandon https://github.com/<ACCOUNT>/continuo-e2e/issues/1 . --dry-run   # 先に見る
+continuo abandon https://github.com/<ACCOUNT>/continuo-e2e/issues/1 .
 
 # カンバンの Status を戻す（Ready へ戻すと、次に起動したとき拾われる）
 gh project item-edit --id PVTI_lAHNNEjOAYV2fM4N9wYE --project-id PVT_kwHNNEjOAYV2fA \
@@ -182,7 +172,7 @@ git -C "$(ghq root)/github.com/<ACCOUNT>/continuo-e2e" push origin --delete cont
 ## 注意
 
 - **Claude Code が実際に動く。**定額プランの枠を消費する。**続けて何度も回さない**
-- **`updateProjectV2Field` は、このカンバンに対してだけ許される。**本番のカンバンで呼ぶと**設定済みの Status の値が全部消える**
+- **`updateProjectV2Field` は、このカンバンに対してだけ許される。**本番のカンバンで呼んで既存の選択肢の `id` を渡し漏らすと、**設定済みの Status の値が消える**（`id` を全部添えれば残る。2026-12-02 に、このカンバンで測った。issue #369）。新しい版の continuo は、起動のたびにこのカンバンの「担当continuo」の欄へ選択肢を足す（既存の選択肢を全部 `id` 付きで渡す）
 - **`workspace.root` を本番と同じにしない。**同じにすると、本番の worktree と混ざる
 - **カンバンの題名が「continuo 動作確認（使い捨て）」のままである。**作ったときの名前で、実際は恒久である。
   変えるときは `gh project edit 10 --owner "$OWNER" --title "..."`

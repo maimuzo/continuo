@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/maimuzo/continuo/internal/i18n"
 )
 
 // このファイルは、カンバンの欄の選択肢を書く mutation を呼ぶ、このリポジトリで唯一の場所である
@@ -172,7 +174,7 @@ func (a *Adapter) ApplyAssigneeOptions(ctx context.Context, change AssigneeOptio
 		if before.Lookup.Field == nil {
 			return result, &Error{
 				Category: CategoryResponse,
-				Message:  fmt.Sprintf("欄 %q を作ったのに、読み直すと見つかりません", AssigneeFieldName),
+				Message:  i18n.T(i18n.KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate, AssigneeFieldName),
 			}
 		}
 		// 2つの continuo が同時に作ると、古いほうの欄を使う。そちらに足す選択肢が無ければ、
@@ -209,7 +211,7 @@ func (a *Adapter) ApplyAssigneeOptions(ctx context.Context, change AssigneeOptio
 			if before.Lookup.Field == nil {
 				return result, &Error{
 					Category: CategoryResponse,
-					Message:  fmt.Sprintf("欄 %q が、選択肢を書いている途中で消えました", AssigneeFieldName),
+					Message:  i18n.T(i18n.KeyTrackerAssigneeOptionsFieldVanished, AssigneeFieldName),
 				}
 			}
 			result.Retried = true
@@ -538,7 +540,7 @@ func (a *Adapter) ConsolidateOwnAssigneeOptions(
 	if !IsULID(ulid) || !OptionBelongsTo(keep.Name, ulid) {
 		return result, &Error{
 			Category: CategoryInvalidConfig,
-			Message:  fmt.Sprintf("残す選択肢 %q が ULID %q のものではありません", keep.Name, ulid),
+			Message:  i18n.T(i18n.KeyTrackerAssigneeOptionsKeepNotOwn, keep.Name, ulid),
 		}
 	}
 
@@ -579,7 +581,7 @@ func (a *Adapter) ConsolidateOwnAssigneeOptions(
 		if keptOpt == nil {
 			return result, &Error{
 				Category: CategoryResponse,
-				Message:  fmt.Sprintf("選択肢 %q を足したのに、読み直すと見つかりません", keep.Name),
+				Message:  i18n.T(i18n.KeyTrackerAssigneeOptionsAddedNotFound, keep.Name),
 			}
 		}
 	}

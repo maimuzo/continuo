@@ -691,7 +691,8 @@ continuo setup ~/continuo-work                      # 6つの役割に、どの�
 ```
 
 **API（`gh project field-create` / `updateProjectV2Field`）で足してはいけません。**
-選択肢の指定は全件の置き換えとして扱われ、GitHub が ID を採番し直すので、**設定済みの Status の値が全部消えます。**
+既存の選択肢の `id` を添えずに渡すと、GitHub がその選択肢に新しい ID を振るので、**設定済みの Status の値が消えます。**
+（`id` を全部渡せば値は残りますが、渡し漏れが1件でもあれば消えるので、Status の選択肢は画面で足してください。continuo が API で書くのは「担当continuo」の欄の選択肢だけです。）
 
 #### `! 片付けの状態  cleanup.on_states に、tracker.terminal_states の外の Status があります`
 
@@ -984,8 +985,8 @@ cleanup:
 **`Direct Chat` という選択肢を1つ足してください。**
 
 > **API（`gh project field-create` / `updateProjectV2Field`）で足してはいけません。**
-> 選択肢の指定は全件の置き換えとして扱われ、GitHub が ID を採番し直すので、
-> **設定済みの Status の値が全部消えます。**
+> 既存の選択肢の `id` を添えずに渡すと、GitHub がその選択肢に新しい ID を振るので、
+> **設定済みの Status の値が消えます。**
 
 **足すまでは、この機能が使えないだけです。**continuo は起動しますし、他の動きは1つも変わりません。
 **`continuo doctor` の `Status の名前` が `!` を出して、選択肢が無いことを知らせます。**
@@ -1005,33 +1006,34 @@ tracker:
 起動したときと `tracker.verify_states_every` の巡回ごと（既定20巡回）にしか読み直さないので、
 **再起動しないと、しばらく `Direct Chat` のカードを見に行きません。**
 
-#### 使う前に：担当者を、自分1人にする
+#### 使う前に：担当continuo を、pane を開きたい continuo にする
 
-**`Direct Chat` へ動かす前に、その issue の担当者（assignee）を1人だけにしてください。**
-**その1人は、pane を開きたい PC の continuo が使っている `gh` のアカウントです。**
+**`Direct Chat` へ動かす前に、その issue の「担当continuo」の欄で、pane を開きたい continuo を1つ選んでください。**
+**選ぶ値は、その continuo の表示名（`worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y` のような、呼び名と ULID をつないだもの。呼び名が無ければ ULID だけ）です。**
+**issue の担当者（assignee）は見ません。**assignee は人間の担当者を表す欄で、continuo は読みも書きもしません。
 
-| 担当者 | 何が起きるか |
+| 担当continuo の欄 | 何が起きるか |
 | --- | --- |
-| **自分（その PC の continuo のアカウント）1人** | その PC の continuo が pane を用意します（既に抱えていれば、そのまま渡します） |
-| **0人、または2人以上** | **continuo がカードを `Blocked`（`tracker.failure_state`）へ動かし、「担当者を1人に」というコメントを1件書きます。**担当者を直してから `Direct Chat` へ戻してください |
-| **1人で、別のアカウント** | その PC の continuo は何もしません。**そのアカウントで continuo を動かしている PC が pane を用意します** |
+| **その continuo の表示名** | その continuo が pane を用意します（既に抱えていれば、そのまま渡します） |
+| **別の continuo の表示名** | その continuo は何もしません。**選ばれた continuo が pane を用意します** |
+| **空（巡回2回続けて）** | **continuo がカードを `Blocked`（`tracker.failure_state`）へ動かし、「担当continuo を1つ選んでください」というコメントを1件書きます。**欄を選んでから `Direct Chat` へ戻してください。1回だけ空になったとき（選択肢が一瞬消えて持ち主が書き戻す途中など）は、そのまま続けます |
 
-**continuo が既に着手した issue は、continuo が自分を担当者に書いてある**ので、そのまま動かせます。
-**1台で使っている人も、自分で作った issue を動かすときは、自分のアカウントを担当者に付けてください。**
+**continuo が既に着手した issue は、担当continuo の欄に、着手した continuo の表示名が入っています**ので、そのまま動かせます。
+**まだ着手していない issue は、欄で continuo を選んでから動かしてください。**
 
-**何台かの PC で同じカンバンを見張っていても使えます。**pane を持つのは、担当者のアカウントの PC だけです。
+**何台かの PC で同じカンバンを見張っていても使えます。**pane を持つのは、担当continuo に選ばれた continuo だけです。
 
-**`Direct Chat` にあるあいだも、担当者は毎巡回見ます。**
+**`Direct Chat` にあるあいだも、担当continuo の欄は毎巡回見ます。**
 
-- **担当者を2人以上にする（または外す）と、`Blocked` へ動いてチャットが切れます**（pane が閉じます。会話は残ります）
-- **担当者を別の1人に替えると、いまの PC の continuo は pane を閉じて手を離し**、新しい担当者の PC が pane を用意します。
-  **いまの PC で push していない変更は、新しい PC からは見えません**
+- **欄を空にしたままにすると、`Blocked` へ動いてチャットが切れます**（pane が閉じます。会話は残ります）
+- **欄を別の continuo に替えると、いまの continuo は pane を閉じて手を離し**、issue に `released` のコメントを1件書きます。新しく選ばれた continuo が pane を用意します。
+  **いまの pane で push していない変更は、新しい continuo からは見えません。**direct chat 中に担当を移すときは、**先にその pane で commit して push させてから**担当continuo を書き換えてください（continuo は、人間が話している pane へ push を頼む指示を送りません）
 
 #### 使い方
 
 | 順 | 何をするか |
 | --- | --- |
-| **1** | **担当者を自分1人にしてから、カードを `Direct Chat` へ動かす。**動かしてから最大1巡回（既定30秒）で continuo が手を離します |
+| **1** | **担当continuo の欄で pane を開きたい continuo を選んでから、カードを `Direct Chat` へ動かす。**動かしてから最大1巡回（既定30秒）で continuo が手を離します |
 | **2** | **pane で好きなだけ話す。**continuo は指示を送らず、`CONTINUO-STATUS:` の行も読まず、Status も動かさず、pane も worktree も片付けません |
 | **3** | **切りがついたら、カードを `In Progress` か `Ready` へ戻す。**たいていは同じ pane・同じ会話のまま、続きの指示が飛びます（**最大2巡回、既定60秒かかります**）。`Ready` へ戻したときは、continuo が `In Progress` を書きます |
 
@@ -1073,7 +1075,7 @@ tracker:
 
 | 段 | 何をするか | どの原因に効くか |
 | --- | --- | --- |
-| **0** | **担当者が、pane を開きたい PC の continuo が使っている `gh` のアカウントの1人だけかを確かめ、違えば直す** | 担当者の食い違い（continuo を bot のアカウントで動かし、自分の個人アカウントを担当者にしたときなど） |
+| **0** | **担当continuo の欄が、pane を開きたい continuo の表示名になっているかを確かめ、違えば直す** | 担当continuo の食い違い（1台で2つの continuo を動かしていて、もう片方を選んでいたときなど） |
 | **1** | **最大5分半待つ** | やり直し待ちの issue を continuo が抱えていた場合（待ちが明けると自分で解けます） |
 | **2** | それでも来なければ、**その worktree の pane が残っていれば閉じ**（Claude Code を終了すると pane はシェルに戻って残ります。**その worktree を開いている herdr の workspace の pane は、別のディレクトリへ移ったシェルも含めて「その worktree の pane」に数えます**）、**カードを1度 `In Review` か `Blocked` へ動かしてから `Direct Chat` へ戻す**（1巡回、既定30秒で効きます） | pane が消えた場合と、pane はあるが Claude Code が居ない場合 |
 
@@ -1093,7 +1095,7 @@ continuo は判別できず、**判別できないものへコマンドを送る
 | **指示の回数は数え直しません** | `agent.max_dispatch_turns` に達していた issue を戻すと、1回目の指示で `Blocked` へ落ちます。**そのときは `Blocked` から `Ready` へ戻してください。**新しい着手として数え直します |
 | **用意した直後に1度も話さずに戻すと、続きの指示だけが届きます** | 1回目の指示書から始めたいときは、`Blocked` を経て `Ready` へ動かしてください（新しい着手になります） |
 | **確認の画面について** | 権限モードの既定は `auto` なので、判定役が会話を読んで判断します。**pane の中で「その操作を許可します」と書けば、その turn の中で通ります。**`dontAsk` を選んでいる場合は、`claude.permissions.allow` に無い道具が確認を出さずに拒否されます。**pane の中で切り替えられますが、切り替えたまま戻すと次の指示が確認の画面で止まります** |
-| **何台かで見張っているなら、戻したあとは進捗を報告します** | 戻したとき、continuo は担当を続けることを示すコメント（hold）を1件書き、そこから18時間（`idle_timeout_ms`）を数え直します。**ただし戻してから書くまでの1巡回のあいだに別の PC が見ると、古い記録で判定されます。**18時間を超えて `Direct Chat` に置いていた issue では、その窓で担当を引き取られることがあります（元の PC は push せずに止まります） |
+| **何台かで見張っているなら、戻したあとは進捗を報告します** | 戻したとき、continuo は担当を続けることを示すコメント（hold）を1件書き、そこから18時間（`idle_timeout_ms`）を数え直します。**ただし戻してから書くまでの1巡回のあいだに別の PC が見ると、古い記録で判定されます。**18時間を超えて `Direct Chat` に置いていた issue では、その窓で担当を引き取られることがあります（期限切れで外された元の continuo は push を頼まずに止まり、`released` を書きます） |
 | **continuo を再起動した場合** | **pane はそのまま残り、continuo が引き取ります。**戻したときも同じ pane に続きの指示が飛びます。**引き取れなかったとき**（herdr が agent を登録し直していない、などの場合）**も pane は閉じません**が、戻した最初の巡回で閉じて作り直します。そのときは同じ会話へ復帰したうえで、1回目の指示書が送られます。**direct chat の最中に分けたシェルの pane も、再起動では閉じません** |
 | **`Direct Chat` に置いたまま再起動を重ねると、`Blocked` へ落ちることがあります** | 再起動して引き継いだ回数は、`Direct Chat` のあいだも数えます。**上限（`agent.max_takeover`、既定5）に達すると、戻したあとの再起動で引き継がずに `Blocked` へ落ちます**（`Direct Chat` のあいだに上限へ届いたときは、戻したときに pane を作り直し、1回目の指示書から始まります）。**会話は残ります。**再起動を何度も重ねる使い方なら、`agent.max_takeover` を上げてください |
 | **`continuo abandon` は3通りで断ります** | **(1) `--park` の行き先**（そこへ動かしても pane が閉じないので、待ち切れずに何も消せません）／**(2) `--to` の行き先**（片付けは通りますが、次の起動で worktree と pane を作り直します）／**(3) いまの Status が `Direct Chat`**（`--force` を付けると worktree だけ消えて、同時実行の枠を1つ持ったまま戻らなくなります）。**3つとも、起動する前に断ります。****`--force` でも通りません。**カードを `Direct Chat` の外へ動かしてから叩いてください |
@@ -1106,91 +1108,39 @@ continuo は判別できず、**判別できないものへコマンドを送る
 
 #### チームで、issue ごとに担当の PC を決めたい
 
-**メンバー1人につき continuo を1台、それぞれ別の GitHub アカウントで動かしている場合の使い方です。**
+**issue ごとに、カンバンの「担当continuo」の欄で、やらせたい continuo を選んでください。**
+**GitHub アカウントは全員で1つでも、メンバーごとに別でもかまいません。**continuo を見分けるのは、GitHub のアカウントではなく continuo ごとの ULID です。
 
 やりたいことは、たいてい2つに分かれます。
 
 | どうしたいか | 何をするか |
 | --- | --- |
-| 誰の PC がやってもいい | 担当者を空のままにする。`Ready` へ動かせば、入札で決まります |
-| 自分の PC にやらせたい | 自分を担当者にしてから `Ready` へ動かす |
+| 誰の continuo がやってもいい | 担当continuo を空のままにする。`Ready` へ動かせば、入札で決まります |
+| 特定の continuo にやらせたい | 担当continuo の欄でその continuo の表示名を選んでから `Ready` へ動かす |
 
-2つ目が効く理由は1つです。
-continuo は、担当者のアカウントを「その PC の `gh` の持ち主」と比べます。
-一致すれば自分の担当と読み、着手します。
+**表示名は、`WORKFLOW.local.md` の `continuo_local_name`（呼び名）があれば `<呼び名>_<ULID>`（例: `worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y`）、無ければ ULID だけです。**
+選択肢は、各 continuo が起動したときに自分で欄へ足します（下の「担当continuo の欄は、何をどう使う？」）。
 
-##### 成り立つ条件
+**issue の担当者（assignee）は、人間の担当者を表す欄です。continuo は読みも書きもしません。**
+人間が「この issue は自分が責任を持つ」という意味で付けても外しても、continuo の担当は変わりません。
 
-**その PC の `gh` が、あなた自身のアカウントでログインしていること。**
+##### 担当している continuo が壊れたとき
 
-```bash
-gh auth status
-```
-
-`Logged in to github.com account <名前>` の名前が、担当者に付けた名前と同じであることを確かめてください。
-continuo も、起動のたびにログへ出します。
-
-```
-INFO gh の持ち主を確認しました（コメントの印と併せて見ます） login=<その人のアカウント名>
-```
-
-ここが別人のアカウント（チームで共有しているボットなど）だと、この使い方は成り立ちません。
-そのときは「同じ GitHub アカウントで、複数の PC を動かしたい」を読んでください。
-
-##### 他のメンバーの PC は何をするか
-
-触りません。ただし、issue へ「担当者を外してください」という案内を書きます。
-あなたはわざと担当者を付けているので、この案内は当てはまりません。
-
-**書くのは、そのアカウントにつき1回です。**「もう書いた」の記録は、その PC の `gh` の持ち主が
-書いたコメントを探して作るので（[internal/orchestrator/gate.go:325-339](../internal/orchestrator/gate.go#L325-L339)）、
-**他のメンバーが書いた案内は互いに見えません。**5人のチームなら、予約した issue 1件につき4件付きます。
-
-**書かせたくないときは、全部の PC の `WORKFLOW.md` で `on_assignee_gate` の値を書き換えてください。**
-
-**まず、いまあるかどうかを確かめてください。**
-
-```bash
-grep -n 'on_assignee_gate' ~/continuo-work/WORKFLOW.md
-```
-
-**行が出たら、その値を書き換えます。**1行も出なければ、次で足してください
-（v0.1.11 以前の `continuo init` が置いた `WORKFLOW.md` には、このキーがありません）。
-
-```bash
-cd ~/continuo-work && continuo doctor --missing-keys-patch WORKFLOW.md | patch -p0 WORKFLOW.md
-```
-
-**足りないキーだけを、正しい位置へ入れます。**既にあるキーには触らないので、
-front matter が重複キーになることはありません。
-
-```yaml
-tracker:
-  provider:
-    handoff:
-      # …（ほかの設定）
-      on_assignee_gate: warn_only   # 既定は warn_and_comment。この値を書き換える
-```
-
-ログとダッシュボードには出続けます。止まるのは issue への書き込みだけです。
-担当している PC の動きは、この設定では何も変わりません。
-
-##### 担当している PC が壊れたとき
-
-**GitHub の画面で担当者を外してください。**外れた瞬間から入札の対象に戻り、
-余裕のある機械が拾います。
+**担当continuo の欄で、別の continuo を選んでください。**前の担当が止まっていても、
+前の担当が書いた hold（担当を続けることを示すコメント）が期限（`idle_timeout_ms`、既定18時間）を過ぎれば、新しい担当が着手します。
+**欄を空にしただけでは、生きた hold がある担当は止まりません**（下の「担当continuo の欄を空にしたのに、前の continuo が作業を続ける」）。
 
 #### 1枚の WORKFLOW.md をチームで共有して、余裕がある機械に処理させたい
 
 **メンバーそれぞれが continuo を1台ずつ動かし、同じカンバンを見張る使い方です。**
-**担当者のいない issue には全員が入札し、レートリミットの枠にいちばん余裕がある機械が取ります。**
+**担当continuo が空の issue には全員が入札し、レートリミットの枠にいちばん余裕がある continuo が取ります。**
 その設定を1枚の `WORKFLOW.md` にまとめて、共有するリポジトリへ commit して配ります。
 
 ##### 先に決める2つ
 
 | 何を | 中身 |
 | --- | --- |
-| **機械ごとに別の GitHub アカウントを用意する** | 同じアカウントで複数台はサポートしていません。「同じ GitHub アカウントで、複数の PC を動かしたい」を読んでください |
+| **GitHub アカウントを決める** | 全員で1つでも、機械ごとに別でもかまいません。continuo は ULID で見分けます（「同じ GitHub アカウントで、複数の PC を動かしたい」） |
 | **`WORKFLOW.md` を置くリポジトリを決める** | **`.gitignore` に入れないでください。**入れると、この手順は成り立ちません |
 
 ##### 手順
@@ -1277,7 +1227,6 @@ tracker:
 | **`tracker.provider.handoff.bid_window_ms`** | 締め切りの計算がずれ、機械ごとに勝者の判定が食い違います |
 | **`five_hour_margin_percent` / `weekly_margin_percent`** | **2つ効きます。**マージンが大きい機械ほど余裕値が下がって**判定スコアで負け続け**、さらに**入札に参加する条件そのものが機械ごとに変わります**（余裕値が0以下なら入札しません）。**週のリセットに合わせて自分だけ変えたいときは、その結果を受け入れたうえで `WORKFLOW.local.md` で上書きできます**（下の「共有している WORKFLOW.md の値を、自分だけ上書きしたい」）。**`weekly_margin_percent_by_days_until_reset`（リセットまでの残り日数ごとの1週間のマージン）は、揃えても同じ瞬間の値が機械ごとに違うことがあります。**リセットの時刻はアカウントごとに違うためで、リセットが近い機械ほどマージンが小さくなり、入札で勝ちやすくなります（その機械に使い切らせるための動きです） |
 | **`idle_timeout_ms` と `progress_interval_ms`** | **この2つは機械をまたいで組で効きます。**担当している側の `progress_interval_ms` が、見ている側の `idle_timeout_ms` より長いと、**エージェントが指示どおり書いていても担当が外れます。****1枚の中では検査されます**（`progress_interval_ms` が `idle_timeout_ms` 以上だと起動しません）。**機械をまたいだ組み合わせだけが検査されません** |
-| **`recheck_interval_ms`** | **0 を書いた機械は、走っている最中に担当を取られたことに気づきません** |
 | **`rate_limit.source`** | 片方だけ `none` にすると、**その機械が使用率0として常に入札し、勝ち続けます** |
 | **`herdr.worktree.branch_template`** | 担当が移ったとき、次の機械が前の機械の branch を同じ名前で見つけられません |
 | **`continuo setup` が書く9つの Status キー** | 機械ごとに違うと、片方が「作業中」と見ている issue を、もう片方が候補として拾い直します |
@@ -1285,21 +1234,19 @@ tracker:
 | **`tracker.comments.self_marker`** | 違うと、相手の機械の「Status を動かしました」などが、印の無い人間のコメントとして、許可のようにエージェントへ渡りえます。**空の機械は「閉じました」も書きません** |
 | **`tracker.comments.marker`** | 違うと、相手の機械の run の報告が印の無いコメントとして読まれ、許可のように渡りえます。「前の回が閉じられたことを確かめられない」の判定も効きません |
 
-**`on_assignee_gate` と `language` も揃いますが、揃っていなくても壊れません。**
-`on_assignee_gate` は issue へ案内を書くかどうか、`language` は画面に出す文言の言語です。
+**`language` も揃いますが、揃っていなくても壊れません。**`language` は画面に出す文言の言語です。
 
 ##### 機械の名前を書く設定はありません
 
-**「どの機械が担当しているか」を書く設定は、`WORKFLOW.md` に1つもありません。**
-**見分けるのは、その機械の `gh` がログインしている GitHub アカウントです。**
-だから、共有する1枚に機械ごとの値を書き分ける必要はありません。
+**「どの continuo が担当しているか」を書く設定は、`WORKFLOW.md` に1つもありません。**
+**見分けるのは、各 continuo が初めて起動したときに作る ULID です**（起動したディレクトリの `.continuo_state/state.json` に入ります）。
+だから、共有する1枚に機械ごとの値を書き分ける必要はありません。人間が見分けるための呼び名（`continuo_local_name`）と、Claude アカウントの設定ディレクトリ（`claude.config_dir`）は、各自の `WORKFLOW.local.md` に書きます。
 
-**`WORKFLOW.local.md` を使わない限り、機械ごとに違う値になりうるのは2つだけです。**
+**`WORKFLOW.local.md` を使わない限り、機械ごとに違う値になりうるのは1つだけです。**
 
 | キー | なぜ |
 | --- | --- |
 | **`rate_limit.token_source`** | 走っている OS で既定が変わります（上の節） |
-| **`claude.hook_bridge.listen`** | 書くなら絶対パスで、権限が 0700 でなければ起動しません。**既定の `null` のままなら continuo が決めるので、共有してかまいません** |
 
 ##### `continuo setup` を、あとから各自が叩いてよいか
 
@@ -1324,9 +1271,11 @@ tracker:
 
 **`~` は各機械のホームディレクトリへ展開されます。**
 **worktree の置き場所に機械の名前は入りません。**置き場所は
-`<root>/<host>/<owner>/<repo>/<スラグ>` の4階層に固定されていて、
+`<root>/<ULID>/<host>/<owner>/<repo>/<スラグ>` に固定されていて、`<ULID>` はその continuo の ULID、
 `<host>` は issue の URL のホスト部です（普通の GitHub 利用では全機械で `github.com` になります）。
 **`<スラグ>` は branch 名そのままではありません。**`/` をハイフンに置き換えた1階層ぶんの名前です。
+**`<ULID>` の段があるので、gwq の置き場所の規則から1段外れ、`gwq list` には出ません。**`git -C <clone> worktree list` で見てください。
+**`<ULID>` は、起動したディレクトリの `.continuo_state/state.json` の `continuo_id` で分かります。**
 
 #### 共有している WORKFLOW.md の値を、自分だけ上書きしたい
 
@@ -1394,77 +1343,84 @@ echo 'WORKFLOW.local.md' >> .gitignore
 
 #### 同じ GitHub アカウントで、複数の PC を動かしたい
 
-**サポートしていません。**機械ごとに別の GitHub アカウントを用意してください。
+**動かせます。**PC ごとに別の Claude アカウントでも、同じでもかまいません。
 
-**なぜか。**continuo が「どの continuo か」を見分ける値は、**その機械の `gh` がログインしている
-GitHub アカウントだけ**だからです。**同じアカウントなら、2台は同じものに見えます。**
+**continuo は、GitHub のアカウントではなく、continuo ごとの ULID で見分けます。**
+ULID は、continuo が初めて起動したときに作る26文字の値（例: `01JF3Z8Q4W5N6P7R8S9T0V1X2Y`）で、
+起動したディレクトリの `.continuo_state/state.json` に入ります。以後の起動では同じ値を使います。
+入札・hold・released のコメントには、この ULID（`owner_id`）と表示名（`owner`）が入り、勝者も担当もこれで決まります。
+**同じアカウントで書かれたコメントでも、`owner_id` が違えば別の continuo です。**
 
-**その結果、こうなります。**
+**手順は1台目と同じです。**PC ごとに `WORKFLOW.md` を置いたディレクトリで起動するだけで、別の continuo になります。
+人間が見分けやすいように、PC ごとの `WORKFLOW.local.md` に呼び名を書いておくと、担当continuo の欄に `worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y` のように出ます。
 
-| 何 | 中身 |
-| --- | --- |
-| **2台目が入札を書かなくなる** | 1台目の入札を「自分のもの」と読みます |
-| **2台とも勝者になる** | 2台とも担当者を書き、2台とも hold を書き、2台とも着手します |
-| **同じ branch を押し合う** | branch 名は issue から決まるので、2台とも同じになります |
-
-**機械の名前（`os.Hostname()`）で見分ける仕組みは、v0.1.15 でやめました。**
-**重複するからです。**WSL のディストリは既定が Windows のホスト名で、`/etc/wsl.conf` に書かないかぎり
-2つとも同じ名前になります。社内で命名規則に沿って配られた PC も衝突します。
-**「重複しない名前を各自が付ける」に頼る仕組みは、書き忘れたら黙って壊れます。**
-
-##### 別のアカウントを用意する手順
-
-**1. 2台目用の GitHub アカウントを作る。**組織で使うなら、bot 用のアカウントを1つ用意してください。
-
-**2. そのアカウントを、対象のリポジトリとカンバンに招く。**
-
-| 何 | 要る権限 |
-| --- | --- |
-| リポジトリ | **write**（branch を push し、issue にコメントするため） |
-| カンバン（Projects v2） | **write**（Status を書き換えるため） |
-
-**3. 2台目で、そのアカウントでログインする。**
-
-```bash
-gh auth login -s project      # GitHub Enterprise なら --hostname <tracker.provider.host の値> を足す
+```markdown
+---
+continuo_local_name: worker1
+---
 ```
 
-**4. `WORKFLOW.md` の `tracker.provider.owner` は、カンバンの持ち主のままにする。**
-**ログインするアカウントとは別です。**`owner` はカンバンがぶら下がっている GitHub のユーザーか組織の名前です。
+**呼び名は公開のコメントとカンバンに出ます。**人の名前や機械の名前（ホスト名）を書かないでください（下の「`continuo_local_name` に何を書けばいい？」）。
 
-**5. 残りの手順は、1台目と同じです。**
-
-**確かめ方。**issue のコメントを見てください。**`hold` の `assignee` が、機械ごとに違う名前になっていれば正しく分かれています。**
+**確かめ方。**issue のコメントを見てください。**`hold` の `owner_id` が、continuo ごとに違う値になっていれば正しく分かれています。**
 
 ```
 <!-- continuo:hold -->
-{"assignee":"octocat-bot-a","branch":"continuo/octocat/hello-world/188","at":"2026-08-29T18:45:00+09:00"}
+{"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-29T18:45:00+09:00"}
 ```
+
+**`owner_id` の無い印（前の版の continuo が書いたもの）は数えません。**
+
+**GitHub の API の上限は、アカウントで分け合います。**GraphQL の上限は GitHub アカウントごとに 5,000 point/時です。
+**同じアカウントで continuo を N 本動かすと、カンバンを読む回数が N 倍になります。**continuo は上限を分け合う仕組みを持たないので、
+本数を増やすときは `polling.interval_ms` を延ばすか、機械ごとに別のアカウントでログインしてください。
+
+**`.continuo_state/` を別の PC へ写さないでください**（下の「`.continuo_state/` を別のディレクトリや機械へ写したら、起動しない」）。
+写すと、2台が同じ ULID を持ち、同じ continuo として入札し、同じ branch を押し合います。
 
 ##### 同じ PC で continuo を複数動かしたい
 
-**これもサポートしていません。**検証のためだけの使い方です。
+**動かせます。**Claude アカウントごとに continuo を分け、レートリミットをアカウント数ぶん使う使い方です。
+**`WORKFLOW.md` を、continuo ごとに別のディレクトリへ置いて、それぞれのディレクトリで起動してください。**
+1つのディレクトリが1つの continuo です。ロック（`.continuo_state/continuo.lock`）も ULID も、そのディレクトリの `.continuo_state/` にあります。
 
-**同じ PC の2つは同じ `gh` の持ち主を使うので、上と同じことが起きます。**
-**`--id <名前>` を付けても分かれません。**あれは二重起動を止めるロックを分けるだけで、
-**持ち回りの見分けには効きません。**
+```bash
+mkdir -p ~/continuo-work2
+cp ~/continuo-work/WORKFLOW.md ~/continuo-work2/
+```
+
+**2つ目のディレクトリの `WORKFLOW.local.md` に書き分けるもの。**
+
+| キー | なぜ |
+| --- | --- |
+| **`continuo_local_name`** | 担当continuo の欄で見分けるため（書かなければ ULID だけが出ます） |
+| **`claude.config_dir`** | 別の Claude アカウントで動かすため（下の「continuo ごとに別の Claude アカウントを使いたい」） |
+| **`server.port`** | ダッシュボードを開いているなら、ポートが重ならないようにするため |
+
+**分けなくてよいもの。**worktree は `<workspace.root>/<ULID>/…` に、hook と statusline の socket は `<socket の置き場所>/<ULID>/` に置くので、
+`workspace.root` を同じにしても重なりません。ghq の clone と herdr の画面は2つで共有します。
+
+**`--id` は無くなりました。**前の版で `--id <名前>` を付けていた人は、別のディレクトリで起動してください（付けると起動しません）。
+
+**同じディレクトリで2つ起動すると、2つ目は「二重起動を検出しました」で止まります。**
+**GitHub の API の上限は、2つで分け合います**（上の節の最後）。
 
 #### 持ち回りを使わずに、1台だけで動かしたい
 
 **原因。**持ち回りの仕組みを丸ごと止める設定はありません。**1台だけで動かしていても、この仕組みは常に効きます。**
-担当者のいない issue には必ず入札のコメントを1件書き、締め切り（既定3分）を待ってから自分を担当者にします。
+担当continuo が空の issue には必ず入札のコメントを1件書き、締め切り（既定3分）を待ってから、担当continuo の欄に自分の表示名を書きます。
 
 **1台構成でも issue に何が付くか。**
 
 | コメント | いつ付くか |
 | --- | --- |
-| `<!-- continuo:bid -->` | 担当者のいない issue を見つけるたび |
-| `<!-- continuo:hold -->` | 締め切りを過ぎて、自分を担当者にしたとき |
+| `<!-- continuo:bid -->` | 担当continuo が空の issue を見つけるたび |
+| `<!-- continuo:hold -->` | 締め切りを過ぎて、担当continuo の欄に自分を書いたとき |
 
 **どちらもエージェントへは渡りません。**issue を GitHub の画面で開いたときだけ見えます。**動作に支障はありません。**
 
 **待ち時間だけ無くしたい場合。**`bid_window_ms` を `0` にしてください。
-**締め切りを待たずに、同じ巡回で自分を担当者にします**（コメント自体は書かれたままです）。
+**締め切りを待たずに、同じ巡回で担当continuo の欄に自分を書きます**（コメント自体は書かれたままです）。
 
 ```yaml
 tracker:
@@ -1477,8 +1433,8 @@ tracker:
 
 #### 複数の機械で見張っているのに、いつも同じ機械しか issue を取らない
 
-**原因。**同じカンバンを複数の機械で見張る「持ち回り」は、担当者のいない issue に対して
-**枠にいちばん余裕がある1台だけが担当者になる**仕組みです（勝者総取り）。
+**原因。**同じカンバンを複数の機械で見張る「持ち回り」は、担当continuo が空の issue に対して
+**枠にいちばん余裕がある1つの continuo だけが担当になる**仕組みです（勝者総取り）。
 同じ機械が勝ち続けるのは、その機械の判定スコア（`5時間余裕値 × 2 + 1週間余裕値`）が
 ほかの機械よりずっと大きい状態が続いているからです。**あまり動かしていない機械ほど勝ちやすくなります。**
 
@@ -1486,13 +1442,12 @@ tracker:
 
 ```
 <!-- continuo:bid -->
-{"five_hour": 87, "weekly": 16, "score": 190, "at": "2026-08-29T16:45:00+09:00"}
+{"owner_id": "01JF3Z8Q4W5N6P7R8S9T0V1X2Y", "owner": "worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y", "five_hour": 87, "weekly": 16, "score": 190, "at": "2026-08-29T16:45:00+09:00"}
 
-**octocat-bot-a がこの issue の担当に立候補しています。**上の JSON は、そのアカウントで動いている continuo にレートリミットの枠がどれだけ残っているかです。
-**担当は約3分後に自動で決まります。**締め切りまでに届いた入札のうち、枠の余裕がいちばん大きいアカウントが担当になります。
+（JSON の下に、どの continuo が立候補したかと、担当が約3分後に自動で決まることを書いた2行が続きます）
 ```
 
-**どちらの機械の入札かは、GitHub がそのコメントに付ける投稿者で分かります。**JSON には入りません。
+**どの continuo の入札かは、JSON の `owner`（表示名）と `owner_id`（ULID）で分かります。**同じ GitHub アカウントで動かしていると、投稿者はどれも同じです。
 **`score` でどちらが勝つ見込みかが分かります。**
 **JSON の下の2行は、同じことを日本語で書いたものです**（`language: en` なら英語で出ます）。
 このコメントはエージェントへは渡さず、issue を GitHub の画面で開いたときだけ見えます。
@@ -1558,7 +1513,7 @@ grep -F '入札の要る issue には着手しません' <ログの出力先>
 #### 1週間の枠に余裕が無くなったあと、issue の担当が外れた
 
 **原因。**1週間の枠に余裕が無くなった run が、`rate_limit.weekly_wait_limit_minutes`（既定300分＝5時間）を
-超えて待つことになったので、**continuo が自分で担当を手放しました。**
+超えて待つことになったので、**continuo が自分で担当を手放しました**（担当continuo の欄が自分の表示名なら、欄を空にします）。
 
 **「使い切った」ではありません。**判定は**余裕値**（`100 − 使用率 − マージン`）が0以下かどうかで、
 **マージンが既定の10なら使用率90%で当たります。**claude.ai の画面が100%になるのを待つ必要はありません。
@@ -1570,7 +1525,7 @@ grep -F '入札の要る issue には着手しません' <ログの出力先>
 ```
 1週間の枠が明けるのを待つ上限を超えたので、担当を手放しました（次の担当は入札で決め直します。
 worktree は残します。カンバンへは書きません）
-  identifier=octocat/hello-world#188 外した担当者=octocat
+  identifier=octocat/hello-world#188
   after_run が成功したか=true
   after_run を走らせなかった理由=
   weekly_wait_limit_minutes=300 余裕の無い1週間の枠=weekly_scoped
@@ -1608,10 +1563,10 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 
 ```
 <!-- continuo:released -->
-{"from":"octocat","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00","reason":"weekly_wait_limit"}
+{"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","from":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00","reason":"weekly_wait_limit"}
 
 **この issue の担当は外れました。次の担当は入札で決め直します。**
-**octocat が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**workspace_hooks.after_run は実行済みです。**その中身が `git push` を含むなら、この branch を次に取る機械は remote の続きから始められます。**含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。
+**worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**workspace_hooks.after_run は実行済みです。**その中身が `git push` を含むなら、この branch を次に取る機械は remote の続きから始められます。**含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。
 ```
 
 **`"reason":"weekly_wait_limit` で始まる値が目印です。**値は3通りあります。
@@ -1622,7 +1577,8 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 | `weekly_wait_limit_no_push` | `after_run` を設定していない・走らせて失敗した、など。**`continuo init` の雛形のまま**（`after_run: null`）**なら、こちらが出ます** | 「workspace_hooks.after_run で push できたことを確かめられませんでした（理由はログに出ています）。この branch の remote には、続きが入っていないことがあります。worktree は残してあります」 |
 | `weekly_wait_limit_not_started` | **担当が自分の issue を `Ready` へ戻したときに、1週間の期間で待つ上限を超えていて、しかも使用率100%で Claude Code を起動できなかった**（v0.3.0 から）。Claude Code も `after_run` も走らせていません | 「…使用率100%で Claude Code を起動できないので、Claude Code も workspace_hooks.after_run も走らせずに担当を外しました。この branch の remote には、続きが入っていないことがあります。push していない変更は、この機械の worktree に残っています」 |
 
-**他の機械に担当を外されたときは、この欄がありません**（本文も「この branch へ push しないでください」に変わります）。
+**`from` は担当を外された continuo の ULID で、`owner_id` はこのコメントを書いた continuo の ULID です。**自分で手放したときは同じ値になります。
+**他の continuo に担当を外されたとき（期限切れ）は、`reason` の欄がありません**（本文も「この branch へ push しないでください」に変わります）。
 
 **なぜそうするか。**1週間の枠は最長で7日先までリセットされません。
 **待ち続けると、その issue を抱えたまま何日も止まります。**
@@ -1660,8 +1616,8 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 | **`agent_status` が `blocked` か `unknown`** | **手放しません。**止まったとは言えないためです | **打ち切りの判定へ回ります。**無音が `claude.turn_timeout_ms` を超えていれば、**pane を閉じてリトライを1つ積みます**（使用率100のレートリミットがあるあいだは閉じずに残ります） |
 | **`idle` だが、前の巡回から `state_change_seq`（agent の状態が変わるたびに増える連番）が動いた** | **手放しません。**2回続けて同じ連番でないと「止まった」と言えないためです | **1回目の観測の直後の1巡回だけ守ります。**そのあとも連番が動き続ける run は、**打ち切りの判定へ回ります** |
 | **画面の状態を読めない**（herdr へ届かない） | **手放しません。**確かめられないのに pane を閉じて担当を外すのは取り返しがつきません | **打ち切りの判定へ回ります。**同じ巡回でもう1回 `agent.get` を叩き、また読めなければ**pane を閉じてリトライを1つ積みます**（使用率100のレートリミットがあるあいだは閉じずに残ります） |
-| **`gh` の持ち主を取れない・issue を取り直せない** | **手放しません。**次の巡回でやり直します。**`after_run` の印を空撃ちしないため**に、外す相手を先に確かめています | **手放しを試しているあいだは、打ち切りの判定からも外れます。**GitHub へ読み書きできない状態が続くかぎり、その run は残ります。試し終えたあとの巡回では、打ち切りの判定が拾うことがあります |
-| **担当が既に別の機械へ移っている** | **担当者にもコメントにも触りません。**`after_run` も走らせません。**`git push` を書いていると、別の機械が作業中の branch へ飛ぶ**ためです | **畳みます。**pane を閉じ、印から外します。**この機械の仕事ではなくなったためです。**見送りではありません |
+| **担当continuo の欄・issue を取り直せない** | **手放しません。**次の巡回でやり直します。**`after_run` の印を空撃ちしないため**に、欄の値を先に確かめています | **手放しを試しているあいだは、打ち切りの判定からも外れます。**GitHub へ読み書きできない状態が続くかぎり、その run は残ります。試し終えたあとの巡回では、打ち切りの判定が拾うことがあります |
+| **担当continuo の欄が既に別の continuo になっている** | **欄に触りません。**`after_run` も走らせません。代わりに**引き継ぎの道**へ入ります（下の「担当を別の continuo へ移したい（引き継ぎ）」） | **畳みます。**pane を閉じ、印から外し、`released` を書きます。**この continuo の仕事ではなくなったためです。**見送りではありません |
 
 **枠の使用率を直前に読めなかったときも手放しません。**資格情報が切れた機械は、
 切れた時点の値を返し続けるので、**その古い値で pane を閉じて担当を外すと取り返しがつきません。**
@@ -1682,7 +1638,7 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 着手しない理由のログも「枠を読めないので」に変わります。
 
 **`restart.orphan_running_action` を既定（`redispatch`）から変えている場合は、手放したあとの再起動に注意してください。**
-手放した issue は、Status が作業中のまま、担当者がいない状態で残ります。
+手放した issue は、Status が作業中のまま、担当continuo の欄が空の状態で残ります。
 **そこで continuo を再起動すると、「落ちている間に取り残された issue」と見分けが付かず、設定どおりに Status を動かします**
 （`to_dispatch_state` なら着手待ちへ、`to_failure_state` なら失敗の Status へ）。既定の `redispatch` では Status を動かしません。
 
@@ -1773,21 +1729,21 @@ tracker:
 
 | 順 | 誰が | 何をするか |
 | --- | --- | --- |
-| 1 | continuo | 巡回のたびに、判定の結果を1行のファイル（実行時ディレクトリの `margin-status`）に書く |
+| 1 | continuo | 巡回のたびに、判定の結果を1行のファイル（起動したディレクトリの `.continuo_state/margin-status`）に書く |
 | 2 | Claude Code | 作業の区切りでそのファイルを読み（システムプロンプトのフローチャートの「どの段でも」の箱と、スキル「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」）、`MARGIN: cut` なら新しいサブエージェントを起動せず、いまある変更を push し、どこまで進んだかを issue のコメントに書いて turn を終える。**走っているサブエージェントは止めない** |
 | 3 | continuo | turn の終わりに「続けてください」の代わりに「レートリミットのマージンを切りました（スキル「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」）。…」を1回送る。Claude Code が気づかずに turn を終えていたときも、これで切り上げる（済んでいれば何もせずに終える） |
 | 4 | continuo | 下の表のとおりに行き先を決める |
 
 | どの期間がマージンを切ったか | 行き先 |
 | --- | --- |
-| **5時間の期間だけ** | **Status を `failure_state`（既定 `Blocked`）へ動かす。担当者はこの機械のまま** |
+| **5時間の期間だけ** | **Status を `failure_state`（既定 `Blocked`）へ動かす。担当continuo はこの continuo のまま** |
 | **1週間の期間で、リセットまでが `rate_limit.weekly_wait_limit_minutes`（既定300分）以内か、その値が0** | 同じく `Blocked` へ戻す |
 | **1週間の期間で、リセットまでがその値を超える** | **担当を外す**（「1週間の枠に余裕が無くなったあと、issue の担当が外れた」の節。切り上げを終えた run は、1時間を待たずに外れます） |
 
 **issue にはこう書かれます。**
 
 ```
-レートリミットのマージンを切ったので、Claude Code に作業を切り上げさせ、Status を戻しました。**担当者はこの機械のままです。**5時間の期間が 93%（マージン 10%）で、リセットは 2026-10-17 14:00 (JST) です。
+レートリミットのマージンを切ったので、Claude Code に作業を切り上げさせ、Status を戻しました。**担当continuo はこの continuo のままです。**5時間の期間が 93%（マージン 10%）で、リセットは 2026-10-17 14:00 (JST) です。
 【確かめ方】この issue に、Claude Code が書いた引き継ぎのコメント（どこまで進んだか・次に何をするか）があるはずです。
 【対処】リセットのあとに Status を着手待ちへ戻してください。リセットの前に戻すと、もう1度この Status へ戻ります。…
 ```
@@ -1810,13 +1766,138 @@ tracker:
 
 **ダッシュボードでも見られます。**レートリミットの区画に「マージンを切った」の印が付き、切り上げを終えて担当を外すのを待っている run には「切り上げ済み・行き先待ち」の印が付きます（「画面には何が出ますか」）。
 
+### 担当continuo の欄と Claude アカウントを使い分けたいとき
+
+#### 担当continuo の欄は、何をどう使う？
+
+**カンバンの「担当continuo」の欄（単一選択）で、どの continuo がその issue を受け持つかを決めます。**
+issue の担当者（assignee）は人間の担当者を表す欄として残り、continuo は読みも書きもしません。
+
+| 何 | どうなっているか |
+| --- | --- |
+| **欄そのもの** | 名前は `担当continuo` に固定です。**無ければ、continuo が起動したときに作ります**（画面で作る手間は要りません） |
+| **選択肢** | **各 continuo が起動したときに、自分の表示名が無ければ足します。**足すときは既存の選択肢を全部 `id` 付きで渡すので、ほかの issue に設定済みの値は消えません |
+| **表示名** | `WORKFLOW.local.md` の `continuo_local_name`（呼び名）があれば `<呼び名>_<ULID>`（例: `worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y`）、無ければ ULID だけ |
+| **担当の判定** | 値の ULID で判定します。呼び名は表示のためだけに使うので、呼び名を変えても担当は外れません |
+| **入札で勝ったとき** | continuo が欄に自分の表示名を書きます |
+| **continuo が欄を空にするとき** | 3つだけです。**期限切れ**（ほかの continuo が空にして入札し直す）・**着手の取りやめ**・**1週間の枠を待つ上限を超えた手放し**。どれも `released` のコメントを書きます。**別の continuo の値へは書き換えません** |
+
+**Status の欄の選択肢は、今までどおり人間が画面で足してください。**continuo が API で書くのは担当continuo の欄の選択肢だけです。
+
+**GitHub Enterprise Server で選択肢の書き込みか欄の作成が断られたら、continuo は起動を止めて、画面で欄と選択肢を足す手を案内します。**
+
+**呼び名を変えたとき・同じ ULID の選択肢が2つ以上あるとき。**起動したときに、いまの表示名の選択肢を1つ残し、
+自分の古い選択肢を値に持つ item を残すほうへ付け替えてから、古い選択肢を外します。付け替えに1件でも失敗したら、その回は外さずに `WARN` を出し、次の起動でやり直します。
+**ほかの continuo の選択肢は外しません。**
+
+#### 使わなくなった continuo の選択肢を消したい
+
+**continuo は、使わなくなった選択肢を消しません。**人間が画面で消してください。
+
+**先に、その選択肢を値に持つ issue を別の continuo へ付け替えてください。**選択肢を消すと、その値を持つ item は空になります。
+空になった issue は、生きた hold が無ければ入札の対象に戻ります。
+
+**まだ動いている continuo の選択肢を消すと、その continuo が次の巡回で足し直し、控えておいた item へ自分の値を書き戻します**
+（下の「担当continuo の欄を空にしたのに、自分の値が戻った」）。消す前に、その continuo を止めてください。
+
+#### `continuo_local_name` に何を書けばいい？
+
+**役割の名前（`worker1` など）を書いてください。人の名前や機械の名前（ホスト名）は書かないでください。**
+呼び名は担当continuo の欄と、入札・hold・released のコメント（`owner`）に出ます。**公開のリポジトリなら、誰でも読めます。**
+
+| 書けるもの | 中身 |
+| --- | --- |
+| 文字 | 小文字の英数字とハイフン。英数字で始める |
+| 長さ | 32文字まで |
+| 置き場所 | `WORKFLOW.local.md`（機械ごとの値なので、共有する `WORKFLOW.md` には書きません） |
+
+```markdown
+---
+continuo_local_name: worker1
+---
+```
+
+**書かなければ、表示名は ULID だけです。**
+**走っている途中で書き換えても効きません。**`WARN` が出て、反映は再起動のあとです。
+
+#### continuo ごとに別の Claude アカウントを使いたい
+
+**`WORKFLOW.local.md` に `claude.config_dir`（Claude Code の設定ディレクトリ）を書いてください。**書いた continuo だけが、そのディレクトリの Claude アカウントで Claude Code を起動します。
+書かなければ、いつもの Claude アカウント（`~/.claude`）で動き、振る舞いは何も変わりません。
+
+**使う前に、この順で用意してください**（`WORKFLOW.local.md.template` にも同じ手順があります）。
+
+| 順 | 何をするか |
+| --- | --- |
+| **1** | `CLAUDE_CONFIG_DIR=<そのディレクトリ> claude` を1度起動して、使うアカウントでログインする（新しい設定ディレクトリでは、ログイン方法を選ぶ画面が出ます） |
+| **2** | `WORKFLOW.local.md` に `claude.config_dir` を書き、`rate_limit.source` を `statusline` か `none` にする |
+| **3** | `continuo trust` でリポジトリを信頼に入れる（`claude.config_dir` を書いてから叩くと、その設定ディレクトリの `.claude.json` に書きます） |
+| **4** | continuo を起動する |
+
+```markdown
+---
+claude:
+  config_dir: ~/.claude-work
+rate_limit:
+  source: statusline
+---
+```
+
+**気をつけること。**
+
+| 何を | なぜ |
+| --- | --- |
+| **`rate_limit.source: oauth_usage_api`（既定）とは組み合わせられません** | 起動を止めます。使用率を読む資格情報が設定ディレクトリでどう変わるかを確かめていないためです。statusline取得もそのアカウントで起動するので、`statusline` ならそのアカウントの使用率が入ります |
+| **`claude.env` に `CLAUDE_CONFIG_DIR` を書いても切り替わりません** | 起動を止めて、`claude.config_dir` へ移すよう案内します。設定ファイルの `env` は、Claude Code が設定を読んだあとにしか効かないためです |
+| **段3 より前に `continuo trust` を叩くと、信頼が `~/.claude.json` へ書かれます** | `claude.config_dir` を書いてから叩き直してください |
+| **値を変えるときは、走っている run を止めてから continuo を再起動してください** | 走っている途中の書き換えは読み直しません（`WARN` が出ます）。再起動のあとは、pane のシェルへ新しい値を送ってから Claude Code を起動しますが、**既に走っている Claude Code は前の値のまま動きます** |
+
+**どう渡しているか。**continuo は、Claude Code を起動する直前に、pane のシェルへ `export CLAUDE_CONFIG_DIR='<パス>'` と確かめの `printf` の1行を送り、届いたことを読み戻してから Claude Code を起動します。
+pane のシェルが POSIX の `export` を受け付けないと、「pane のシェルが `CLAUDE_CONFIG_DIR` を受け取れませんでした」で着手を失敗にします。
+pane の前面がシェルに戻らないときは、「pane の前面がシェルに戻らないので `CLAUDE_CONFIG_DIR` を渡せませんでした」で着手を失敗にします。
+**会話の記録・`.claude.json`・ステータスラインの転送先も、その設定ディレクトリから読みます。**
+
+#### 担当を別の continuo へ移したい（引き継ぎ）
+
+**担当continuo の欄で、移したい先の continuo を選んでください。**レートリミットの残りが少なくなった continuo から、余裕のある continuo へ、作業の途中で移せます。
+
+| 順 | 誰が | 何をするか |
+| --- | --- | --- |
+| 1 | 人間 | 担当continuo の欄を、新しい continuo の表示名へ書き換える |
+| 2 | 前の担当の continuo | 巡回（既定30秒）か turn の終わりで欄の変化に気づき、**走っている turn の終わりを待つ**（その turn の表明は読まず、Status も動かしません） |
+| 3 | 前の担当の continuo | 次の turn として「担当が移りました。commit して push し、手元の判断票と続きに要ることを issue に書いて、`CONTINUO-STATUS: working` で終えてください」を1度だけ送る |
+| 4 | 前の担当のエージェント | push し、判断票と続きを issue に書く |
+| 5 | 前の担当の continuo | pane を閉じ、push 済みで手元に変更が無ければ worktree を片付け、issue に `released` を書く |
+| 6 | 新しい担当の continuo | `released` を見つけて hold を書き、remote の branch と issue のコメントから続ける |
+
+**新しい担当は、前の担当の `released` を待ちます**（前の担当が push する前に着手しないため）。前の担当が止まっていれば、前の hold の期限（`idle_timeout_ms`、既定18時間）まで待ちます。
+**Claude Code の会話は引き継がれません。**Claude アカウントも機械も違うことがあるためです。続きは issue のコメントと remote の branch から読みます。
+
+**前の担当の run が無いとき（`Blocked` で止まっているなど）。**前の担当の continuo は巡回で気づき、pane を閉じ、push 済みなら worktree を片付けて `released` を書きます。
+continuo 自身は push しません。push していない変更が残っていれば、`released` にその branch と短い hash と、worktree を残したことを書きます。
+
+**direct chat 中に移すとき。**先にその pane で commit して push させてから、担当continuo を書き換えてください。
+continuo は人間が話している pane へ push を頼む指示を送らないので、pane を閉じて `released` を書くだけです（`released` には「人間が操作中だったため確かめていない」と書きます）。
+
+**同じ PC で移したとき。**前の担当が worktree を残すと、新しい担当は着手を見送ります（下の「新しい担当が「この issue の branch が、前の担当の worktree に出たままです」で着手しない」）。
+
+**欄を空にするだけでは移りません**（「担当continuo の欄を空にしたのに、前の continuo が作業を続ける」）。
+
+#### 2つの continuo を動かしていたら、herdr にリポジトリの workspace が残った
+
+**herdr の画面から閉じてかまいません。**その clone の issue の worktree が全部片付いてから閉じてください（配下が残っているうちに閉じると、herdr は配下の pane ごと閉じます）。
+
+**原因。**continuo は、リポジトリの親 workspace を閉じる責任を、自分の worktree へだけ渡します。
+同じ clone に別の continuo の worktree しか残っていないと、渡す先が無いので閉じずに残します。
+**持ち主でない continuo は、ほかの continuo の workspace を閉じません。**herdr の一覧からは、どの continuo が開いたものかを見分けられないためです。
+
 ### 枠の使用率の読み方を知りたいとき
 
 #### continuo は、枠の使用率をどこから読んでいる？
 
 **主に、Anthropic の usage API からです**（`rate_limit.source: oauth_usage_api`。既定）。
 Claude Code の資格情報（macOS は Keychain、ほかの OS は `~/.claude/.credentials.json`）を読み、`rate_limit.poll_interval_ms`（既定5分）ごとに読みます。
-**5時間・7日・モデル別の週次の上限（`weekly_scoped`）の期間ごとに値を1つ持ち、実行時ディレクトリの `quota.json` にも置きます。**立て直しても、上限の最中かどうかを覚えています。
+**5時間・7日・モデル別の週次の上限（`weekly_scoped`）の期間ごとに値を1つ持ち、起動したディレクトリの `.continuo_state/quota.json` にも置きます。**立て直しても、上限の最中かどうかを覚えています。
 
 **usage API が誤りを返しているあいだは（どの誤りでも）、Claude Code のステータスラインへ切り替えます。**
 切り替えたときに `WARN` を1回出し、次に読んでよい時刻（429 なら `Retry-After` との長いほう）に読み直して、読めたら戻ります（戻ったときに `INFO` を1行）。
@@ -1870,8 +1951,9 @@ rate_limit:
 
 **statusline取得です。異常ではありません。**使用率が古いとき、continuo が haiku の Claude Code を短く起動しています。
 **値が届いたら閉じます。**多くは十数秒です。
+**label の後ろに、その continuo の ULID が付きます**（`continuo statusline fetch 01JF3Z8Q4W5N6P7R8S9T0V1X2Y`）。1台で2つの continuo を動かしていても、閉じ残しの片付けは自分の ULID の label だけを見ます。
 
-**会話の記録は残りません。**`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` を付けて起動するので、`~/.claude/projects/` に記録のファイルができません。
+**会話の記録は残りません。**`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` を付けて起動するので、`~/.claude/projects/`（`claude.config_dir` を書いていれば、その設定ディレクトリの `projects/`）に記録のファイルができません。
 pane には「Transcript saving is off」と出ます。
 
 **残ったものは、herdr の画面で手で閉じてかまいません。**continuo も、次の statusline取得の前か、次に起動したときに閉じ直します。
@@ -1887,16 +1969,16 @@ pane には「Transcript saving is off」と出ます。
 
 | 何が起きているか | 確かめ方・直し方 |
 | --- | --- |
-| **転送先が見つからなかった** | continuo は着手のときに、worktree の `.claude/settings.local.json` → worktree の `.claude/settings.json` → `CLAUDE_CONFIG_DIR`（無ければ `~/.claude`）の `settings.json` の順に読み、**最初に `statusLine` を持つファイルだけで決めます。**そこが `"type": "command"` で `command` が空でないときだけ転送します |
+| **転送先が見つからなかった** | continuo は着手のときに、worktree の `.claude/settings.local.json` → worktree の `.claude/settings.json` → 設定ディレクトリ（`WORKFLOW.local.md` に `claude.config_dir` を書いていればそれ、書いていなければ continuo のプロセスの `CLAUDE_CONFIG_DIR`、それも無ければ `~/.claude`）の `settings.json` の順に読み、**最初に `statusLine` を持つファイルだけで決めます。**そこが `"type": "command"` で `command` が空でないときだけ転送します |
 | **設定を変えたのが着手のあと** | **転送先は着手のときに決まります。**その issue が次に着手されるまで効きません |
 | **コマンドが5秒で終わらない・終了コードが 0 でない・何も出さない** | どれも `continuo` になります。あなたのコマンドを手で叩いて確かめてください |
-| **`CLAUDE_CONFIG_DIR` を herdr の側にだけ置いている** | continuo は自分のプロセスの `CLAUDE_CONFIG_DIR` で探します。continuo を起動するシェルにも同じ値を置いてください |
+| **`CLAUDE_CONFIG_DIR` を herdr の側にだけ置いている** | `claude.config_dir` を書いていなければ、continuo は自分のプロセスの `CLAUDE_CONFIG_DIR` で探します。continuo を起動するシェルにも同じ値を置くか、continuo ごとに Claude アカウントを分けるなら `claude.config_dir` を書いてください |
 
 **決まった転送先は、issue ごとの設定ファイルの `env` の `CONTINUO_STATUSLINE_COMMAND` に書いてあります**（見つからなければ空です）。
-置き場所は実行時ディレクトリ（`CONTINUO_RUNTIME_DIR`、Linux なら `$XDG_RUNTIME_DIR/continuo`、macOS なら `$TMPDIR/continuo`）の `issues/<スラグ>/settings.json` です。macOS なら次で見られます。
+置き場所は起動したディレクトリの `.continuo_state/issues/<スラグ>/settings.json` です。次で見られます。
 
 ```bash
-grep -H CONTINUO_STATUSLINE_COMMAND "$TMPDIR"/continuo/issues/*/settings.json
+grep -H CONTINUO_STATUSLINE_COMMAND ~/continuo-work/.continuo_state/issues/*/settings.json
 ```
 
 **`refreshInterval`・`padding` などは写しません。**continuo の pane では、描き直すのは Claude Code が描き直すときだけです。
@@ -1975,12 +2057,11 @@ statusline取得の起動はこれに当たるので、掃除は走らないは�
 continuo は、同じ期間の中では使用率が下がらない前提で値を保管するためです（止まっているセッションが送ってくる古い値で下げないため）。
 **次の5時間の区切りを過ぎてから、continuo を止めて `quota.json` を消し、立て直してください。**上げる前の値が戻ったら、もう一度 `quota.json` を消して立て直します。
 
-**`quota.json` は、`continuo doctor` の `hook の置き場所` の行に出る socket と同じディレクトリにあります。**
+**`quota.json` は、起動したディレクトリ（`WORKFLOW.md` の場所）の `.continuo_state/` にあります。**
+**1台で2つの continuo を動かしているなら、アカウントを替えた continuo のディレクトリのものだけを消してください。**
 
 ```bash
-cd ~/continuo-work && continuo doctor | grep 'hook の置き場所'
-# ✓ hook の置き場所 $TMPDIR/continuo/hooks.sock に socket を作れます
-ls "$TMPDIR/continuo/quota.json"    # 上の行に出たディレクトリに合わせてください
+ls ~/continuo-work/.continuo_state/quota.json    # ~/continuo-work は WORKFLOW.md を置いたディレクトリに読み替える
 ```
 
 ### コードの置き場所を変えたいとき
@@ -2047,7 +2128,7 @@ server:
 | 表 | 何が並ぶか | これを見て分かること |
 | --- | --- | --- |
 | **レートリミット**（いちばん上） | 期間（5時間 / 1週間（全体） / 1週間（モデル別））/ 使用率 / マージン / リセットの時刻とそこまでの残り（「あと3時間5分」）。表の下に、最後に読めた時刻と、「入札に使うには古い値」「新しい issue の着手を止めています」の印 | **待てば直るのか、人間が手を入れるべきなのか。**「マージンを切った」の印が付いた期間があると、走っている run は作業を切り上げます。5時間か1週間（全体）の期間に「使い切っている」の印が付いていると、Claude Code はリセットまで動けません（1週間（モデル別）の期間は、使っていないモデルなら動けます）。**使用率を読めていないときは、そう書いた1行が出ます**（v0.3.0 から） |
-| **着手できずに止まっているもの** | issue / 止めた理由 / いつから / 直し方 | **担当者が付いている issue など、continuo が「触らない」と決めたもの。**issue へ案内を書けなかったときは、その印も付きます |
+| **着手できずに止まっているもの** | issue / 止めた理由 / いつから / 直し方 | **continuo が「触らない」と決めたもの。**issue へ案内を書けなかったときは、その印も付きます |
 | **実行中の run** | issue / Status / turn 数 / 最後に hook を受けた時刻 / トークン合計 | **いま走っているもの。**枠待ち・切り上げ済み・行き先待ち・やり直し中・再 dispatch 待ちの印がここに付きます |
 | **トークンの集計** | issue ごとの API 応答の件数 / 入力 / キャッシュ作成 / キャッシュ読み出し / 出力 | **どの issue が重いか。**いちばん下の行が、いま走っている run の合計です |
 | **run をまたぐ累計** | 上と同じ5項目と、その合計を1行で | **終わった run のぶんも残ります**（下の「累計は何を指しますか」を見てください） |
@@ -2098,7 +2179,7 @@ server:
 | こういうとき | 何を見るか |
 | --- | --- |
 | **`In Progress` のまま何時間も動かない** | **「最後に hook を受けた時刻」と、いちばん上のレートリミットの区画。**止まっていればエージェントが固まっています。**枠待ちの印**か**切り上げ済み・行き先待ちの印**が付いていれば、単に待っているだけです。区画の5時間か1週間（全体）の期間に「使い切っている」があれば、リセットまで動けません |
-| **issue を `Ready` にしたのに始まらない** | **「着手できずに止まっているもの」の表。**担当者が付いているなどの理由が並びます |
+| **issue を `Ready` にしたのに始まらない** | **「着手できずに止まっているもの」の表。**止めた理由が並びます（担当continuo が別の continuo になっている issue はここに出ません。その continuo が受け持ちます） |
 | **同じ issue が何度もやり直されている** | **「やり直した回数」と「再開する時刻」** |
 | **枠をどれだけ使ったか知りたい** | **「run をまたぐ累計」の表** |
 | **状況を機械で拾いたい** | `curl -s http://127.0.0.1:<番号>/api/v1/state \| jq .` |
@@ -2144,6 +2225,37 @@ herdr が無ければ静かに飛びます。開発とテストの全体は [CON
 ## 版を上げるとき
 
 **版ごとの詳しい説明は [upgrading.md](upgrading.md) にあります。**ここには、上げる前に知っておかないと止まるものだけを置きます。
+
+### v0.3.4 から次の版へ上げるとき
+
+#### 次の版で、何もしないと動かなくなるものは？
+
+**手順の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。**止まるのは次の4つです。
+
+| 何 | どうなるか | どうするか |
+| --- | --- | --- |
+| **無くなった3つのキー**（`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge`） | 「このキーは無くなりました。この行を消してください」で起動を止めます | `WORKFLOW.md` と `WORKFLOW.local.md` から、その行を消す（「…: このキーは無くなりました。この行を消してください」で起動できなくなった） |
+| **`--id <名前>`** | 起動しません | 外す。2つ目の continuo は別のディレクトリで起動する（「同じ PC で continuo を複数動かしたい」） |
+| **前の版で残った worktree** | その issue の着手を見送り続けます | 上げる前に前の版の `continuo abandon` で片付ける（「新しい版へ上げたら「前の版の worktree か、別の `workspace.root` を使う continuo の worktree です」で着手しない」） |
+| **前の版と新しい版を同時に動かす** | 互いを止めず、同じ issue に両方が着手しえます | **全部の機械を同時に上げ、前の版を止めてから新しい版を起動する**（「前の版と新しい版を、同時に動かしてしまった」） |
+
+**上げる前に、走っている run を全部止めてください。**前の版で始まった run は、新しい版では引き取れません（hook の宛先・逃がし先・worktree の場所が違うため）。
+
+#### 次の版で、変わることは？
+
+| 何が変わるか | 気をつけること |
+| --- | --- |
+| **担当は、カンバンの「担当continuo」の欄で決まります** | assignee（issue の担当者）は人間の担当者を表し、continuo は読みも書きもしません。欄は continuo が起動したときに作ります（「担当continuo の欄は、何をどう使う？」） |
+| **作業中だった issue は、担当continuo が空の issue として扱います** | 前の版が付けた assignee も、前の版の入札と hold も読みません。担当continuo の欄から選ぶか、入札に任せてください |
+| **状態は起動したディレクトリの `.continuo_state/` に置きます** | `~/.continuo` は使いません。`.continuo_state/` を別の機械へ写さないでください（「`.continuo_state/` を別のディレクトリや機械へ写したら、起動しない」） |
+| **worktree は `<workspace.root>/<ULID>/…` に置きます** | `gwq list` には出ません |
+| **欄を空にしても、生きた hold のある担当は止まりません** | 前の版で assignee を外すと止まっていたのとは違います（「担当continuo の欄を空にしたのに、前の continuo が作業を続ける」） |
+| **`WORKFLOW.local.md` に `continuo_local_name` と `claude.config_dir` を書けます** | 書かなければ今までと同じです（「`continuo_local_name` に何を書けばいい？」「continuo ごとに別の Claude アカウントを使いたい」） |
+
+#### 次の版から v0.3.4 へ戻すには？
+
+**[upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」の「戻したいとき」の手順で戻してください。**新しい版の worktree を新しい版の `continuo abandon` で片付け、
+`WORKFLOW.local.md` から `continuo_local_name` と `claude.config_dir` の行を消してから（前の版は未知のキーで起動しません）、前の版を入れ直します。
 
 ### v0.3.3 から v0.3.4 へ上げるとき
 
@@ -2373,7 +2485,7 @@ continuo prompt --show --builtin | grep -cF 'continuo-agent-procedures'
 ```
 
 **`1` 以上なら v0.3.0 以降です。**手順の本文は、リポジトリの [plugins/continuo-agent-procedures/skills/](../plugins/continuo-agent-procedures/skills/) で読めます。
-continuo は Claude Code を起動するたびに、それを実行時ディレクトリの `plugins/<12桁>/continuo-agent-procedures/` へ書き出して渡します。
+continuo は Claude Code を起動するたびに、それを起動したディレクトリの `.continuo_state/plugins/<12桁>/continuo-agent-procedures/` へ書き出して渡します。
 
 #### 上げたあとの最初の再着手で、前の版の指示書が会話に残っている
 
@@ -2381,40 +2493,33 @@ continuo は Claude Code を起動するたびに、それを実行時ディレ�
 continuo は最初のプロンプトで「会話に前の版の指示書が残っていても、システムプロンプトとスキルに従ってください」と伝えます。システムプロンプトは `--system-prompt-snapshot off` で毎回新しい版へ差し替わります。
 **前の版の指示書が会話から消えるわけではないので、その run の会話は v0.2.1 までと同じだけ大きいままです。**
 
-#### 実行時ディレクトリの `plugins/` に、古い版のディレクトリが残っている
+#### `.continuo_state/plugins/` に、古い版のディレクトリが残っている
 
 **正常です。**書き出す plugin は版ごとに別のディレクトリ（`plugins/<12桁>/`。12桁は中身のハッシュ）で、前の版で起動した pane の Claude Code は前の版のディレクトリを読み続けます。
 continuo は古い版に `.orphaned_at` を置き、**そこから14日を過ぎ、しかもどの issue の `system-prompt.md` にもその12桁が載っていない版だけを消します。**手で消さないでください。走っている run の手順とスクリプトが消えます。
 
-#### エージェントが「別の人が担当になっている」と報告して止まる
+#### エージェントが「担当が移りました」と書いて、`working` で終わる
 
-**原因は2つあります。**
+**正常です**（担当continuo の欄が入った版から）。人間か期限切れで、その issue の担当continuo が別の continuo へ移ったときです。
+エージェントは担当の確かめ（スキル「starting-run」のスクリプト）で、担当continuo の欄が自分の continuo ではなくなったと気づきます。
+**issue の担当者（assignee）は見ません。**人間が assignee を付けても外しても、エージェントは止まりません。
 
-**1つ目。本当に担当が移っています。**同じカンバンを複数の機械で見張っていて、長く止まっているあいだに別の機械が担当を取ったときです。
-エージェントは push せずに止まり、報告に、いまの担当と、push していない commit の在りか（branch と短い hash）を書きます。
-**その commit は、止まった機械の worktree にしか在りません。**要るなら、その機械で拾ってください
-（continuo が動いていて、`workspace_hooks.after_run` に `git push` を書いている機械では、run の終わりに continuo が push します。次の項のとおりです）。
-既定（`cleanup.require_pushed: true`）では、その worktree は片付けられずに残ります（担当が別のアカウントへ移っていれば、Status は動かず、コメントだけが付きます）。
+| いちばん新しい hold の持ち主 | エージェントがすること |
+| --- | --- |
+| **自分の continuo**（期限切れで外されていない） | commit して push し、手元の判断票を issue（開いた pull request が在ればその pull request）へ貼り、続きに要ることを issue に書いて、`CONTINUO-STATUS: working` で終える |
+| **自分の continuo ではない**（期限切れで新しい担当が既に始めた） | **push しません。**commit だけして、branch と短い hash を issue に書いて、`working` で終える。その commit は、この continuo の worktree にしか在りません |
 
-**2つ目。`gh` とカンバンのトークンが別のアカウントです。**`WORKFLOW.md` の `tracker.provider.token_source` が `env` で、
-`token_env` に指定した環境変数のトークンが `gh` のログインとは別のアカウントのときです。
-continuo が担当者に入れるのはトークンの持ち主で、エージェントが `gh api user` で引くのは `gh` の持ち主なので、毎回食い違います。
-**`token_source: gh_auth`（既定）に戻すか、`gh` と同じアカウントのトークンを渡してください。**
+**続きは continuo が受け持ちます。**turn の終わりで欄を見て、まだ push を頼んでいなければ「担当が移りました。commit して push し、…」の turn を1度だけ送り（済んでいればエージェントは確かめて終えます）、
+pane を閉じ、push 済みで手元に変更が無ければ worktree を片付け、issue に `released` を書きます。新しい担当は、その `released` を見てから続きを始めます
+（上の「担当を別の continuo へ移したい（引き継ぎ）」）。
 
-**担当者が1人もいない issue では、止まりません。**
+**`Blocked` へは動きません。**`Blocked` へ動くと、新しい担当が候補に取らないためです。
 
 #### 走っている issue の担当を手で付け替えたら、Status が `Blocked` になり、新しい担当の作業も止まった
 
-**付け替える前に、元の機械の continuo を止めてください。**
-
-**何が起きているか。**元の機械のエージェントは、次の push の前に担当を確かめ、別の人が担当になっていると気づいて止まります。
-元の機械の continuo は、走っている run の担当を1時間に1回しか確かめ直さないので（`tracker.provider.handoff.recheck_interval_ms`）、
-それより先にエージェントが止まると、表明をそのまま読んで Status を `Blocked` へ動かします。
-新しい担当の機械の continuo は、Status が動いたのを見て、走っている Claude Code を止めます。
-**元の機械の `workspace_hooks.after_run` に `git push` を書いていると、このとき continuo が push します。**
-
-**起きてしまったら、Status を `Ready` へ戻してください。**新しい担当の機械が続きから進めます。
-**この窓は v0.2.1 までにも在りました**（そのときは、元のエージェントが push までしていました）。
+**この版からは起きません。**担当continuo の欄を書き換えると、前の担当の continuo は印の付いた run の Status を書かず、
+push を頼んでから `released` を書いて手を離します。新しい担当は `released` を待ってから着手します。
+**前の版（assignee で担当を決めていた版）で起きていたことです。**前の版から上げたあとに `Blocked` のままの issue は、`Ready` へ戻してください。
 
 #### pull request が、実装レビューのあとに1回だけ作られる
 
@@ -2529,7 +2634,7 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 | **`rate_limit.pause_above_percent` が無くなった** | **ほぼ全員。**`continuo init` の雛形がずっと書いていました | **起動しません**（知らないキーとして断ります） | その1行を消す |
 | **`five_hour_margin_percent` と `weekly_margin_percent` に `100` を書けなくなった** | `100` を書いている人 | **起動しません** | `99` 以下へ下げる。行ごと消すと既定の `10` |
 | **`tracker.direct_chat_state` が増え、既定値が `"Direct Chat"` になった** | 他の役割（`active_states` など7つ）に `Direct Chat` と書いている人 | **起動しません**（名前の重なりを断ります） | `tracker:` の下へ `direct_chat_state: ""` を足す。別の名前にすれば機能は使えます |
-| **同上** | カンバンに `Direct Chat` という列を既に持っている人 | その列のカードを、担当者が0人か2人以上なら `Blocked` へ動かしてコメントを書きます。担当者がその PC のアカウント1人なら、pane を開いたまま同時実行の数（`agent.max_concurrent_agents`）を1つ使い続けます | 同上 |
+| **同上** | カンバンに `Direct Chat` という列を既に持っている人 | その列のカードを、担当者が0人か2人以上なら `Blocked` へ動かしてコメントを書きます。担当者がその PC のアカウント1人なら、pane を開いたまま同時実行の数（`agent.max_concurrent_agents`）を1つ使い続けます（担当continuo の欄が入った版からは、担当者ではなく担当continuo の欄で決めます。上の「使う前に：担当continuo を、pane を開きたい continuo にする」） | 同上 |
 
 **破壊的変更ではありませんが、次の人も手が要ります。**
 
@@ -2645,7 +2750,7 @@ claude update && claude --version && continuo doctor
 
 **原因。**v0.1.14 で
 `tracker.provider.handoff.progress_interval_ms`（エージェントに進捗報告を書かせる間隔。ミリ秒。既定 3600000 = 1時間）が増えました。
-**この値は `tracker.provider.handoff.idle_timeout_ms`（担当者の最後の進捗報告からこれだけ経つと担当を外して入札をやり直す間隔。ミリ秒。既定 64800000 = 18時間）より短くなければなりません。**
+**この値は `tracker.provider.handoff.idle_timeout_ms`（担当の最後の進捗報告からこれだけ経つと担当を外して入札をやり直す間隔。ミリ秒。既定 64800000 = 18時間）より短くなければなりません。**
 
 **`idle_timeout_ms` を1時間以下へ下げている人だけが当たります。**
 **そのうち 1 から 60000 までを書いている人は、`progress_interval_ms` を足しても起動しません**（下の直し方）。
@@ -2679,7 +2784,7 @@ tracker:
 #### 「front matter が不正です: unknown field "runtime"」で起動できなくなった
 
 **原因。**`runtime` の節（`runtime.lock_file`）を**消しました。**
-ロックは `~/.continuo/continuo.lock` に固定してあり、設定では動きません。
+ロックは起動したディレクトリの `.continuo_state/continuo.lock` に固定してあり、設定では動きません。
 **設定で変えられると、`continuo abandon` が別の場所を見て「動いていない」と判定し、
 走っている worktree を消しにいくためです。**
 
@@ -2697,7 +2802,25 @@ runtime:
   lock_file: null    # ← この2行を消す
 ```
 
-**1台で2本以上動かしたいなら `--id <名前>` を使ってください。**
+**1台で2本以上動かしたいなら、別のディレクトリに `WORKFLOW.md` を置いて、そこで起動してください**（「同じ PC で continuo を複数動かしたい」）。
+
+#### 「…: このキーは無くなりました。この行を消してください」で起動できなくなった
+
+**原因。**担当continuo の欄が入った版で、次の3つのキーを消しました。**書いてあると、そのキーの名前を挙げて起動を止めます。**
+
+| 消したキー | なぜ消したか |
+| --- | --- |
+| **`tracker.provider.handoff.recheck_interval_ms`** | 担当が移ったかを、巡回ごと（既定30秒）と毎回の turn の終わりに確かめるようになったので、間隔を決める値が要らなくなりました |
+| **`tracker.provider.handoff.on_assignee_gate`** | continuo は issue の担当者（assignee）を読まなくなったので、「担当者が付いていて着手できない」ことが起きなくなりました |
+| **`claude.hook_bridge`**（下の `listen` ごと） | hook を受ける socket の場所を、continuo ごとの ULID から決めるようになりました。利用者が書く口を残すと、2つの continuo が同じパスに当たります |
+
+**直し方。`WORKFLOW.md` と `WORKFLOW.local.md` から、その行を消してください。**`claude.hook_bridge` は、`hook_bridge:` の行と、その下に字下げした行（`listen:` など）を全部消します。
+
+```bash
+grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge' ~/continuo-work/WORKFLOW.md ~/continuo-work/WORKFLOW.local.md
+```
+
+**上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。**
 
 #### 「front matter が不正です: unknown field "…"」で止まる
 
@@ -2796,10 +2919,36 @@ cp ~/continuo-work/WORKFLOW.md ~/continuo-work/WORKFLOW.md.bak
 それでも置き場所を選び直したいときは、書ける場所を明示します。
 
 ```bash
-CONTINUO_RUNTIME_DIR="$HOME/.continuo/run" continuo doctor
+CONTINUO_RUNTIME_DIR="$HOME/.cache/continuo-run" continuo doctor
 ```
 
 `hook の置き場所` が `✓` なら起動できます。**doctor は実際にそこへ socket を作って閉じています。**
+**socket は、その下の `<ULID>/hooks.sock` と `<ULID>/sl.sock` に置きます**（ULID は continuo ごとの値）。
+
+#### 長く動かしていたら、hook と statusline が届かなくなった（`/tmp/continuo-<uid>` が消えた）
+
+**原因。**socket の置き場所が `/tmp/continuo-<uid>` になっていて、OS の掃除（Linux の `systemd-tmpfiles`・再起動など。何日で消すかは OS の設定で決まります）に消されました。
+置き場所は、上から順に最初に使える場所で決まります。
+
+| 順 | 置き場所 |
+| --- | --- |
+| 1 | 環境変数 `CONTINUO_RUNTIME_DIR` |
+| 2 | `$XDG_RUNTIME_DIR/continuo`（`XDG_RUNTIME_DIR` が在り、実在するとき） |
+| 3 | macOS なら `$TMPDIR/continuo`（`TMPDIR` が在り、実在するとき） |
+| 4 | `/tmp/continuo-<uid>` |
+
+**4 に落ちるのは、Linux で `XDG_RUNTIME_DIR` が無い環境（ssh で入ったセッション・cron など）と、`TMPDIR` の無い macOS（launchd から起動したときも当たります）です。**
+
+**症状。**turn の終わりが届かないので、エージェントが終えても次の指示が来ず、`claude.turn_timeout_ms`（既定1時間）で打ち切られます。
+使用率も届かなくなり、statusline取得の `WARN` が繰り返し出ます。
+
+**直し方。**消されない場所を `CONTINUO_RUNTIME_DIR` で指定して、continuo を起動し直してください。
+
+```bash
+CONTINUO_RUNTIME_DIR="$HOME/.cache/continuo-run" continuo
+```
+
+**パスの長さに気をつけてください**（下の「hook を受ける socket のパスが長すぎます」）。`<指定した場所>/<26文字の ULID>/hooks.sock` が103バイト以内に収まる必要があります。
 
 #### 「hook を受ける socket のパスが長すぎます（… バイト。上限は 103 バイト）」で止まる
 
@@ -2828,10 +2977,10 @@ CONTINUO_RUNTIME_DIR=/tmp/continuo-run continuo doctor
 
 #### 「二重起動を検出しました（ロックファイル …）」で起動できない
 
-**原因。**別の continuo が動いています。
-**ロックは `~/.continuo/continuo.lock` の1本に固定されています。**
-環境変数でも設定でも動かないので、**launchd から起動した continuo と端末で叩いたコマンドが
-別の場所を見ることはありません。**
+**原因。**同じディレクトリの continuo が、もう動いています。
+**ロックは、起動したディレクトリ（`WORKFLOW.md` の場所）の `.continuo_state/continuo.lock` です。**
+環境変数でも設定でも動かないので、**launchd から起動した continuo と端末で叩いたコマンドが、
+同じディレクトリを指していれば同じロックを見ます。**
 
 **直し方。**動いている continuo を止めます。
 
@@ -2839,24 +2988,43 @@ CONTINUO_RUNTIME_DIR=/tmp/continuo-run continuo doctor
 pgrep -lx continuo
 ```
 
-**わざと2本動かしたいときは、`--id <名前>` を付けます。**
-開発中に、本番を止めずにテスト版を動かすためのものです。
+**わざと2本動かしたいときは、別のディレクトリに `WORKFLOW.md` を置いて、そちらで起動します。**
+1つのディレクトリが1つの continuo です。ULID もロックも、worktree の置き場所（`<workspace.root>/<ULID>/…`）も、
+hook と statusline の socket（`<socket の置き場所>/<ULID>/`）も分かれるので、`workspace.root` を書き分けなくても重なりません。
 
 ```bash
-continuo --id e2e ~/continuo-e2e-work    # ロックは ~/.continuo/id/e2e/continuo.lock
+continuo ~/continuo-e2e-work    # ロックは ~/continuo-e2e-work/.continuo_state/continuo.lock
 ```
 
-**`--id` が分けるのはロック1本だけです。**worktree の置き場所（`workspace.root`）と
-socket（`claude.hook_bridge.listen`）は分かれないので、**テスト用の `WORKFLOW.md` を
-別のディレクトリに置いて、そちらで書き換えてください。**分けないと、2本が同じ worktree に
-Claude Code を二重に立て、**片方の成果が黙って消えます。**
-
-**`continuo abandon` にも同じ名前を渡してください。**渡さないと、空いている既定のロックを見て
-「continuo は動いていません」と判定し、**生きている worktree を消しにいきます。**
+**`continuo abandon` には、起動したときと同じディレクトリを渡してください。**ディレクトリが違うと、別の continuo のロックを見ます。
 
 ```bash
-continuo abandon --id e2e <issue の URL> ~/continuo-e2e-work
+continuo abandon <issue の URL> ~/continuo-e2e-work
 ```
+
+**`--id` は無くなりました。**前の版の `--id <名前>` は、別のディレクトリで起動することに置き換わっています。
+
+#### `.continuo_state/` を別のディレクトリや機械へ写したら、起動しない
+
+**`.continuo_state/` は、continuo ごとの身元（ULID）と状態の置き場所です。写さないでください。**
+
+| 何をしたか | どうなるか |
+| --- | --- |
+| **同じ機械の中で、別のディレクトリへコピーした** | **写した側は起動を止めます**（元の場所に同じ ULID の `.continuo_state/` が残っているため。同じ ULID の continuo が2つ動くと、同じ issue を2つが自分の担当と読みます） |
+| **同じ機械の中で、移した（元の場所に残っていない）** | 自分の worktree が1つも残っていなければ、そのまま続けます。**残っていれば止めます**（worktree の中の身元ファイルと issue ごとの設定ファイルが、古い場所の絶対パスを持っているため） |
+| **別の機械へ写した** | **見分けません。**2台が同じ ULID の continuo として入札し、同じ branch を押し合います |
+
+**コピーして止まったときの文面。**
+
+```
+この .continuo_state/（…）は別の場所（…）から写したものです。ここで新しい continuo として動かすなら .continuo_state/ を消して起動し直してください。そのとき、担当continuo が前の ULID の issue は誰も拾わないので、担当continuo を付け直してください
+```
+
+**新しい continuo として動かすなら、写した側の `.continuo_state/` を消して起動し直してください。**新しい ULID が作られます。
+**移して止まったときは、文面のとおり `.continuo_state/` を元の場所へ戻し、そこで担当中の issue を終えるか `continuo abandon` で片付けてから移してください。**
+
+**`.gitignore` に足す必要はありません。**continuo は `.continuo_state/` の中に、`*` だけを書いた `.gitignore` を置きます。
+共有するリポジトリに `WORKFLOW.md` を置いていても、`.continuo_state/` は commit されません。
 
 ### continuo doctor が赤くなるとき
 
@@ -2972,6 +3140,14 @@ continuo trust ~/continuo-work
 
 ```bash
 claude --version && ls -la ~/.claude.json
+```
+
+**`WORKFLOW.local.md` に `claude.config_dir` を書いているときは、`~/.claude.json` ではなく、その設定ディレクトリの中の `.claude.json` を見ます。**
+その設定ディレクトリで Claude Code を1度起動してログインしてから叩き直してください（「continuo ごとに別の Claude アカウントを使いたい」）。
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-work claude      # ~/.claude-work は claude.config_dir に書いた値に読み替える
+ls -la ~/.claude-work/.claude.json
 ```
 
 #### `✗ 資格情報  Keychain の項目 "Claude Code-credentials" を読めません`（macOS）
@@ -3254,7 +3430,7 @@ herdr は、その clone に既に開いている workspace を、issue の work
 **同じ continuo の中では、ふつうは起きません。**statusline取得の workspace が開いている clone では、issue の着手をそれが閉じるまで待たせるためです。
 **起きるのは、次のどれかのときです。**
 
-- `--id` を分けて動かしている2つ目の continuo が、同じ clone で issue の worktree を開いた（continuo は別のプロセスとは順番を決めません）
+- 同じ機械で動かしている別の continuo の statusline取得の workspace が閉じ残った（その continuo が止まった・落ちた）あとで、同じ clone で issue の worktree が開かれた（continuo どうしは、clone の git の共通ディレクトリのロックファイル `continuo-workspace.lock` で順番を決めますが、持ち主が止まって閉じ残したものは残ります。持ち主でない continuo は、他の continuo の閉じ残しを直接閉じません）
 - `continuo abandon` が、同じ clone を扱った
 - 人間が herdr の画面で、同じ clone の worktree を開いた
 - 閉じられずに残った statusline取得の workspace がある clone で、あとから issue の worktree が開かれた
@@ -3344,7 +3520,7 @@ grep -E '入札の要る issue には着手しません|空きスロットが尽
 
 **止まる使用率は1つだけです**（v0.2.0 から。それまでは `rate_limit.pause_above_percent` という2本目がありました）。
 
-| いちばん使っている枠の使用率 | 担当者のいない issue を取るか | 担当が自分の issue を取るか |
+| いちばん使っている枠の使用率 | 担当continuo が空の issue を取るか | 担当が自分の issue を取るか |
 | --- | --- | --- |
 | 〜89% | 取る | 取る |
 | **90%〜** | **取らない**（`入札の要る issue には着手しません` の1行が出ます。**文面は理由ごとに3通り**） | **取らない**（v0.3.0 から。Claude Code を起動せずに `Blocked` へ戻すか、1週間の期間で待つ上限を超えるなら担当を外します。マージンを0にした期間では、使用率100%のときだけ） |
@@ -3361,14 +3537,15 @@ grep -E '入札の要る issue には着手しません|空きスロットが尽
 **どれか1つでも余裕値が0以下になれば、そこで止まります。**
 **5時間の枠が30%でも、1週間の枠が92%なら止まります。**
 
-**この行は、担当者のいない issue をこの判定が見送った巡回ごとに出ます**（既定30秒に1回。空きスロットが尽きた巡回のように、候補がこの判定まで届かなかった巡回では出ません）。
+**この行は、担当continuo が空の issue をこの判定が見送った巡回ごとに出ます**（既定30秒に1回。空きスロットが尽きた巡回のように、候補がこの判定まで届かなかった巡回では出ません）。
 
 **判定の中身は「複数の機械で見張っているのに、どの機械も issue を取らない」にあります**（「目的別使用例」の「何台かの PC で分担したいとき」）。
 **1台で動かしていても当たります。**
 
-**それでも出ないときは、担当者を見てください。**
-**人間が担当者になっていると、continuo は触りません**（下の
-「人間が担当者になっている issue が、いつまでも着手されない」を読んでください）。
+**それでも出ないときは、担当continuo の欄を見てください。**
+**欄が別の continuo になっていると、この continuo は触りません**（下の
+「担当continuo が別の continuo の issue が、いつまでも着手されない」を読んでください）。
+**issue の担当者（assignee）は、着手に関係しません。**
 
 **v0.1.10 までは、「必須のラベルが揃っていない」だけ1行も出ていませんでした。**
 **v0.1.11 から出ます。**
@@ -3399,7 +3576,7 @@ continuo abandon https://github.com/<owner>/<repo>/issues/42 ~/continuo-work
 **直し方。**中身を確かめてから片付け、カンバンでその issue を `Ready` へ戻します。
 
 ```bash
-ls -la ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42
+ls -la ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42
 continuo abandon https://github.com/<owner>/<repo>/issues/42 ~/continuo-work
 ```
 
@@ -3425,14 +3602,14 @@ continuo abandon https://github.com/<owner>/<repo>/issues/42 ~/continuo-work
 **1. 未コミットの変更があるかを、先に確かめてください。**
 
 ```bash
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 status
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 status
 ```
 
 **`rebase in progress` と出たら、先に終わらせるか中止してください。**
 **その状態では `git switch` が git に拒まれます。**
 
 ```bash
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 rebase --abort
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 rebase --abort
 ```
 
 **`bisecting` と出たら、`git bisect reset` で元に戻してください。**
@@ -3440,17 +3617,17 @@ git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 rebase -
 （`git status` が `You are currently bisecting` を出し続けます）。
 
 ```bash
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 bisect reset
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 bisect reset
 ```
 
 **2. 期待の branch へ戻します。**
 
 ```bash
 # 期待の branch が残っているとき
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch continuo/<owner>/<repo>/42
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch continuo/<owner>/<repo>/42
 
 # 期待の branch が消えているとき
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch -c continuo/<owner>/<repo>/42
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch -c continuo/<owner>/<repo>/42
 ```
 
 **3. カンバンでその issue を `Ready` へ戻します。**
@@ -3480,9 +3657,9 @@ git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch -
 **1. 未コミットの変更と、push していない commit があるかを、先に確かめてください。**
 
 ```bash
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 fetch origin -q
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 status
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 log --oneline @{u}..HEAD
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 fetch origin -q
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 status
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 log --oneline @{u}..HEAD
 ```
 
 **必ず先に fetch してください。**fetch しないと、push 済みの commit が push していない側に出ることがあります。
@@ -3498,10 +3675,10 @@ git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 log --on
 
 ```bash
 # 期待の branch が残っているとき
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch continuo/<owner>/<repo>/42
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch continuo/<owner>/<repo>/42
 
 # 期待の branch が消えているとき
-git -C ~/worktrees/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch -c continuo/<owner>/<repo>/42
+git -C ~/worktrees/<ULID>/github.com/<owner>/<repo>/continuo-<owner>-<repo>-42 switch -c continuo/<owner>/<repo>/42
 ```
 
 **3. カンバンでその issue を `Ready` へ戻します。**
@@ -3875,7 +4052,7 @@ user の設定より後に当たる。だからそのどれかに、この変数
 | **前に書いたコメントを書き換えた** | 作られた時刻で選ぶので、書き換えても渡りません。**新しいコメントとして書き直してください** |
 | **Status を戻した巡回で、「閉じました」と着手が同時に進んだ。**continuo を止めている間に `Blocked` などへ動いた issue・pane を閉じ損ねて残っていた issue・印を持たない direct chat の worktree で起きます | 「閉じました」は戻したあとに付くので、その前に書いた許可は渡りません。**その回が止まって次の「閉じました」が付いたら、そのあとに書き直し、もう一度戻してください** |
 | **continuo が渡せなかった。**コメントを読めなかった・読み切れなかった・前の回が閉じられたことを確かめられなかった | continuo のログに WARN が1行出ます。**その回のあとにも「閉じました」が付くので、そのあとに書き直してください** |
-| **担当が別の機械へ移った。**進捗の報告が `idle_timeout_ms` のあいだ書かれなかったとき・人間が担当者を付け替えたとき | 担当を外された機械は「閉じました」を書きません。**新しい担当の機械で閉じたあとに書き直してください** |
+| **担当が別の continuo へ移った。**進捗の報告が `idle_timeout_ms` のあいだ書かれなかったとき・人間が担当continuo を書き換えたとき | 担当を外された continuo は「閉じました」を書きません（`released` がその知らせになります）。**新しい担当の continuo で閉じたあとに書き直してください** |
 | **チームの機械で設定が揃っていない** | 上の「揃っていないと壊れるキー」を見てください |
 | **版を上げる前から止まっていた issue** | 「閉じました」が1件も無いので、上げたあとの最初の着手では渡りません。**その回が閉じたあとに書き直してください** |
 | **長い run で compaction が起きた** | 渡した許可が会話から消え、また止められることがあります。**止まって「閉じました」が付いたあとに、許可を新しいコメントとして書き直してください**（前に書いたものは、もう境目より前です） |
@@ -4381,7 +4558,7 @@ agent の状態が `working` である限り、1つの指示に何時間かか�
 
 | 当たる場合 | すること |
 | --- | --- |
-| 担当者が別のアカウントの issue | コメントの理由の原因を直す。消すかどうかは担当者に聞く |
+| 担当continuo が別の continuo の issue | コメントの理由の原因を直す。消すかどうかは、その continuo を動かしている人に聞く |
 | worktree のディレクトリ名が、その issue のものと合わない | `herdr.worktree.branch_template` を worktree を作ったときの値へ戻して continuo を起動し直すか、worktree を手で消す |
 | `tracker.failure_state` が `cleanup.on_states` に入っている | `tracker.failure_state` を `cleanup.on_states` に無い Status にして、continuo を起動し直す |
 
@@ -4505,7 +4682,7 @@ continuo は 2 秒で締め切っていたので、次の3つが起きます。
 
 **`tracker.status_signal_map` か `tracker.status_signal_prefix` を書き換えたら、continuo を立て直してください。**
 この2つは、もともと立て直さないと効きません。**立て直すと、走っている run の hook が見る一覧も新しくなります**
-（continuo が run を引き継ぐときに、`<実行時ディレクトリ>/issues/<issue>/status-signal.json` を書き直します）。
+（continuo が run を引き継ぐときに、起動したディレクトリの `.continuo_state/issues/<issue>/status-signal.json` を書き直します）。
 **引き継がなかった pane**（人間へ引き渡したあとに残っている pane など）**では、古い一覧のまま1回差し戻すことがあります。**
 その pane を閉じるか、その issue に着手し直せば揃います。
 
@@ -4784,42 +4961,43 @@ Status を `Ready` へ戻してください。**continuo が次の巡回で disp
 
 **原因。**担当している機械が落ちています（PC の電源を落とした・枠を使い切った・セッションが切れた）。
 **他の機械は、担当している機械の最後の進捗報告から `idle_timeout_ms`（既定18時間）が経つまで、
-その issue に触りません。**hold のコメントがあることが「担当は機械である」の証拠なので、
+その issue に触りません。**いちばん新しい hold が期限内なら（「生きた hold」）、担当continuo の欄が空でも、その hold の持ち主の担当として扱うので、
 この間は入札もされません。
 
 **確かめ方。**issue のコメントの `<!-- continuo:hold -->` を見てください。
-**`assignee` にどのアカウントの担当かが、`at` にいつ書かれた hold かが入っています。**
+**`owner_id` と `owner` にどの continuo の担当かが、`at` にいつ書かれた hold かが入っています。**
 
 ```
 <!-- continuo:hold -->
-{"assignee":"octocat-bot-a","branch":"continuo/octocat/hello-world/188","at":"2026-08-29T18:45:00+09:00"}
+{"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-29T18:45:00+09:00"}
 ```
+
+**期限切れのとき、ほかの continuo は担当continuo の欄を空にしてから `released` を書き、入札をやり直します**（欄の値がその hold の持ち主のときだけ。人間が別の continuo を選んでいれば、欄には触りません）。
 
 **直し方。**
 
 | 状況 | どうするか |
 | --- | --- |
 | **他の機械が動いている** | **18時間待てば自動で引き継がれます。**担当が外れると `<!-- continuo:released -->` のコメントが付き、入札をやり直します |
-| **早く引き継ぎたい** | GitHub の画面から、その issue の assignee を外してください。**次の巡回で「担当者が無い」と判定され、入札からやり直します** |
+| **早く引き継ぎたい** | 担当continuo の欄で、動いている continuo を選んでください。**ただし前の担当の hold が生きているあいだは、新しい担当も着手を待ちます**（前の担当が落ちていて `released` を書けないため。期限を過ぎれば着手します）。**欄を空にするだけでは引き継がれません**（「担当continuo の欄を空にしたのに、前の continuo が作業を続ける」） |
 | **動いている機械がこれ1台しかない** | **自動では引き継がれません。**その機械を再起動してください。同じ worktree の続きから再開します |
 | **待つ時間そのものを変えたい** | `WORKFLOW.md` の `tracker.provider.handoff.idle_timeout_ms` を短くしてください（単位はミリ秒） |
 
 **push していない変更は、担当が移った時点で失われます。**生きている機械は、進捗のコメントと一緒に push してください。
 
-**外れたはずの機械が動き続けているように見えるとき。**担当を外された機械自身は、
-**`recheck_interval_ms`（既定1時間）ごとに担当を確かめ直しており**、他の機械が入札に勝って
-担当者を書き換えた時点で、そのターンの終わりに気づいて止まります。**Status もコメントも書かず、
-`workspace_hooks.after_run` も走らせません。**それより早く止めたい場合は、この値を短くしてください。
+**外れたはずの continuo が動き続けているように見えるとき。**担当を外された continuo 自身は、
+**巡回ごと（既定30秒）と毎回の turn の終わりに担当continuo の欄を確かめ**、欄が別の continuo になっていれば、走っている turn の終わりを待って手を離します。
+**期限切れで外されたあとは push を頼みません**（新しい担当が既に始めているため）。Status も書かず、`workspace_hooks.after_run` も走らせず、`released` だけを書きます。
 
 #### 作業が続いているのに担当が外れ、別の機械が同じ issue を最初からやり直した
 
 **複数の機械で同じカンバンを見張っているときだけ起きます。**1台で動かしているなら起きません。
 
-**症状。**1台が長い作業を続けているあいだに、その issue の担当（assignee）が外れ、
+**症状。**1台が長い作業を続けているあいだに、その issue の担当continuo の欄が空になり、
 `<!-- continuo:released -->` のコメントが付き、**別の機械が入札からやり直しました。**
 新しい機械は worktree を作り直すので、**前の機械が push した分からしか続けられません。**
 
-**原因。**担当を外す期限は「担当者が最後に進捗報告を書いてから」で数えます
+**原因。**担当を外す期限は「いちばん新しい hold と、それより後の最後の進捗報告の、遅いほうから」で数えます
 （`tracker.provider.handoff.idle_timeout_ms`。既定 `64800000` ミリ秒 = 18時間）。
 **進捗報告とは、本文に `<!-- continuo:progress -->` が入っているコメントのことです**
 （v0.1.14 から。「進捗のコメントが1件にまとまり、増えなくなりました」）。
@@ -4931,107 +5109,138 @@ continuo prompt --show --builtin | grep -cE '^## ([0-9]+-[0-9]+\. )?\{\{\.progre
 **あなたがこの印を書いても構いません。**そのコメントのぶん、
 **落ちた機械の担当が18時間延びるだけです。**わざわざ書く理由はありません。
 
-**副作用が1つあります。**担当者が古い進捗報告を1文字直しただけでも、18時間の時計は振り出しに戻ります。
+**副作用が1つあります。**誰かが古い進捗報告を1文字直しただけでも、18時間の時計は振り出しに戻ります。
 **進捗報告を新しく1件書いたときも同じことが起きます**ので、同じ種類の遅れです。
 
-#### 人間が担当者になっている issue が、いつまでも着手されない
+#### 人間が担当者（assignee）を付けた issue が、着手されない・止まる
 
-**原因。**その issue に、continuo が使うアカウント以外の担当者が付いています。
-**continuo は、人間が付けた担当には触りません。**
+**この版からは、assignee は着手に関係しません。**assignee は人間の担当者を表す欄で、continuo は読みも書きもしません。
+人間が付けても外しても、continuo の担当は「担当continuo」の欄だけで決まります。
 
-**この判定は、Status が `Ready` でも `In Progress` でも働きます。**
-**カンバンの上では、着手待ちのまま止まって見えます。**
+**前の版では、continuo 以外の担当者が付いた issue に触りませんでした**（「担当者が付いているので着手しません」の WARN と、issue への案内のコメント）。
+前の版から上げたあとも着手されないときは、下の「担当continuo が別の continuo の issue が、いつまでも着手されない」を見てください。
 
-**確かめ方。**continuo のログに、この1行が出ています。
+#### 担当continuo が別の continuo の issue が、いつまでも着手されない
 
-```
-WARN 担当者が付いているので着手しません（continuo が付けたものではありません）。
-     着手させるには、GitHub の画面でその担当者を外してください
-     identifier=octocat/hello-world#42 担当者=octocat-human
-```
+**原因。**その issue の担当continuo の欄が、別の continuo の表示名になっています。**continuo は、欄が自分の選択肢の issue と、欄が空で生きた hold も無い issue（入札の対象）にだけ着手します。**
 
-```bash
-grep '担当者が付いているので着手しません' <ログの出力先>
-```
+| 欄の値 | この continuo はどうするか |
+| --- | --- |
+| **自分の表示名** | 着手します（前の担当の hold が生きていれば、`released` を待ちます） |
+| **空で、生きた hold も無い** | 入札します |
+| **空で、生きた hold がある** | その hold の持ち主の担当として扱い、入札しません |
+| **別の continuo の表示名** | 触りません。その continuo が受け持ちます |
 
-**この行は巡回のたびに出続けます**（既定30秒ごと）。**1回だけではありません。**
+**直し方。**この continuo にやらせたいなら、担当continuo の欄でこの continuo の表示名を選んでください。
+**選んだ continuo が止まっている・もう無いなら、動いている continuo を選び直してください。**
 
-**ダッシュボードにも出ます。**`http://127.0.0.1:<server.port>/` を開くと、
-いちばん上の「着手できずに止まっているもの」の表に、その issue と理由と直し方が並びます。
-**この表はメモリだけに持っています。**continuo を再起動すると消え、次の巡回で作り直されます。
+#### 担当continuo の欄を自分に替えたのに、新しい continuo が着手を待ったまま
 
-**issue にも書かれます。**同じ理由で3巡回以上（かつ最初に止めてから60秒以上）
-止まり続けたときに、continuo が「なぜ着手しないか」と「どうすれば動くか」をコメントで1件書きます。
-**書くのは、そのアカウントにつき1回です。**別々のアカウントの PC が5台あれば、5件付きます。
-**担当者の名前は書きません。**やることは担当者が誰であっても同じだからです。
+**原因。**前の担当の hold がまだ生きています（期限 `idle_timeout_ms` の内で、前の担当の `released` がありません）。
+新しい担当は、前の担当が push して `released` を書くまで待ちます。前の担当の push を取り込んでから続けるためです。
 
-**書かせたくないときは、`WORKFLOW.md` の `on_assignee_gate` の値を書き換えてください。**
+| 前の担当の continuo | どうなるか |
+| --- | --- |
+| **動いている** | 走っている turn の終わりに push を頼み、`released` を書きます。新しい担当は次の巡回で着手します |
+| **止まっている・落ちている** | **期限（既定18時間）まで待ちます。**前の担当の機械で continuo を起動すれば、すぐに `released` を書きます |
 
-**まず、いまあるかどうかを確かめてください。**
+**開き直した issue で、前と別の continuo を選んだときも当たります。**前の回の hold が期限内なら、期限まで待ちます。
 
-```bash
-grep -n 'on_assignee_gate' ~/continuo-work/WORKFLOW.md
-```
+#### 担当continuo の欄を空にしたのに、前の continuo が作業を続ける
 
-**行が出たら、その値を書き換えます。**1行も出なければ、次で足してください
-（v0.1.11 以前の `continuo init` が置いた `WORKFLOW.md` には、このキーがありません）。
+**正常です。**欄が空でも、生きた hold（期限内で `released` の無い、いちばん新しい hold）があれば、その持ち主の担当として扱います。
+選択肢が一瞬消えて欄が空になったときに、担当が移らないようにするためです。
+**前の版で assignee を外したときとは、振り方が変わっています**（前の版は、assignee を外すと担当が外れました）。
 
-```bash
-cd ~/continuo-work && continuo doctor --missing-keys-patch WORKFLOW.md | patch -p0 WORKFLOW.md
-```
-
-**足りないキーだけを、正しい位置へ入れます。**既にあるキーには触らないので、
-front matter が重複キーになることはありません。
-
-```yaml
-tracker:
-  provider:
-    handoff:
-      # …（ほかの設定）
-      on_assignee_gate: warn_only   # 既定は warn_and_comment。この値を書き換える
-```
-
-| 値 | ログの WARN | ダッシュボード | issue へのコメント |
-| --- | --- | --- | --- |
-| `warn_and_comment`（既定） | 出ます | 出ます | **そのアカウントにつき1回書きます** |
-| `warn_only` | 出ます | 出ます | **書きません** |
-
-**ダッシュボードとログは、この設定では止まりません。**止まるのは issue への書き込みだけです。
-
-**直し方。**次のどれかを行ってください。**Status を動かさずに直す道もあります。**
-**3つ目の道は、下の表のすぐあとに書いてあります。**
+**止めたいときは、次のどちらかをしてください。**
 
 | どうしたいか | 何をするか |
 | --- | --- |
-| **continuo に任せる** | **GitHub の画面で、その担当者を外す。**次の巡回で「担当者が無い」と判定され、入札からやり直します |
-| **人間が自分でやる** | **`tracker.active_states` に入っていない Status へ動かす**（既定は `Ready` と `In Progress` の2つなので、そのどちらでもない Status にする）。**カンバンから外しても構いません** |
+| **この issue の作業を止めたい** | Status を `tracker.active_states` に無い Status（`Blocked` など）へ動かす |
+| **別の continuo に続けさせたい** | 担当continuo の欄で別の continuo を選ぶ（上の「担当を別の continuo へ移したい（引き継ぎ）」） |
 
-**`In Progress` へ動かしても止まりません。**既定ではそれも `active_states` に入っているので、
-**候補として返り続け、巡回のたびにコメントを1本読んで WARN を出します。**
+#### 完了した issue を開き直して前と同じ continuo を選んだら、欄が空にされた
 
-**「continuo が使うアカウントへ付け替える」は、条件を満たすときだけ効きます。**
-効く条件は「そのアカウントを使う continuo が1台だけであること」です。
-**continuo の総台数は関係ありません。**アカウント1つにつき1台であれば、何台動かしていても効きます。
-同じアカウントを2台以上の continuo が使っていると、2台とも「自分の担当だ」と読み、同時に着手します。
+**原因。**前の回の hold が期限切れ（`idle_timeout_ms`、既定18時間を過ぎた）と読まれ、ほかの continuo が欄を空にして `released` を書きました。
+欄の値がその hold の持ち主のままだと、「落ちた機械の issue」と見分けが付きません。
 
-メンバーごとに別の GitHub アカウントを使うチームでは、この条件を満たします。
-**その使い方は「チームで、issue ごとに担当の PC を決めたい」にあります**（「目的別使用例」の「何台かの PC で分担したいとき」）。
+**直し方。**担当continuo の欄で、もう一度 continuo を選び直してください。今度はその continuo が新しい hold を書いて着手します。
+**前と別の continuo を選んだときは空にされません**（その代わり、前の hold が生きていれば期限まで待ちます。上の節）。
 
-**担当者が2人以上いる場合も同じです。**そのときの文面は
-「担当者が2人以上いるので触りません（人間が触っています）」になります。
-**ただし、この場合だけは「もう書いた」の記録がメモリにしかありません。**
-continuo を再起動すると、同じ issue へもう一度書くことがあります。
-**ダッシュボードにも同じように出ます。**
+#### 担当continuo の欄を空にしたのに、自分の値が戻った
 
-**ただし、その2人以上の中に continuo が使うアカウントが混じっているときは、issue へは書きません。**
-**「人間が2人」なのか「人間1人 ＋ 別の機械が作業中」なのかを、continuo が区別できないためです。**
-後者で「担当者を全部外してください」と書くと、走っている別の機械の担当まで外させることになり、
-**同じ issue に2台が乗ります。**
-このときダッシュボードの行には「別の機械の担当かどうかを切り分けられません」の印が付きます。
-**別の機械が担当していないかを先に確かめてから、担当者を外してください。**
+**原因。**欄を空にしたあとで、その continuo の選択肢が別の continuo に消されたため、持ち主が選択肢を足し直し、控えておいた item へ自分の値を書き戻しました。
+continuo は、自分の値だった item を `.continuo_state/own-items.json` に控え、選択肢が消えて値が空になった item へ書き戻します。
+**選択肢が消えて空になったのか、人間が空にしたのかを、値からは見分けられません。**
 
-**なぜ触らないのか。**担当者は「いま誰がこの issue を持っているか」の印です。
-**人間が付けた印を continuo が上書きすると、人間の作業を横取りすることになります。**
+**当たりやすいのは、巡回で読まない item です**（worktree の無い `Blocked` の issue など。continuo は巡回のたびに全部の item を読まないので、人間が空にしたことを控えへ写せていません）。
+
+**直し方。**欄をもう一度空にしてください。選択肢が消されない限り、もう戻りません。
+
+#### 新しい担当が「この issue の branch が、前の担当の worktree に出たままです」で着手しない
+
+**同じ PC で担当を移したときに起きます。**ログに次の WARN が出ます（同じ issue で1時間に1度）。
+
+```
+この issue の branch … が、前の担当の worktree …（ULID … の continuo）に出たままです。前の担当の worktree です。前の担当のディレクトリで `continuo abandon <issue の URL>` を叩いてください（片付くまで、この continuo は着手しません）
+```
+
+**原因。**1つの branch を出せる worktree は1つだけです。前の担当が push していない変更を残して worktree を片付けなかったので、同じ branch を新しい担当が出せません。
+前の担当が書いた `released` に、残した branch と短い hash と、worktree を残したことが書いてあります。
+
+**直し方。**push していない変更が要るなら、先に前の担当の worktree で push してから、**前の担当のディレクトリで** `continuo abandon` を叩いてください。
+
+```bash
+cd ~/continuo-work && continuo abandon https://github.com/octocat/hello-world/issues/42
+```
+
+**`abandon` は、担当continuo が別の continuo の issue では Status を書きません**（「担当continuo が別の continuo なので Status は動かしません」と出ます）。新しい担当の issue を `Blocked` へ動かさないためです。
+**前の担当の continuo が動いていて pane が生きているときは、止まって「前の担当の continuo が push を頼んでから pane を閉じます。issue に released が書かれてから、もう一度叩いてください」と出します**（`--force` でも止まります）。
+
+**この見送りは失敗に数えません**（`agent.max_retries` を使いません）。片付けば、次の巡回で着手します。
+
+#### 新しい版へ上げたら「前の版の worktree か、別の `workspace.root` を使う continuo の worktree です」で着手しない
+
+**原因。**前の版が作った worktree（`<workspace.root>/<host>/<owner>/<repo>/<スラグ>`。ULID の段がありません）に、その issue の branch が出たままです。
+新しい版は、自分の ULID の下（`<workspace.root>/<ULID>/…`）だけを扱うので、前の版の worktree を自分のものとして片付けません。
+
+**直し方。**push していない変更が無いかを確かめてから、WARN に出たコマンドで手で片付けてください。
+
+```bash
+git -C ~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-42 fetch origin -q
+git -C ~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-42 status --short
+git -C ~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-42 log --oneline HEAD --not --remotes
+git -C <clone のパス> worktree remove ~/worktrees/github.com/octocat/hello-world/continuo-octocat-hello-world-42
+```
+
+（パスは WARN に出たものに読み替えてください。`<clone のパス>` は WARN の `git -C` のあとの値です。）
+
+**上げる前なら、前の版の `continuo abandon` で片付けるのが確かです**（前の版の実行ファイルは、上げたあとには残りません）。
+上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。
+
+#### `continuo abandon` が「この continuo が作った branch ではないので消しません」と出す
+
+**原因。**continuo は、自分が作った branch と、引き継いで checkout した branch の名前を `.continuo_state/branches.json` に控え、そこに在るものだけを消します。
+同じ機械の continuo は ghq の clone を1つ共有するので、別の continuo の push していない branch を消さないためです。
+**`--force` でも消しません。**前の版が作った branch も、この一覧に入っていません。
+
+**直し方。**要らないと確かめたら、出ているコマンドで手で消してください。
+
+```bash
+git -C <clone のパス> branch -D <branch>
+```
+
+#### 前の版と新しい版を、同時に動かしてしまった
+
+**動かさないでください。**新しい版は、ロック（`.continuo_state/continuo.lock`）も socket の置き場所（`<socket の置き場所>/<ULID>/`）も前の版と違う場所に置くので、**互いを二重起動として止めません。**
+
+| どうなるか | なぜ |
+| --- | --- |
+| **同じ issue に両方が着手しうる** | 新しい版は前の版の assignee と印（`owner_id` の無い hold）を読まず、前の版は担当continuo の欄を読みません |
+| **同じ branch を押し合う** | branch の名前は issue から決まり、両方で同じです |
+
+**直し方。**前の版を止めてから新しい版を起動してください。**同じカンバンを見る全部の機械を、同時に上げてください。**
+両方が着手した issue は、片方の worktree を片付け（前の版の worktree なら上の節の手）、担当continuo の欄で1つを選び直してください。
 
 ### カンバンへの置き方を間違えたとき
 
@@ -5284,7 +5493,7 @@ git -C <その issue の worktree> status --porcelain -uall --ignored
 **`!!` で始まる行は `git status` には出ません。**そこに worktree があっても、片付けは止まりません。
 
 **`continuo doctor` は数えません。**`worktree の場所` の検査が見るのは、
-`workspace.root` の直下4階層（`<root>/<host>/<owner>/<repo>/<スラグ>`）にあるものだけです。
+その continuo の ULID の下（`<root>/<ULID>/<host>/<owner>/<repo>/<スラグ>`）にあるものだけです。
 エージェントが足した worktree はそこに当てはまらないので、`✓` のままになります。
 
 **気づく手立ては `git worktree list` です。**
@@ -5294,7 +5503,7 @@ git -C ~/ghq/github.com/<owner>/<repo> worktree list
 ```
 
 **一覧には、continuo が別の issue のためにいま使っている worktree も並びます。**
-`workspace.root` の下（`<root>/<host>/<owner>/<repo>/<スラグ>`）にあるものが continuo のものです。
+`workspace.root` の下（`<root>/<ULID>/<host>/<owner>/<repo>/<スラグ>`）にあるものが continuo のものです（`<ULID>` が違えば、同じ機械の別の continuo のものです）。
 **そちらを消すと、動いているエージェントの作業場所が、確認も警告も無く消えます。**
 
 **登録が残っているあいだは、その branch を `git branch -D` で消せません**
@@ -5431,7 +5640,7 @@ herdr pane list | tr ',' '\n' | grep '"label"'
 ```
 
 **label は人間が見分けるための表示名で、continuo は読み戻しません。**
-**例外は statusline取得の workspace（label は `continuo statusline fetch`）だけです。**閉じ残しを閉じ直す前に、label が合うかを見ます。
+**例外は statusline取得の workspace（label は `continuo statusline fetch <ULID>`）だけです。**閉じ残しを閉じ直す前に、label が自分の ULID のものかを見ます。
 復元の照合は pane の cwd と worktree のパス1本なので、
 古い形式の label が付いた pane が残っていても引き継ぎは壊れません。
 

@@ -292,9 +292,10 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 	case !m.cfg.Herdr.Worktree.CreateViaHerdr:
 		err = resolve(ctx)
 	case req.NoWait:
-		err = m.tryRun(ctx, cloneKey(repoDir), resolve)
+		// clone のロック（clonelock.go）が別のプロセスに持たれていても、待たずに ErrCloneBusy で戻る。
+		err = m.tryRunOpen(ctx, repoDir, resolve)
 	default:
-		err = m.run(ctx, cloneKey(repoDir), resolve)
+		err = m.runOpen(ctx, repoDir, resolve)
 	}
 	if err != nil {
 		return nil, err
@@ -380,6 +381,8 @@ func (m *Manager) Cleanup(ctx context.Context, req CleanupRequest) (*CleanupResu
 				i18n.KeyWorkspaceLeftoverBranchDeleteFailed, branch.String(), err, repoDir, branch.String()))
 		} else {
 			result.BranchDeleted = true
+			// **控え（branches.json）からも外す**（issue #369）。もう無い branch の名前を残さない。
+			m.forgetDeletedBranch(repoDir, branch.String())
 		}
 	}
 

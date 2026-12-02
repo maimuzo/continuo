@@ -24,6 +24,7 @@ import (
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/loop"
 )
 
@@ -113,6 +114,22 @@ type Options struct {
 	// RemoveAll は worktree の実体を消す関数である。nil なら os.RemoveAll を使う。
 	// **消している最中の失敗**をテストが作れるようにしてある。
 	RemoveAll func(path string) error
+	// InstanceULID はこの continuo の ULID である（issue #369。internal/instance）。
+	//
+	// **渡すと、worktree を `<workspace.root>/<ULID>/<host>/<owner>/<repo>/<スラグ>` に置く。**
+	// 走査・掃除・復元・封じ込め検査・`continuo abandon` は、全部 `<workspace.root>/<ULID>/` の下だけを扱う
+	// （ResolvedRoot がその段を返す）。同じ機械の2つの continuo が `workspace.root` を共有しても、
+	// 互いの worktree と pane を自分のものとして扱わない。statusline取得の workspace の label にも足す
+	// （herdr.StatuslineFetchLabelFor）。身元ファイルの owner_id にも書く（照合には使わない）。
+	//
+	// **空なら ULID の段を入れない**（いまと同じ置き場所。テストと、ULID の決まらない `continuo doctor` の道）。
+	// 空でなければ ULID の形（instance.ValidULID）であること。違えば New が誤りを返す。
+	InstanceULID string
+	// BranchesPath は、この continuo が作った branch の控え（`.continuo_state/branches.json`。branches.go）の絶対パスである。
+	//
+	// **空なら控えを持たない**（孤児の掃除と `continuo abandon` の branch だけの片付けは、いままでどおり接頭辞だけで決める）。
+	// 常駐と `continuo abandon` は必ず渡すこと。絶対パスでなければ New が誤りを返す。
+	BranchesPath string
 }
 
 // Manager は worktree の用意・再利用・身元ファイルの読み書き・封じ込め検査・後始末を行う。
@@ -156,10 +173,23 @@ type Manager struct {
 	// 鍵は identityLockKey / excludeLockKey が作る。
 	identityMu *keyedMutex
 
-	// resolvedRoot は workspace.root をシンボリックリンク解決した絶対パスである（3-20 の段2）。
+	// resolvedRoot はこの continuo の worktree の根をシンボリックリンク解決した絶対パスである（3-20 の段2）。
 	// この機械の ~/ghq の下は全部シンボリックリンクなので、素朴な文字列比較では
 	// 封じ込め検査が必ず落ちる（3-22）。
+	//
+	// **ULID を渡したときは `<workspace.root>/<ULID>` である**（issue #369）。渡さなければ workspace.root そのもの。
 	resolvedRoot string
+	// baseRoot は workspace.root そのものをシンボリックリンク解決した絶対パスである（issue #369）。
+	// ULID を渡さなければ resolvedRoot と同じ。**他の continuo の worktree を見分けるときだけ使う**（elsewhere.go）。
+	baseRoot string
+	// ulid はこの continuo の ULID である。空なら ULID の段を入れない。
+	ulid string
+	// branchesPath は branch の控えの絶対パスである。空なら控えを持たない（branches.go）。
+	branchesPath string
+	// branchesMu は branch の控えの読んで書き戻す処理を、このプロセスの中で直列化する。
+	branchesMu sync.Mutex
+	// statuslineLabel は statusline取得の workspace に貼る label である（herdr.StatuslineFetchLabelFor）。
+	statuslineLabel string
 
 	// afterRunMu は afterRunDone を守る排他である。
 	// **2つの run が同時に終わると RunAfterRunOnce が同じ map へ同時に書く**ので、
@@ -201,9 +231,25 @@ func New(opts Options) (*Manager, error) {
 		return nil, i18n.Errorf(i18n.KeyWorkspaceNewLoopMissing)
 	}
 
-	resolvedRoot, err := EnsureRoot(opts.Config.Workspace.Root)
+	if opts.InstanceULID != "" && !instance.ValidULID(opts.InstanceULID) {
+		return nil, i18n.Errorf(i18n.KeyWorkspaceNewInstanceULIDInvalid, opts.InstanceULID)
+	}
+	if opts.BranchesPath != "" && !filepath.IsAbs(opts.BranchesPath) {
+		return nil, i18n.Errorf(i18n.KeyWorkspaceNewBranchesPathNotAbsolute, opts.BranchesPath)
+	}
+
+	baseRoot, err := EnsureRoot(opts.Config.Workspace.Root)
 	if err != nil {
 		return nil, err
+	}
+	resolvedRoot := baseRoot
+	if opts.InstanceULID != "" {
+		// **ULID の段も 0700 で作ってから解決する**（封じ込め検査は解決済みの根と比べるため）。
+		// workspace.root を解決したあとに足すので、workspace.root がシンボリックリンクでも段はその先に入る。
+		resolvedRoot, err = EnsureRoot(filepath.Join(baseRoot, opts.InstanceULID))
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	logger := opts.Logger
@@ -249,27 +295,40 @@ func New(opts Options) (*Manager, error) {
 		"claude_config", filepath.Join(homeDir, ClaudeConfigFileName))
 
 	return &Manager{
-		cfg:          opts.Config,
-		herdr:        opts.Herdr,
-		loop:         managerLoop(opts),
-		logger:       logger,
-		now:          nowFunc,
-		homeDir:      homeDir,
-		ghqList:      ghqList,
-		settingsRoot: settingsRoot,
-		dirAccess:    access,
-		removeAll:    removeAll,
-		clonePaths:   newTTLCache[string](clonePathCacheTTL, nowFunc),
-		trustResults: newTTLCache[bool](trustCacheTTL, nowFunc),
-		identityMu:   newKeyedMutex(),
-		resolvedRoot: resolvedRoot,
-		afterRunDone: map[string]bool{},
+		cfg:             opts.Config,
+		herdr:           opts.Herdr,
+		loop:            managerLoop(opts),
+		logger:          logger,
+		now:             nowFunc,
+		homeDir:         homeDir,
+		ghqList:         ghqList,
+		settingsRoot:    settingsRoot,
+		dirAccess:       access,
+		removeAll:       removeAll,
+		clonePaths:      newTTLCache[string](clonePathCacheTTL, nowFunc),
+		trustResults:    newTTLCache[bool](trustCacheTTL, nowFunc),
+		identityMu:      newKeyedMutex(),
+		resolvedRoot:    resolvedRoot,
+		baseRoot:        baseRoot,
+		ulid:            opts.InstanceULID,
+		branchesPath:    cleanOrEmpty(opts.BranchesPath),
+		statuslineLabel: herdr.StatuslineFetchLabelFor(opts.InstanceULID),
+		afterRunDone:    map[string]bool{},
 	}, nil
 }
 
-// ResolvedRoot はシンボリックリンクを解決した workspace.root の絶対パスを返す。
+// ResolvedRoot は、この continuo の worktree の根（シンボリックリンクを解決した絶対パス）を返す。
 // 封じ込め検査（CheckContainment）に渡す基準のパスである。
+//
+// **ULID を渡した Manager では `<workspace.root>/<ULID>` である**（issue #369）。この下だけが自分の worktree である。
 func (m *Manager) ResolvedRoot() string { return m.resolvedRoot }
+
+// BaseRoot は workspace.root そのもの（シンボリックリンクを解決した絶対パス）を返す（issue #369）。
+// ULID を渡さない Manager では ResolvedRoot と同じである。
+func (m *Manager) BaseRoot() string { return m.baseRoot }
+
+// InstanceULID は、この Manager に渡した continuo の ULID を返す（渡していなければ空文字）。
+func (m *Manager) InstanceULID() string { return m.ulid }
 
 // IssueRef は worktree を用意するために必要な issue の情報である。
 //
@@ -302,6 +361,14 @@ type IssueRef struct {
 	// （herdr.worktree.base が null のときの base。3-22 の段4。
 	// 「orchestrator は NativeRef の中身を解釈しない」の唯一の例外がここである）。
 	NativeRef map[string]any
+}
+
+// cleanOrEmpty は空文字を空文字のまま返し、それ以外を filepath.Clean する（Clean は空文字を "." にするため）。
+func cleanOrEmpty(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.Clean(path)
 }
 
 // managerLoop は Manager が持つ loop を決める。herdr を渡さない Manager は loop を持たない。

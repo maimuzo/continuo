@@ -36,3 +36,9 @@
 | 26 | P004 のテストの直し | 戻したあとの巡回を2回回し、turn ループが送る直前の検査へ届いたことをログで確かめる | 送る合図は、巡回のループの外の書き込みが終わってから立つ。巡回が1回だと、turn ループが立たないまま「指示が0回」で通り、段21 を通していなかった | `internal/orchestrator/directchat.go` の `returnFromDirectChatAsync`、`internal/orchestrator/turn.go` の `turnLoop` | 95% |
 | 27 | 段5 と段13（行き先を待つ印と切り上げの指示を送った印を下ろす） | 段を足さず、direct chat の印を立てる段と下ろす段の文に足した | 実装は direct chat に入れたとき（`updateDirectChatMode`）と作業中へ戻したとき（`returnFromDirectChatAsync`）に、どちらの印も下ろす（設計 3-27a）。人間が話している最中に担当が外れたり `after_run` が走ったりしないためと、戻したあとにもう1度「切り上げさせるか」を判定させるためである。段を足すと番号がずれ、本文の段番号の参照が全部動く。終わり方も通る段も変わらない | `internal/orchestrator/runstate.go`（`clearAwaitDestination` と切り上げ済みフラグ）、`docs/plans/continuo_design.md#3-27a` | 85% |
 | 28 | 段22 の継続の指示の文面 | 段にせず、本文に「そのときの判定で決まる」と書いた | 文面を決めるのは `buildTurnText` の1か所で、マージンを切っていれば切り上げの文面になる。direct chat のあいだも Claude Code は 5-8 に従って切り上げうる（設計 3-27a の残る限界） | `internal/orchestrator/turn.go` の `buildTurnText` | 80% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+流れ `担当者が1人でない` は `担当continuoの欄が空` に、`担当者が別のアカウントに替わった` は `担当continuoが別のcontinuoに替わった` に改めた（設計 3-83h）。段の数と順は変えていない。
