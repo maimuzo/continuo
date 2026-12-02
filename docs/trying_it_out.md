@@ -29,7 +29,7 @@ below says which steps were actually executed while writing this document and wh
 | 段6 前提を検査する | **叩いた** | 揃っているとき・フィールド名が違うとき・設定が未記入のときの3通り |
 | 段7 issue を1件用意する | **テスト用mock一式で叩いた** | 偽の `gh` とテスト用GitHub GraphQL mock に対して。**本番のカンバンには1リクエストも送っていない** |
 | 段8 動かす | **両方叩いた** | **本物で起動し、巡回が始まるところまで確かめた**（`Ready` が0件なので Claude Code は起動していない）。1件を `Ready` から `Done` まで通したのはテスト用mock一式のほう |
-| 段8b 着手を取り消す | **`--help` だけ叩いた** | 貼ってある `abandon --help` の出力は実際に叩いたものである（2026-08-24）。**消す実行は、本物にもテスト用mock一式にも叩いていない。**出力例は文言の資源（[internal/i18n/messages/ja.json](../internal/i18n/messages/ja.json)）から組み立てたものである |
+| 段8b 着手を取り消す | **`--help` だけ叩いた** | 貼ってある `abandon --help` の出力は実際に叩いたものである（2026-12-02）。**消す実行は、本物にもテスト用mock一式にも叩いていない。**出力例は文言の資源（[internal/i18n/messages/ja.json](../internal/i18n/messages/ja.json)）から組み立てたものである |
 | 段9 止める・片付ける | **両方叩いた** | 本物にもmockにも `Ctrl+C` 相当の `SIGINT` を送り、終了コード 0 で終わることを確かめた |
 
 **本物に対して確かめていないのは「実際に issue を1件通すこと」だけである**（段7 の issue 作成と、
@@ -161,6 +161,7 @@ Usage of continuo trust:
 
 ```text
 continuo abandon — 間違えて着手した issue を、着手する前の状態へ戻します。
+push 済みの remote の branch は消しません。次の着手で取り込まれるので、やり直すなら消してください。
 
 使い方:
   continuo abandon <issue の URL> [ディレクトリ]
@@ -174,6 +175,8 @@ continuo abandon — 間違えて着手した issue を、着手する前の状�
     	何を消すかを見せるだけで、消さない
   -force
     	コミットされていない変更や push されていない commit があっても消す
+  -id string
+    	片付ける continuo の名前（常駐側に --id を付けているなら同じ名前を渡すこと。省略すると既定の1本を見る）
   -park string
     	continuo が動いているときに、手を離させるため一時的に動かす先（省略すると tracker.failure_state）
   -to string
@@ -1251,6 +1254,7 @@ run が終わると画面から消えます。下の「run をまたぐ累計」
 
 **`Ready` に置く issue を間違えたら、`continuo abandon` で着手する前の状態へ戻す。**
 worktree・pane・herdr の workspace・branch がまとめて消える。
+**エージェントが既に push した branch は remote に残り、次の着手で取り込まれる。**最初からやり直すなら、`Ready` へ戻す前に `git push origin --delete <branch 名>` で消す。
 
 **先に `--dry-run` で下見する。**この段では何も消さない。
 
@@ -1329,7 +1333,7 @@ level=INFO msg=continuo を終了しました
 | 何を | どうするか |
 | --- | --- |
 | worktree と branch | **Status を `Done` にすれば continuo が片付ける。**着手そのものを取り消したいなら段8b の `continuo abandon` を使う。それでも残っていれば `~/worktrees` の下を見る。**消す前に必ず `git -C <worktree> fetch origin -q` を打ち、`git -C <worktree> log --oneline HEAD --not --remotes` が何も出さないことを確かめる。**何か出たら push してから消す。そのあと `git worktree remove` と `git branch -D` |
-| push した branch | **GitHub には残る。**continuo が消すのは手元の branch だけである（`cleanup.require_pushed` で push を確かめてから消しているので、成果は GitHub 側に残る）。要らなければ GitHub の画面か `git push origin --delete <branch>` で消す |
+| push した branch | **GitHub には残る。**continuo が消すのは手元の branch だけである（`cleanup.require_pushed` で push を確かめてから消しているので、成果は GitHub 側に残る）。要らなければ GitHub の画面か `git push origin --delete <branch>` で消す。**残した branch は、同じ issue を次に着手したときに取り込まれる** |
 | カンバンの item | **カンバンは消さない。**試した issue だけを画面から外すか、`Done` に置いたままにする |
 | 信頼の登録 | `~/.claude.json.continuo-backup-<日時>` から戻すか、`projects` の該当キーを消す。**バックアップを消すのは人間である** |
 | 作業ディレクトリ | `~/continuo-try` を消す |
@@ -1347,7 +1351,7 @@ level=INFO msg=continuo を終了しました
 | **信頼していないリポジトリの issue を飛ばしている** | `doctor` の `信頼登録` が `✓` か。**未信頼だと worktree も pane も作られない。**そのリポジトリにつき1回、**issue にコメントが投稿される**（直し方もそこに書いてある） |
 | **`In Review` にならない** | エージェントが `CONTINUO-STATUS: review` を出しているか。herdr の pane で応答を見る |
 | **issue が急に `Blocked` になった** | **issue のコメントを開く。**そこに何が起きたか・どう確かめるか・どう直すかが書いてある。**Claude Code から hook が届かず、agent の状態も `working` でないまま `claude.turn_timeout_ms` が過ぎると打ち切る**（既定1時間）。**これは turn の総実行時間の上限ではない。**agent の状態が `working` である限り、1つの指示に何時間かかっても打ち切らない |
-| **着手する issue を間違えた** | **段8b の `continuo abandon` で着手する前へ戻す。**カンバンで `Ready` へ戻しても止まらず、`Done` へ動かすと Claude Code が起動し直される |
+| **着手する issue を間違えた** | **段8b の `continuo abandon` で着手する前へ戻す。**カンバンで `Ready` へ戻しても止まらず、`Done` へ動かすと Claude Code が起動し直される。push 済みの remote の branch は残り、次の着手で取り込まれるので、やり直すなら消す |
 | **片付かない** | **未コミットの変更が残っている**か、**push していない commit がある**と消さない（成果を失わないため）。消せないもの（root の持ち物など）が中にあるときも消さない。巡回で3回続けて片付かなければ、issue に理由が付き、`Blocked` へ動く（動かない場合もある。[FAQ.md](FAQ.md) の「`Done` の issue が `Blocked` へ動いた」） |
 | 枠を使い切った | continuo は待って再開する。Claude Code 2.1.234 以降は Claude Code 自身も継続するので、continuo は `agent_status` を見て二重投入を避ける |
 | **同じ issue に Claude Code が2つ立った** | 起きてはならない。**再現手順を添えて issue を立ててほしい** |

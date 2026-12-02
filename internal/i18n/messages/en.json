@@ -1,5 +1,5 @@
 {
-  "_source_sha256": "41245231012cd9c75095f3609b2e0632a7434b395348e2d0d19af5800127bd67",
+  "_source_sha256": "f678a66a5d3acf993ec94638e6c71e75f543a8df5e47abdc2028867add4a0e95",
   "abandon.board_not_listed": "Issue %s is not listed on the kanban board",
   "abandon.deferred_reason": "  Reason: %s",
   "abandon.dry_run_note": "This is --dry-run. Nothing was deleted.",
@@ -108,7 +108,7 @@
   "cli.abandon.flag_id": "Name of the continuo to clean up (pass the same name you gave the daemon with --id; omit it to look at the default one)",
   "cli.abandon.flag_park": "Where to move Status temporarily so continuo lets go of the issue while running (defaults to tracker.failure_state)",
   "cli.abandon.flag_to": "Move Status to this value after cleanup (defaults to not moving it)",
-  "cli.abandon.usage": "continuo abandon — puts an issue that was started by mistake back the way it was before it started.\n\nUsage:\n  continuo abandon <issue URL> [directory]\n\nPositional arguments:\n  <issue URL>                    example: https://github.com/octocat/hello-world/issues/42\n  [directory]                    directory containing WORKFLOW.md (defaults to the current directory)\n\nFlags:",
+  "cli.abandon.usage": "continuo abandon — puts an issue that was started by mistake back the way it was before it started.\nA branch already pushed to the remote is not deleted; the next start picks it up, so delete it to start over.\n\nUsage:\n  continuo abandon <issue URL> [directory]\n\nPositional arguments:\n  <issue URL>                    example: https://github.com/octocat/hello-world/issues/42\n  [directory]                    directory containing WORKFLOW.md (defaults to the current directory)\n\nFlags:",
   "cli.allow_keychain_access.before": "Reading the Keychain item %q.",
   "cli.allow_keychain_access.before_dialog": "If a confirmation dialog appears, choose \"Always Allow\" (choosing just \"Allow\" means the dialog appears again next time).",
   "cli.allow_keychain_access.err_causes": "Common causes: not logged in with claude / the item is in a different user's login Keychain / the login Keychain is locked / chose \"Don't Allow\" in the dialog",
