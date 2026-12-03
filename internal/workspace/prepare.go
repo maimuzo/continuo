@@ -305,10 +305,38 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		if err := os.MkdirAll(filepath.Dir(loc.Path), rootDirPerm); err != nil {
 			return nil, i18n.Errorf(i18n.KeyWorkspacePrepareParentDirCreateFailed, filepath.Dir(loc.Path), err)
 		}
+		// **branch を新しく作る道だけ、worktree を作る前に控える。**作ったあとに控えると、その間で落ちたとき、
+		// この continuo が作った branch が控えに無いまま残り、孤児の掃除にも `continuo abandon` にも消されない。
+		// **既に在る branch（別の continuo が作った・前の担当が push した branch を引き継ぐ）は、作れてから控える**
+		// （issue #369 実装レビュー2周目）。先に控えて add が失敗すると、他人の branch が控えに入り、孤児の掃除で消えうる。
+		// 在るかを確かめられないときも、在るものとして扱う（他人の branch を控えに入れない側）。
+		branchIsNew := false
+		if exists, err := gitBranchExists(ctx, repoPath, loc.Branch); err == nil && !exists {
+			branchIsNew = true
+			m.recordPreparedBranch(repoPath, loc.Branch.String())
+		}
 		if err := gitWorktreeAdd(ctx, repoPath, loc.Path, loc.Branch, base, m.brokenRefPolicy()); err != nil {
+			// **この呼び出しで新しく作るはずだった branch が実在しなければ、控えから外す**（作れなかった）。
+			// 作られて残っている（孤児を消せなかった）なら、自分が作った branch なので控えたままにする。
+			if branchIsNew {
+				if still, xerr := gitBranchExists(ctx, repoPath, loc.Branch); xerr == nil && !still {
+					if ferr := m.ForgetBranch(repoPath, loc.Branch.String()); ferr != nil {
+						m.logger.Warn("作れなかった branch を控え（branches.json）から外せませんでした",
+							"repo", repoPath, "branch", loc.Branch.String(), "error", ferr)
+					}
+				}
+			}
 			return nil, err
 		}
 		result.Created = true
+		if !branchIsNew {
+			m.recordPreparedBranch(repoPath, loc.Branch.String())
+		}
+	}
+
+	if !result.Created {
+		// 再利用でも足す（前の版で作った worktree や、引き継いで checkout した branch も、ここで控えに入る）。
+		m.recordPreparedBranch(repoPath, loc.Branch.String())
 	}
 
 	if result.Base == "" {
@@ -349,7 +377,9 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// 開いている間に `worktree.open` をすると、その workspace が issue の親にされる。
 		// **一続きの途中に別の開け閉めが割り込まないよう、一覧を見るところから label を
 		// 書き直すところまでをまとめる。**
-		if err := m.run(ctx, cloneKey(repoPath), func(ctx context.Context) error {
+		// **別のプロセス（同じ機械の別の continuo）の statusline取得とも順番を決める**（issue #369。clonelock.go）。
+		// clone のロックは loop に積む前に、この goroutine で取る。
+		if err := m.runOpen(ctx, repoPath, func(ctx context.Context) error {
 			return m.openWorktreeInHerdr(ctx, issue, repoPath, resolvedPath, result)
 		}); err != nil {
 			return nil, err
@@ -737,4 +767,15 @@ func IssueURLForHuman(issue IssueRef) string {
 	}
 	return fmt.Sprintf("https://%s/%s/%s/issues/%d",
 		HostFromIssueURL(issue.URL), issue.Owner, issue.Repo, issue.Number)
+}
+
+// recordPreparedBranch は、着手で使う branch をこの continuo の branch として控える（issue #369。branches.go）。
+//
+// 孤児の掃除と `continuo abandon` の branch だけの片付けは、控えに在るものだけを消す。
+// **控えられなくても着手は止めない。**控えに無い branch は消されないだけである。
+func (m *Manager) recordPreparedBranch(repoPath, branch string) {
+	if err := m.RecordBranch(repoPath, branch); err != nil {
+		m.logger.Warn("branch を控え（branches.json）に足せませんでした（この branch は孤児の掃除で消されません）",
+			"repo", repoPath, "branch", branch, "error", err)
+	}
 }

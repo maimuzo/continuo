@@ -3,7 +3,7 @@
   "usecase_name": "成果をpushしてpullrequestを出す",
   "source": {
     "file": "docs/spec/usecases/particular_case/成果をpushしてpullrequestを出す.rucm.md",
-    "rucm_block_sha256": "c65da1431cfcf12b33a6fd14d21ad2ac9c06b4c5ee747035dce2afeb13d1a1c8"
+    "rucm_block_sha256": "ffa1caa6e229cd8e5f36330dd35e91b4d3affad78779de46b7d6b601451e7a48"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -26,7 +26,7 @@
           3
         ]
       },
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。"
+      "postcondition": "エージェントは pull request を新しく作っていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。"
     },
     "担当を確かめられない": {
       "rfs": {
@@ -115,7 +115,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。"
+      "statement": "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。"
     },
     {
       "id": "BASIC FLOW-4",
@@ -206,28 +206,28 @@
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 1,
-      "statement": "エージェントは commit を push しない。"
+      "statement": "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。"
     },
     {
       "id": "別の人が担当になっている-2",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 2,
-      "statement": "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。"
+      "statement": "エージェントは pull request を新しく作らない。"
     },
     {
       "id": "別の人が担当になっている-3",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 3,
-      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+      "statement": "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。"
     },
     {
       "id": "別の人が担当になっている-4",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 4,
-      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+      "statement": "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。"
     },
     {
       "id": "別の人が担当になっている-5",
@@ -454,19 +454,19 @@
       "from": "BASIC FLOW-3",
       "to": "BASIC FLOW-4",
       "kind": "true",
-      "condition": "issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-3",
       "to": "別の人が担当になっている-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-3",
       "to": "担当を確かめられない-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-4",
@@ -708,7 +708,7 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
@@ -738,7 +738,7 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
@@ -772,7 +772,7 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
@@ -806,7 +806,7 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。",
@@ -837,7 +837,7 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは commit を push する。",
         "エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。",
         "CONDITION: NOT いま居る branch の open な pull request がまだ無い",
@@ -851,7 +851,7 @@
       "id": "P006",
       "terminal": "abort",
       "terminal_flow": "別の人が担当になっている",
-      "postcondition": "エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。",
+      "postcondition": "エージェントは pull request を新しく作っていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -865,12 +865,12 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
-        "エージェントは commit を push しない。",
-        "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。",
-        "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
-        "システムはカンバンの issue の Status に blocked の遷移先を書く。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
+        "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。",
+        "エージェントは pull request を新しく作らない。",
+        "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。",
+        "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。",
         "ABORT"
       ]
     },
@@ -892,8 +892,8 @@
       "steps": [
         "エージェントは手元の変更を commit する。",
         "エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは commit を push しない。",
         "エージェントは、担当を確かめられなかったことと、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。",
         "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",

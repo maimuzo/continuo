@@ -16,17 +16,17 @@ import (
 // **作成時刻だけで数えると、1時間おきに書き続けている機械が18時間で担当を外され、
 // 別の機械が同じ issue を最初からやり直す。**
 //
-// 与える情報: 担当者のコメントが19時間前に作られ、1時間前に編集されている状況。
+// 与える情報: 担当の進捗報告が19時間前に作られ、1時間前に編集されている状況。
 // 成功条件: 担当を外さない（`期限内の担当`）こと。
 func TestAssess_進捗を書き足した機械の担当は外さない(t *testing.T) {
 	now := at()
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
-			holdComment(otherLogin, now.Add(-20*time.Hour)),
+			holdComment(otherID, now.Add(-20*time.Hour)),
 			progressComment(otherLogin, now.Add(-19*time.Hour), now.Add(-time.Hour)),
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -35,9 +35,9 @@ func TestAssess_進捗を書き足した機械の担当は外さない(t *testin
 		t.Fatalf("進捗を書き足している機械の担当を外そうとしている: got %v, want %v",
 			got.Action, handoff.ActionSkipHeld)
 	}
-	if !got.LastProgress.Equal(now.Add(-time.Hour)) {
+	if !got.Hold.LastActive.Equal(now.Add(-time.Hour)) {
 		t.Errorf("最後の進捗報告として更新時刻を採っていない: got %v, want %v",
-			got.LastProgress, now.Add(-time.Hour))
+			got.Hold.LastActive, now.Add(-time.Hour))
 	}
 }
 
@@ -47,17 +47,17 @@ func TestAssess_進捗を書き足した機械の担当は外さない(t *testin
 // 偽サーバ、`null`）。**そのときゼロ値をそのまま採ると、期限が西暦1年から数えられ、
 // 生きて働いている担当がその場で外れる。**
 //
-// 与える情報: 担当者の進捗報告が1時間前に作られ、更新時刻はゼロ値の状況。
+// 与える情報: 担当の進捗報告が1時間前に作られ、更新時刻はゼロ値の状況。
 // 成功条件: 担当を外さないこと。
 func TestAssess_更新時刻が取れなくても作成時刻で数える(t *testing.T) {
 	now := at()
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
-			holdComment(otherLogin, now.Add(-20*time.Hour)),
+			holdComment(otherID, now.Add(-20*time.Hour)),
 			progressComment(otherLogin, now.Add(-time.Hour), time.Time{}),
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -116,7 +116,7 @@ func TestRoundStart_編集しても回の区切りは動かない(t *testing.T) 
 	now := at()
 	created := now.Add(-10 * time.Hour)
 
-	view := holdComment(otherLogin, created)
+	view := holdComment(otherID, created)
 	view.UpdatedAt = now
 
 	got, ok := handoff.RoundStart([]handoff.CommentView{view})
@@ -136,20 +136,21 @@ func TestRoundStart_編集しても回の区切りは動かない(t *testing.T) 
 //
 // 与える情報: 古い hold（`old-branch`）がいま編集され、新しい hold（`new-branch`）は編集されていない状況。
 // 成功条件: 新しく作られたほう（`new-branch`）が返ること。
-func TestLatestHoldFor_編集しても新しいholdは入れ替わらない(t *testing.T) {
+func TestAssessHold_編集しても新しいholdは入れ替わらない(t *testing.T) {
 	now := at()
 
-	old := holdCommentOn(otherLogin, "old-branch", now.Add(-100*time.Hour))
+	old := holdCommentOn(otherID, "old-branch", now.Add(-100*time.Hour))
 	old.UpdatedAt = now
-	recent := holdCommentOn(otherLogin, "new-branch", now.Add(-50*time.Hour))
+	recent := holdCommentOn(otherID, "new-branch", now.Add(-50*time.Hour))
 
-	got, gotAt, ok := handoff.LatestHoldFor([]handoff.CommentView{old, recent}, otherLogin)
-	if !ok {
+	st := handoff.AssessHold([]handoff.CommentView{old, recent}, now, idleTimeout)
+	if !st.Found {
 		t.Fatal("hold があるのに取れない")
 	}
-	if got.Branch != "new-branch" {
-		t.Errorf("編集で hold の新旧が入れ替わった: got %q, want %q", got.Branch, "new-branch")
+	if st.Hold.Branch != "new-branch" {
+		t.Errorf("編集で hold の新旧が入れ替わった: got %q, want %q", st.Hold.Branch, "new-branch")
 	}
+	gotAt := st.At
 	// **返す時刻も作成時刻である。**ここが更新時刻になると、期限の下限が編集で未来へ動く。
 	if !gotAt.Equal(now.Add(-50 * time.Hour)) {
 		t.Errorf("hold の時刻が作成時刻になっていない: got %v, want %v",
@@ -171,7 +172,7 @@ func TestCollectBids_編集しても投稿時刻は動かない(t *testing.T) {
 	bids := handoff.CollectBids([]handoff.CommentView{{
 		Author: otherLogin,
 		Body: handoff.FormatBid(handoff.Bid{
-			Author: otherLogin, FiveHour: 40, Weekly: 60, Score: 140, At: created,
+			OwnerID: otherID, FiveHour: 40, Weekly: 60, Score: 140, At: created,
 		}, time.Minute),
 		CreatedAt: created,
 		UpdatedAt: now,
@@ -187,20 +188,20 @@ func TestCollectBids_編集しても投稿時刻は動かない(t *testing.T) {
 
 // 目的: いちばん新しい released の選び方が、編集で入れ替わらないことを固定する（設計 5-3k）。
 //
-// **なぜ要るか。**released は「いつ・どのアカウントの担当が外されたか」の記録である。
-// **更新時刻で選ぶと、古い記録が最新に化け、ログに間違ったアカウント名が残る。**
+// **なぜ要るか。**released は「いつ・どの continuo の担当が外されたか」の記録である。
+// **更新時刻で選ぶと、古い記録が最新に化け、ログに間違った branch が残る。**
 //
-// 与える情報: 古い released（`octocat-bot-b`）がいま編集され、
-// 新しい released（`octocat-bot-a`）は編集されていない状況。
-// 成功条件: 新しく作られたほう（`octocat-bot-a`）が返ること。
-func TestLatestReleased_編集しても新しいreleasedは入れ替わらない(t *testing.T) {
+// 与える情報: 自分を from に持つ released が2件。古いほう（`old-branch`）がいま編集され、
+// 新しいほう（`new-branch`）は編集されていない状況。
+// 成功条件: 新しく作られたほう（`new-branch`）が返ること。
+func TestLatestReleasedFrom_編集しても新しいreleasedは入れ替わらない(t *testing.T) {
 	now := at()
 
-	got, ok := handoff.LatestReleased([]handoff.CommentView{
+	got, ok := handoff.LatestReleasedFrom([]handoff.CommentView{
 		{
 			Author: otherLogin,
 			Body: handoff.FormatReleased(handoff.Released{
-				From: otherLogin, Branch: "continuo/octocat/hello-world/188", At: now.Add(-100 * time.Hour),
+				OwnerID: otherID, From: selfID, Branch: "old-branch", At: now.Add(-100 * time.Hour),
 			}),
 			CreatedAt: now.Add(-100 * time.Hour),
 			UpdatedAt: now,
@@ -208,15 +209,15 @@ func TestLatestReleased_編集しても新しいreleasedは入れ替わらない
 		{
 			Author: otherLogin,
 			Body: handoff.FormatReleased(handoff.Released{
-				From: selfLogin, Branch: "continuo/octocat/hello-world/188", At: now.Add(-50 * time.Hour),
+				OwnerID: otherID, From: selfID, Branch: "new-branch", At: now.Add(-50 * time.Hour),
 			}),
 			CreatedAt: now.Add(-50 * time.Hour),
 		},
-	})
+	}, selfID)
 	if !ok {
 		t.Fatal("released があるのに取れない")
 	}
-	if got.From != selfLogin {
-		t.Errorf("編集で released の新旧が入れ替わった: got %q, want %q", got.From, selfLogin)
+	if got.Branch != "new-branch" {
+		t.Errorf("編集で released の新旧が入れ替わった: got %q, want %q", got.Branch, "new-branch")
 	}
 }

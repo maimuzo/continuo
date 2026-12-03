@@ -4,19 +4,15 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/daemon"
 	"github.com/maimuzo/continuo/internal/herdr"
-	"github.com/maimuzo/continuo/internal/hookserver"
 	"github.com/maimuzo/continuo/internal/i18n"
 	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/lock"
 	"github.com/maimuzo/continuo/internal/loop"
-	"github.com/maimuzo/continuo/internal/socketpath"
 	"github.com/maimuzo/continuo/internal/tracker"
 	"github.com/maimuzo/continuo/internal/workspace"
 )
@@ -33,7 +29,7 @@ type Unlocker interface {
 
 // Tracker は abandon が使うカンバンの読み書きの部分集合である。
 //
-// **`*tracker.Adapter` がこれを満たす。**Status を読む・動かす以外は使わない。
+// **`*tracker.Adapter` がこれを満たす。**Status を読む・動かすことと、担当continuo の欄を読むこと以外は使わない。
 type Tracker interface {
 	// Bootstrap は project と Status フィールドの ID を解決する。
 	// **UpdateStatus を呼ぶ前に必ず通す。**
@@ -47,6 +43,10 @@ type Tracker interface {
 	// VerifyKnownStates は、渡した Status 名がすべてカンバンの選択肢にあるかを確かめる。
 	// **Bootstrap を通してから呼ぶこと。**
 	VerifyKnownStates(states []string) error
+	// FetchAssigneeValuesByItemIDs は、project item の担当continuo の欄の値を読む（issue #369）。
+	// **Status を書く前に、担当が別の continuo へ移っていないかを確かめるために使う。**
+	// 欄が無ければ値は空で返る。
+	FetchAssigneeValuesByItemIDs(ctx context.Context, itemIDs []string) ([]tracker.AssigneeItemValue, error)
 }
 
 // PaneLister は herdr の pane の一覧を取る部分集合である。
@@ -126,13 +126,14 @@ type Deps struct {
 // herdr の socket も worktree の置き場所も設定から決まる。
 //
 // cfg: 検証済みの設定。
-// inst: `--id` から導いたロックの置き場所。**常駐している側と同じ Layout である**（3-17b）。
+// inst: 起動したディレクトリの `.continuo_state/` と ULID（openInstance が開いたもの。issue #369）。
+// **常駐している側と同じ `.continuo_state/` である。**
 // endpoint: GitHub の GraphQL API の接続先（検査済み）。空なら、設定の接続先ホストから導いた宛先（設計 3-86）。
 // logger: ログの出力先。
 // 戻り値: すべてのフィールドが埋まった Deps と、組み立てに失敗した場合のエラー。
 func (d Deps) resolve(
 	cfg config.Config,
-	inst instance.Layout,
+	inst *instance.Instance,
 	endpoint string,
 	logger *slog.Logger,
 ) (Deps, error) {
@@ -167,10 +168,7 @@ func (d Deps) resolve(
 	if d.Workspace == nil {
 		// **issue ごとの設定ファイルの置き場所は、常駐プロセスと同じ決め方にする。**
 		// 違う値を渡すと、片付けが `settings_path` を「置き場所の外側」と判定して消し残す。
-		settingsRoot, err := resolveSettingsRoot(cfg)
-		if err != nil {
-			return d, err
-		}
+		settingsRoot := inst.Paths().IssuesDir()
 		ws, err := workspace.New(workspace.Options{
 			Config: cfg,
 			Herdr:  client,
@@ -180,6 +178,10 @@ func (d Deps) resolve(
 			Loop:         loop.Inline{},
 			Logger:       logger,
 			SettingsRoot: settingsRoot,
+			// **常駐と同じ `<workspace.root>/<ULID>/` の下だけを片付け、同じ branch の控えを読む**（issue #369）。
+			// 他の continuo の worktree と branch を、この abandon が消さない。
+			InstanceULID: inst.ULID(),
+			BranchesPath: inst.Paths().BranchesPath(),
 		})
 		if err != nil {
 			return d, i18n.Errorf(i18n.KeyAbandonWorkspaceFailed, err)
@@ -187,16 +189,10 @@ func (d Deps) resolve(
 		d.Workspace = ws
 	}
 	if d.LockPath == "" {
-		// **`lock.Acquire` を呼ぶ前に、置き場所を用意する**（internal/instance の
-		// `EnsureLockDir` が「必ず通すこと」と決めている）。
-		//
-		// **用意しないと、`~/.continuo` を一度も作っていない機械で
-		// 「ロックファイルを開けません」で止まり、何も消さない `--dry-run` すら通らない。**
-		// **常駐を1度も起動していない人が、いちばん最初に叩くのがこの経路である。**
-		if err := inst.EnsureLockDir(); err != nil {
-			return d, err
-		}
-		d.LockPath = inst.LockPath()
+		// **常駐している側と同じ `.continuo_state/continuo.lock` を見る**（issue #369）。
+		// **置き場所は作らない。**openInstance が state.json を読めた（= `.continuo_state/` が在る）ときだけ
+		// ここへ来る。
+		d.LockPath = inst.Paths().LockPath()
 	}
 	if d.NewTracker == nil {
 		d.NewTracker = func(ctx context.Context) (Tracker, error) {
@@ -206,31 +202,28 @@ func (d Deps) resolve(
 	return d, nil
 }
 
-// resolveSocketPath は hook を受ける socket の絶対パスを、常駐プロセスと同じ経路で決める。
+// openInstance は WORKFLOW.md の親の `.continuo_state/` を読むだけで開く（issue #369）。
 //
-// **同じ経路でなければロックファイルの場所がずれる。**ずれると、動いている continuo を
-// 「動いていない」と判定して worktree を消しにいく。
+// **作らない。**無ければ instance.ErrNotStarted を包んだエラーを返す。
+// **照合は (2)（写したもの）だけを通す**（instance.CheckCopied）。(3)（移しただけ）の記録の書き直しは
+// 常駐の起動だけが行う。
 //
-// cfg: 検証済みの設定。
-// 戻り値: socket の絶対パスと、置き場所を用意できなかった場合のエラー。
-func resolveSocketPath(cfg config.Config) (string, error) {
-	sockPath, err := socketpath.Prepare(os.Getenv(daemon.EnvRuntimeDir), cfg.Claude.HookBridge.Listen)
+// configPath: WORKFLOW.md の絶対パス。
+// localName: 設定の `continuo_local_name`。
+// 戻り値: 開いた Instance と、まだ起動していない・読めない・写したものであるときのエラー。
+func openInstance(configPath, localName string) (*instance.Instance, error) {
+	paths, err := instance.PathsForConfig(configPath)
 	if err != nil {
-		return "", i18n.Errorf(i18n.KeyAbandonRuntimeDirFailed, err)
+		return nil, err
 	}
-	return sockPath, nil
-}
-
-// resolveSettingsRoot は issue ごとの Claude Code の設定ファイルの置き場所を決める（3-12）。
-//
-// cfg: 検証済みの設定。
-// 戻り値: `<実行時ディレクトリ>/issues` の絶対パスと、決められなかった場合のエラー。
-func resolveSettingsRoot(cfg config.Config) (string, error) {
-	sockPath, err := resolveSocketPath(cfg)
+	st, err := instance.ReadState(paths)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return filepath.Join(filepath.Dir(sockPath), hookserver.IssuesDirName), nil
+	if err := instance.CheckCopied(paths, st); err != nil {
+		return nil, err
+	}
+	return instance.New(paths, st, localName)
 }
 
 // newTracker はカンバンを読み書きするアダプタを本物として組み立てる。

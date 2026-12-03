@@ -10,23 +10,20 @@ import (
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
-	"github.com/maimuzo/continuo/internal/tracker"
 )
 
 // 目的: 動かしてはいけない issue を動かさないことを確認する（issue #359）。
-// 与える情報: 他人が担当の issue・番号の違う issue を指す身元ファイル・
+// 与える情報: 担当continuo が別の continuo の issue・番号の違う issue を指す身元ファイル・
 // failure_state が cleanup.on_states に入った設定・片付けを無効にした設定。
 // 成功条件: どれも Status が動かず、巡回を重ねてもコメントは高々1件であること。
 func TestUncleanable_動かしてはいけないissueは動かさない(t *testing.T) {
 	t.Run("他人が担当", func(t *testing.T) {
 		fx := newFixture(t, fixtureOptions{})
 		issue, _ := leftoverOrphan(t, fx, 188)
-		issue.Assignees = []tracker.Assignee{{ID: "U_other", Login: "someone-else"}}
-		issue.AssigneeCount = 1
-		fx.Tracker.AddIssue(issue)
+		fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 		tickTimes(fx, 6)
 		if got := fx.Tracker.StateOf(issue.ID); got != "Done" {
-			t.Errorf("他人が担当の issue を動かしている: %q", got)
+			t.Errorf("別の continuo が担当の issue を動かしている: %q", got)
 		}
 		notices := deferredNoticesOf(fx, "I_node188")
 		if len(notices) != 1 || !strings.Contains(notices[0].Body, "Status は動かしていません") {
@@ -121,27 +118,25 @@ func TestUncleanable_数え直しと自動の片付け(t *testing.T) {
 	}
 }
 
-// 目的: 担当者の人数ごとに、動かすかどうかが決めのとおりになることを確認する。
-// 与える情報: 自分を含む2人・自分を含まない2人・自分だけ。
-// 成功条件: 自分を含むときだけ動くこと。
-func TestUncleanable_担当者に自分を含むときだけ動かす(t *testing.T) {
-	self := tracker.Assignee{ID: "U_self", Login: testGHLogin}
-	other := tracker.Assignee{ID: "U_other", Login: "someone-else"}
-	third := tracker.Assignee{ID: "U_third", Login: "third"}
+// 目的: 担当continuo の値ごとに、動かすかどうかが決めのとおりになることを確認する（issue #369）。
+// **動かすのは、読み直した値が空か自分の選択肢のときだけである。**別の continuo の選択肢や、
+// continuo の選択肢でない値（人間が足した選択肢など）なら、その issue は他の誰かのものとして触らない。
+// 与える情報: 自分の選択肢・空・別の continuo の選択肢・continuo の選択肢でない値。
+// 成功条件: 空か自分のときだけ動くこと。
+func TestUncleanable_担当continuoが空か自分のときだけ動かす(t *testing.T) {
 	for name, c := range map[string]struct {
-		who  []tracker.Assignee
-		want string
+		value string
+		want  string
 	}{
-		"自分だけ":      {[]tracker.Assignee{self}, "Blocked"},
-		"自分を含む2人":   {[]tracker.Assignee{other, self}, "Blocked"},
-		"自分を含まない2人": {[]tracker.Assignee{other, third}, "Done"},
+		"自分":               {testSelfOption, "Blocked"},
+		"空":                {"", "Blocked"},
+		"別のcontinuo":       {testOtherOption, "Done"},
+		"continuoの選択肢でない値": {"octocat", "Done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newFixture(t, fixtureOptions{})
 			issue, _ := leftoverOrphan(t, fx, 188)
-			fx.Tracker.SetViewer(self)
-			issue.Assignees, issue.AssigneeCount = c.who, len(c.who)
-			fx.Tracker.AddIssue(issue)
+			fx.Tracker.SetAssigneeValueByName(issue.ID, c.value)
 			tickTimes(fx, 4)
 			if got := fx.Tracker.StateOf(issue.ID); got != c.want {
 				t.Errorf("Status が違う: got %q, want %q", got, c.want)
@@ -151,8 +146,8 @@ func TestUncleanable_担当者に自分を含むときだけ動かす(t *testing
 }
 
 // 目的: 一時的に分からないときは、動かしもコメントもせず、分かってから動かすことを確認する。
-// 与える情報: 選択肢の写しが空の巡回と、自分のログイン名が取れない巡回。
-// 成功条件: その間はコメントが無く、写しが入ると動くこと。
+// 与える情報: 選択肢の写しが空の巡回と、担当continuo の欄を読めない巡回。
+// 成功条件: その間はコメントが無く、分かるようになると動くこと。
 func TestUncleanable_一時的に分からないときは待つ(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	issue, _ := leftoverOrphan(t, fx, 188)
@@ -169,13 +164,18 @@ func TestUncleanable_一時的に分からないときは待つ(t *testing.T) {
 
 	fx = newFixture(t, fixtureOptions{})
 	issue, _ = leftoverOrphan(t, fx, 188)
-	issue.Assignees, issue.AssigneeCount = []tracker.Assignee{{ID: "U_x", Login: "x"}}, 1
-	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetViewerError(errors.New("取れない"))
-	fx.AllowLog("gh の持ち主を GraphQL から取れません")
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
+	fx.Tracker.SetAssigneeReadError(errors.New("取れない"))
+	fx.AllowLog("担当continuo の値を読めませんでした", "担当continuo の欄の自分の選択肢を確かめられませんでした",
+		"run の無い worktree の担当continuo を読めないので")
 	tickTimes(fx, 4)
 	if fx.Tracker.CountCall("PostComment") != 0 || fx.Tracker.StateOf(issue.ID) != "Done" {
-		t.Errorf("ログイン名が分からないのに書いている")
+		t.Errorf("担当continuo を読めないのに書いている: %q", fx.Tracker.StateOf(issue.ID))
+	}
+	fx.Tracker.SetAssigneeReadError(nil)
+	tickTimes(fx, 1)
+	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
+		t.Errorf("読めるようになったあとに動かしていない: %q", got)
 	}
 }
 
@@ -253,11 +253,10 @@ func TestUncleanable_途中で落ちたら直接の原因を知らせる(t *test
 func TestUncleanable_条件がそろえばあとから動かす(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	issue, _ := leftoverOrphan(t, fx, 188)
-	issue.Assignees, issue.AssigneeCount = []tracker.Assignee{{ID: "U_other", Login: "someone-else"}}, 1
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 	tickTimes(fx, 4)
-	issue.Assignees, issue.AssigneeCount = nil, 0
-	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, "")
 	tickTimes(fx, 1)
 	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
 		t.Errorf("条件がそろっても動かない: %q", got)

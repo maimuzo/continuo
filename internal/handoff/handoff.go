@@ -1,21 +1,21 @@
 // Package handoff は、同じカンバンを複数の continuo が見張るときに
-// 「どのアカウントが1件を処理するか」を決める判定を持つ（docs/plans/continuo_design.md 3-77 / 3-77a / 3-77b / 3-77c）。
+// 「どの continuo が1件を処理するか」を決める判定を持つ（docs/plans/continuo_design.md 3-77 / 3-77a / 3-77b / 3-77c）。
 //
-// **参加者を見分ける値は、その continuo が使っている `gh` の持ち主のログイン名である**（設計 3-77-0）。
-// **同じ GitHub アカウントを複数の機械で使う運用はサポートしない**ので、
-// **アカウント1つにつき continuo は1つである。**機械の名前は1バイトも使わない。
+// **参加者を見分ける値は、continuo ごとの ULID（`owner_id`）である**（issue #369）。
+// 同じ GitHub アカウントのまま、Claude アカウントごとに continuo を動かすので、
+// ログイン名では見分けられない。
 //
 // **決めるのは3つだけである。**
 //
 //	余裕値と判定スコア … 枠の使用率から作る。入札してよいかもここで決まる
 //	勝者              … 届いた入札のうち判定スコアがいちばん大きいもの。同点なら最初に投稿したもの
-//	担当を外すか      … 担当者の最後の進捗報告からの経過が期限を過ぎているか
+//	担当の判定        … 担当continuo の欄の値と、生きた hold（期限の時計を含む）から決める
 //
 // **外部へは1バイトも書かない。**GitHub を叩くのは呼び出し側（internal/orchestrator）である。
 // ここに置くのは「読んだものから答えを出す」部分だけなので、テストから直接呼べる。
 //
-// **担当は issue の担当者（assignee）で持ち、期限は hold のコメントで持つ**（設計 3-77b）。
-// カンバンに新しい欄は足さない。
+// **担当は担当continuo の欄で持ち、期限は hold のコメントで持つ**（issue #369）。
+// issue の担当者（assignee）は人間の担当者を表し、読みも書きもしない。
 package handoff
 
 import (
@@ -70,14 +70,18 @@ func ThresholdPercent(margin int) int {
 
 // Bid は1つの continuo が書いた入札である（設計 3-77a のコメントの形）。
 //
-// **JSON のキーは issue のコメントに書く形そのものである。**別の continuo が読むので、
-// **キー名を変えると、古い版の continuo が書いた入札を読めなくなる。**
+// **JSON のキーは issue のコメントに書く形そのものである。**別の continuo とエージェントのスクリプト
+// （plugins の check-assignee.sh）が読むので、キー名を変えると読めなくなる。
 //
-// **誰が書いたかは JSON に入らない**（設計 3-77-0）。入れると、**自分で名乗った値と
-// GitHub がコメントに付ける投稿者という、同じ事実の出どころが2つできる。**
-// **本文は第三者にも書けるので、他の continuo のログイン名を騙られると、
-// 騙られたほうは `HasBidBy` が真になって、その回は入札しない。**
+// **誰の入札かは `owner_id`（continuo の ULID）で見分ける**（issue #369）。
+// 同じ GitHub アカウントで複数の continuo を動かすので、投稿者のログイン名では見分けられない。
+// **本文は第三者にも書けるので、投稿者の立場（`author_association`）で絞ってから数える**
+// （呼び出し側の orchestrator が、自分のログイン名以外の印を REST で確かめる）。
 type Bid struct {
+	// OwnerID は入札した continuo の ULID である。**入札の持ち主・同点の決着・勝者は、全部これで比べる。**
+	OwnerID string `json:"owner_id"`
+	// Owner は入札した continuo の表示名である（`<呼び名>_<ULID>` か ULID）。人間が読むためだけにある。
+	Owner string `json:"owner"`
 	// FiveHour は5時間余裕値である（`100 − 5時間の使用率 − 5時間マージン`）。
 	FiveHour int `json:"five_hour"`
 	// Weekly は1週間余裕値である（`100 − 1週間の使用率 − 1週間マージン`）。
@@ -89,15 +93,10 @@ type Bid struct {
 
 	// ===== ここから下はコメントの JSON に入らない。GitHub 側の値で埋める =====
 
-	// Author は、この入札を書いたアカウントのログイン名である（設計 3-77-0）。
+	// Author は、この入札を書いた GitHub アカウントのログイン名である。
 	//
-	// **持ち回りで参加者を見分ける値そのものである。**読むときは `CollectBids` が
-	// コメントの投稿者から埋め、**書くときは `bidForIssue` が gh の持ち主から埋める。**
-	//
-	// **書く側を忘れてはならない。**`bidForIssue` はその巡回で書いた入札の写しを
-	// そのまま勝敗の判定へ混ぜるので、**空のままだと、自分が勝っても「負けた」と読む。**
-	// **次の巡回で GitHub から読み直せば勝てる**（`CollectBids` が投稿者から埋める）が、
-	// **`bid_window_ms: 0` は「締め切りを待たない」設定なのに、1巡回ぶん待たされる。**
+	// **持ち主の判定には使わない**（それは `OwnerID`）。読む側が空のコメントを数えない
+	// （削除済みアカウントのコメント）ためだけに残す。
 	Author string `json:"-"`
 
 	// PostedAt は、そのコメントが GitHub に作られた時刻である。
@@ -109,40 +108,36 @@ type Bid struct {
 }
 
 // Hold は担当を取ったことを示すコメントである（設計 3-77b）。
+//
+// **持ち主は `owner_id` で見分ける**（issue #369）。担当は担当continuo の欄で持ち、
+// hold は「いつから・どの continuo が手を付けているか」と期限の時計を持つ。
 type Hold struct {
-	// Assignee は担当者にしたアカウントのログイン名である。
-	//
-	// **持ち回りで参加者を見分ける値である**（設計 3-77-0）。入札と違って、この欄は JSON に残す。
-	// **`LatestHoldFor` が issue の担当者と突き合わせるためであり、投稿者では代われない。**
-	// hold を書くのは担当を取った当人なので投稿者と一致するが、
-	// **突き合わせる相手は issue の担当者であって、コメントの投稿者ではない。**
-	//
-	// **絞らないと何が起きるか。**hold のコメントは
-	// **担当が移っても入札の回が変わっても消えない**ので、
-	// **「issue のどこかに hold がある」だけで「いまの担当者は機械である」と読まれる。**
-	// continuo が外れたあとに人間が自分を担当者にすると、
-	// **別の continuo が古い hold を証拠にして、人間の担当を外す。**
-	Assignee string `json:"assignee"`
+	// OwnerID は担当を取った continuo の ULID である。
+	OwnerID string `json:"owner_id"`
+	// Owner は担当を取った continuo の表示名である（人間が読むためだけにある）。
+	Owner string `json:"owner"`
 	// Branch はこの issue のために使う branch の名前である。
 	Branch string `json:"branch"`
 	// At は書いた時刻である。**その機械のタイムゾーンで書く。**
 	At time.Time `json:"at"`
 }
 
-// Released は期限切れの担当を外したことを知らせるコメントである（設計 3-77c）。
+// Released は担当を外したことを知らせるコメントである（設計 3-77c）。
 //
-// **引き継ぐアカウントは書かない。**外すのは入札をやり直す前であり、
+// **どの hold を手放したかは `from`（外された側の ULID）で照らす**（issue #369）。
+// 期限切れの released を書くのは他の continuo なので、書いた側の `owner_id` では照らせない。
+// 自分から手放したとき（着手の取りやめ・1週間の手放し）は、`owner_id` と `from` が同じ値になる。
+//
+// **引き継ぐ continuo は書かない。**外すのは入札をやり直す前であり、
 // **そのとき勝つ continuo はまだ決まっていない**（外した側が負けることもある）。
-// 次に誰が担当になったかは、あとから現れる hold のコメントの `assignee` で読める。
 type Released struct {
-	// From は担当を外されたアカウントのログイン名である。
-	//
-	// **この欄も JSON に残す**（設計 3-77-0）。**投稿者では代われない。**
-	// released を書くのは担当を外した側で、**ここに入るのは外された側だからである**
-	// （`releaseExpiredAssignee`）。着手をやめて自分で消し戻すとき（`undoHandoffAcquire`）だけは
-	// 投稿者と同じ値になるが、**片方で代われない以上、欄は要る。**
+	// OwnerID は released を書いた continuo の ULID である。
+	OwnerID string `json:"owner_id"`
+	// Owner は released を書いた continuo の表示名である（人間が読むためだけにある）。
+	Owner string `json:"owner"`
+	// From は担当を外された continuo の ULID である。**どの hold を手放したかは、これで照らす。**
 	From string `json:"from"`
-	// Branch は担当を外されたアカウントが使っていた branch の名前である。
+	// Branch は担当を外された continuo が使っていた branch の名前である。
 	Branch string `json:"branch"`
 	// At は外した時刻である。**外した機械のタイムゾーンで書く。**
 	At time.Time `json:"at"`
@@ -157,17 +152,75 @@ type Released struct {
 	// **同じ本文を使うと、push した本人が「push しないでください」と書くことになる。**
 	//
 	// **`omitempty` を付ける。**外された側の `released` に空の欄を増やさないためである。
-	// **互換のためではない。**`encoding/json` は知らない欄を黙って捨てるので、
-	// **欄を足しただけで古い continuo が読めなくなることは無い**（`ParseReleased` は
-	// `DisallowUnknownFields` を使っていない）。
 	Reason string `json:"reason,omitempty"`
+	// Head は、引き継ぎで手を離したときの worktree の先端の短い hash である（issue #369。
+	// 計画の「前の担当（run があるとき）」「run の無いとき」）。取れなければ空。
+	Head string `json:"head,omitempty"`
+	// Pushed は、引き継ぎで手を離したときに、先端が remote に載っていたかである（`PushedYes` など）。
+	Pushed string `json:"pushed,omitempty"`
+	// Worktree は、引き継ぎで手を離したときに worktree をどうしたかである（`WorktreeRemoved` / `WorktreeKept`）。
+	Worktree string `json:"worktree,omitempty"`
+	// KeptReason は、worktree を残したときの理由である（人間が読む文）。
+	KeptReason string `json:"kept_reason,omitempty"`
+	// IssueURL は本文の案内（`continuo abandon <issue の URL>`）に使う issue の URL である。**JSON には書かない。**
+	IssueURL string `json:"-"`
+	// EmptyValue は、引き継ぎで手を離したとき担当continuo の欄が空だった（別の continuo の hold が新しかった）かである。
+	// **本文の1行目を選ぶためだけにある。JSON には書かない**（機械は `from` しか見ない）。
+	EmptyValue bool `json:"-"`
+	// NotContinuoValue は、引き継ぎで手を離したとき担当continuo の値が continuo の選択肢ではなかった
+	// （人間が画面で足した選択肢・同じ名前の別の欄の値）かである（issue #369 実装レビュー3周目）。
+	// **本文の1行目を選ぶためだけにある。JSON には書かない。**
+	NotContinuoValue bool `json:"-"`
+}
+
+// 引き継ぎで手を離したときの `Pushed` の値（issue #369）。
+const (
+	// PushedYes は、worktree の先端が remote に載っていて、手元に変更が無いことを表す。
+	PushedYes = "yes"
+	// PushedNo は、push していない commit か、commit していない変更が残っていることを表す。
+	PushedNo = "no"
+	// PushedUnknown は、git が答えず確かめられなかったことを表す。
+	PushedUnknown = "unknown"
+	// PushedNotChecked は、direct chat で人間が操作中だったため確かめていないことを表す。
+	PushedNotChecked = "not_checked"
+)
+
+// 引き継ぎで手を離したときの `Worktree` の値（issue #369）。
+const (
+	// WorktreeRemoved は worktree を片付けたことを表す。
+	WorktreeRemoved = "removed"
+	// WorktreeKept は worktree を残したことを表す。
+	WorktreeKept = "kept"
+)
+
+// ownerIDLength は `owner_id` の文字数（ULID の長さ）である。
+const ownerIDLength = 26
+
+// IsOwnerID は s が印の `owner_id` として数えてよい形（26文字の数字と英大文字）かを返す。
+//
+// **エージェント側のスクリプト（check-assignee.sh の `^[0-9A-Z]{26}$`）と同じ形で見る。**
+// 2か所で数える印がずれないようにするため、Crockford の base32 には絞らない。
+//
+// s: 調べる文字列。
+// 戻り値: 26文字で、全部が `0-9` か `A-Z` なら true。
+func IsOwnerID(s string) bool {
+	if len(s) != ownerIDLength {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return true
 }
 
 // 自分から手放したときの理由である（issue #197。設計 3-27）。
 //
 // **これは人間が issue のコメントを grep するための目印である。**
 // **機械はこの値で振る舞いを変えない。**読むのは `FormatReleased` が本文を選ぶときだけで、
-// **`LatestReleased` の読み手は `From` しか見ない。**
+// **released を照らす読み手は `From` しか見ない。**
 // [docs/FAQ.md](../../docs/FAQ.md) が、この文字列を載せた JSON を見本として出している。
 const (
 	// ReleaseReasonWeeklyWaitLimit は、1週間の枠を待つ上限を超えて自分で手放したことを表す。
@@ -188,6 +241,22 @@ const (
 	// 設定していない）ことを表すので、同じ本文だと、issue を読む人が「走って失敗した」のか
 	// 「走らせていない」のかを見分けられない。
 	ReleaseReasonWeeklyWaitLimitNotStarted = "weekly_wait_limit_not_started"
+	// ReleaseReasonHandedOver は、担当continuo の欄が別の continuo の選択肢になったので、
+	// 前の担当が自分で手を離したことを表す（issue #369。計画の「引き継ぎ」）。
+	//
+	// **`Head`・`Pushed`・`Worktree` を一緒に書く。**新しい担当と人間が、push 済みかを本文から読める。
+	ReleaseReasonHandedOver = "handed_over"
+	// ReleaseReasonHandedOverDirectChat は、direct chat のあいだに担当continuo の欄が別の continuo の選択肢に
+	// なったので、手を離す経路（設計 3-83h）で手を離したことを表す（issue #369）。
+	//
+	// **push したかは確かめていない**（人間が操作中だった）。`Pushed` は `PushedNotChecked` である。
+	ReleaseReasonHandedOverDirectChat = "handed_over_direct_chat"
+	// ReleaseReasonHoldWithdrawn は、hold を書いたあと着手する前に担当continuo の値が別の continuo へ移ったので、
+	// その hold を取り下げたことを表す（issue #369。orchestrator の releaseStrayHold）。
+	//
+	// **欄には触っていない。**値はもう別の continuo のものである。作業もしていないので、
+	// 「この branch へ push しないでください」（理由が空のとき）とは書かない。
+	ReleaseReasonHoldWithdrawn = "hold_withdrawn"
 )
 
 // Margins は余裕値を作るときに引くマージンである（単位は %）。
@@ -475,9 +544,8 @@ func matchesKind(kind string, kinds []string) bool {
 // **そこで黙ると、その機械は1件も処理しなくなる**（枠の判定を切る逃げ道が塞がる）。
 // margins: 引くマージン（%）。
 // at: 入札に書く時刻。**その機械のタイムゾーンのまま渡すこと。**
-// 戻り値の1つ目: 組み立てた入札（入札しないときの中身は使わない）。**`Author` は空である。**
-// **書く直前に `bidForIssue` が gh の持ち主で埋める**（設計 3-77-0）。ここで埋めないのは、
-// **枠の判定が gh の持ち主を引くより先に走るからである**（`evaluateBidWith` は `viewerIdentity` より前）。
+// 戻り値の1つ目: 組み立てた入札（入札しないときの中身は使わない）。**`OwnerID` と `Owner` は空である。**
+// **書く直前に `bidForIssue` が自分の ULID と表示名で埋める**（issue #369）。
 // 戻り値の2つ目: 入札しないと決めた理由。SkipNone なら入札してよい。
 func Evaluate(
 	snap *ratelimit.Snapshot,
@@ -557,11 +625,11 @@ func Score(fiveHour, weekly int) int {
 // Winner は届いた入札から勝者を選ぶ（設計 3-77）。
 //
 // **判定スコアがいちばん大きい入札。同点なら、いちばん最初に投稿した入札。**
-// **同じコメントの列を読んだ continuo は同じ勝者に行き着く**ので、担当者を書く前に
-// もう一度担当者を読み直す段は置かない。
+// **同じコメントの列を読んだ continuo は同じ勝者に行き着く**ので、担当continuo の値を書く前に
+// もう一度値を読み直す段は置かない。
 //
 // **投稿の時刻は GitHub が付けた `PostedAt` で比べる**（`At` は投稿者が自分で書いた値であり、
-// 時計を戻せば必ず勝ててしまう）。**それも同じなら、投稿したアカウントの名前の小さい順で決める。**
+// 時計を戻せば必ず勝ててしまう）。**それも同じなら、`owner_id`（ULID）の小さい順で決める。**
 // 決め手を最後まで用意しないと、continuo ごとに違う勝者を選び、2つが同じ issue を掴む。
 //
 // bids: 届いた入札（順不同）。
@@ -582,18 +650,15 @@ func Winner(bids []Bid) (Bid, bool) {
 
 // beats は入札 a が入札 b より強いかを返す。
 //
-// **3段目はアカウントの名前の小さい順である**（設計 3-77d）。
-// **大文字小文字は畳む。**GitHub のログイン名は大文字小文字を区別しないので、
-// **畳まないと `octocat` と `Octocat` が別の順位に落ち、continuo ごとに違う勝者を選ぶ。**
+// **3段目は `owner_id`（ULID）の小さい順である**（設計 3-77d。issue #369）。
+// ULID は英大文字と数字だけなので、畳まずに比べてよい。
 //
-// **ここで決めるのは順序だけである。**「同じアカウントか」の判定はここでは1度もしない。
-// **その判定は全部 `strings.EqualFold` が持っている**（`HasBidBy` / `LatestHoldFor` /
-// `lastProgressOf` / 勝者と自分の突き合わせ）。**畳み方が違っても、判定の側は影響を受けない。**
+// **ここで決めるのは順序だけである。**「同じ continuo か」の判定は `owner_id` の一致で行う
+// （`HasBidBy` と勝者と自分の突き合わせ）。
 //
-// **空文字はどのログイン名よりも小さいので、ここへ空が来てはならない。**
-// **入札の作り手は2つある。**読んだものは `CollectBids` が投稿者の空なものを1件も通さない。
-// **書いたばかりのものは `bidForIssue` が gh の持ち主で埋める**（設計 3-77-0）。
-// **後者を埋め忘れると、その入札が3段目で必ず勝ち、勝者がどの continuo とも一致しなくなる。**
+// **空の `owner_id` はどの ULID よりも小さいので、ここへ空が来てはならない。**
+// 読んだものは `ParseBid` が `owner_id` の無い入札を1件も通さない。
+// **書いたばかりのものは `bidForIssue` が自分の ULID で埋める。**
 //
 // a: 比べる入札。
 // b: 比べられる入札。
@@ -605,7 +670,7 @@ func beats(a, b Bid) bool {
 	if !a.PostedAt.Equal(b.PostedAt) {
 		return a.PostedAt.Before(b.PostedAt)
 	}
-	return strings.ToLower(a.Author) < strings.ToLower(b.Author)
+	return a.OwnerID < b.OwnerID
 }
 
 // Deadline は入札の締め切りを返す（設計 3-77）。
@@ -659,7 +724,7 @@ func BidsBefore(bids []Bid, deadline time.Time) []Bid {
 // **回の区切りは2つある。どちらも issue のコメントから読める。**
 //
 //	前の回を閉じたコメント … hold か released が現れた時刻。それより前の入札は前の回のものである
-//	決着の猶予切れ         … 締め切りからさらに window。勝ったアカウントが担当者を書けずに消えた回である
+//	決着の猶予切れ         … 締め切りからさらに window。勝った continuo が担当continuo の値を書けずに消えた回である
 //
 // **どちらも記憶に持たない。**同じコメントの列を読んだ機械は同じ答えに行き着く。
 //
@@ -685,7 +750,7 @@ func RoundBids(comments []CommentView, now time.Time, window time.Duration) []Bi
 		if !ok {
 			return bids
 		}
-		// **締め切りからさらに window。**勝ったアカウントが担当者を書くまでの猶予である。
+		// **締め切りからさらに window。**勝った continuo が担当continuo の値を書くまでの猶予である。
 		expiry := deadline.Add(window)
 		if !now.After(expiry) {
 			return bids
@@ -747,18 +812,16 @@ func IsMarked(body string) bool {
 // **足す文に `}` を入れてはならない。**payloadAfterMarker が最初の `{` と
 // **最後の `}`** の間を切り出すので、あとから現れる `}` は JSON の終わりとして読まれる。
 //
-// **散文にはアカウントの名前を出すが、JSON には入らない**（設計 3-77-0）。
-// **issue を開いた人が、投稿者の欄と本文を見比べずに読めるようにするためである。**
-// **continuo はこの散文を識別子として読まない。**ただし `payloadAfterMarker` は
-// **本文の末尾まで走査する**ので、上の `}` の決まりが効く。
+// **散文には continuo の表示名を出す**（issue #369）。continuo はこの散文を識別子として読まない。
+// ただし `payloadAfterMarker` は**本文の末尾まで走査する**ので、上の `}` の決まりが効く。
 //
-// b: 書く入札。**`Author` を埋めてから渡すこと**（散文に差し込む）。
+// b: 書く入札。**`OwnerID` と `Owner` を埋めてから渡すこと**（散文に表示名を差し込む）。
 // window: 入札の締め切りまでの長さ（`tracker.provider.handoff.bid_window_ms`）。
 // **0 以下なら「締め切りを待たない」と書く**（そういう設定にできる）。
 // 戻り値: 印を先頭に置いたコメント本文。
 func FormatBid(b Bid, window time.Duration) string {
 	return config.HandoffBidMarker + "\n" + marshalLine(b) + "\n\n" +
-		i18n.T(i18n.KeyHandoffBidCandidacy, b.Author) + "\n" +
+		i18n.T(i18n.KeyHandoffBidCandidacy, b.Owner) + "\n" +
 		bidDeadlineLine(window) + "\n"
 }
 
@@ -785,11 +848,13 @@ func bidDeadlineLine(window time.Duration) string {
 	return i18n.T(i18n.KeyHandoffBidDeadline, minutes)
 }
 
-// FormatHold は hold のコメントの本文を組み立てる（設計 3-77b）。
+// FormatHold は、入札を経ない hold のコメントの本文を組み立てる（設計 3-77b）。
 //
 // **JSON の下に、人間が読む2行を置く**（released と同じ形。設計 3-77c）。
-// 誰が担当になったのか・なぜその機械なのか・これから何が始まるのかを、
-// issue の上だけで読めるようにする。
+// 誰が担当になったのか・これから何が始まるのかを、issue の上だけで読めるようにする。
+//
+// **入札の説明は書かない**（issue #369 実装レビュー3周目）。人間が担当continuo を選んだ issue に着手するとき・
+// 欄が自分へ戻って書き直すときは、入札をしていない。入札に勝ったときは FormatBidHold を使う。
 //
 // **足す文に `}` を入れてはならない**（FormatBid と同じ理由）。
 //
@@ -797,16 +862,27 @@ func bidDeadlineLine(window time.Duration) string {
 // 戻り値: 印を先頭に置いたコメント本文。
 func FormatHold(h Hold) string {
 	return config.HandoffHoldMarker + "\n" + marshalLine(h) + "\n\n" +
-		i18n.T(i18n.KeyHandoffHoldAssigned, h.Assignee) + "\n" +
+		i18n.T(i18n.KeyHandoffHoldAssigned, h.Owner) + "\n" +
+		holdStartingLine(h.Branch) + "\n"
+}
+
+// FormatBidHold は、入札に勝ったときの hold のコメントの本文を組み立てる（設計 3-77b）。
+//
+// **先頭の印と JSON は FormatHold と同じである。**1行目のあとに、なぜその continuo なのか（入札で決まった）を足す。
+//
+// h: 書く hold。
+// 戻り値: 印を先頭に置いたコメント本文。
+func FormatBidHold(h Hold) string {
+	return config.HandoffHoldMarker + "\n" + marshalLine(h) + "\n\n" +
+		i18n.T(i18n.KeyHandoffHoldAssigned, h.Owner) + i18n.T(i18n.KeyHandoffHoldBidWon) + "\n" +
 		holdStartingLine(h.Branch) + "\n"
 }
 
 // FormatDirectChatHold は、direct chat から作業中の Status へ戻したときの hold のコメントの本文を組み立てる
 // （設計 3-83h の「戻したときに hold を書く」）。
 //
-// **先頭の印と JSON は `FormatHold` と同じである。**`ParseHold` は JSON を読めないと hold として数えず、
-// `LatestHoldFor` は `assignee` で絞り、期限切れで外すときは `branch` を使うので、
-// **JSON を落とすと hold が無いのと同じになる。**
+// **先頭の印と JSON は `FormatHold` と同じである。**`ParseHold` は JSON の `owner_id` を読めないと
+// hold として数えず、期限切れで外すときは `branch` を使うので、**JSON を落とすと hold が無いのと同じになる。**
 // **人間向けの1行目だけが違う。**入札で担当が決まったのではなく、人間が direct chat から戻したためである。
 //
 // **足す文に `}` を入れてはならない**（FormatBid と同じ理由）。
@@ -815,7 +891,7 @@ func FormatHold(h Hold) string {
 // 戻り値: 印を先頭に置いたコメント本文。
 func FormatDirectChatHold(h Hold) string {
 	return config.HandoffHoldMarker + "\n" + marshalLine(h) + "\n\n" +
-		i18n.T(i18n.KeyHandoffHoldDirectChatReturned, h.Assignee) + "\n" +
+		i18n.T(i18n.KeyHandoffHoldDirectChatReturned, h.Owner) + "\n" +
 		holdStartingLine(h.Branch) + "\n"
 }
 
@@ -856,23 +932,16 @@ func marshalLine(v any) string {
 // **JSON を読めないコメントも入札として数えない**（人間が印だけ真似て書いたときに、
 // 使用率0の入札が生まれて必ず勝ってしまう）。
 //
+// **`owner_id` の無い入札は数えない**（issue #369）。前の版の continuo が書いたものと、
+// 人間が印だけ真似て書いたものである。持ち主の分からない入札が勝つと、どの continuo も着手しない。
+//
 // **投稿者の分からないコメントも数えない。**GitHub は削除済みアカウントのコメントに
 // 投稿者を付けない（[internal/tracker/tracker.go](../tracker/tracker.go) の `Comment.Author`）。
-// **数えると、その入札が勝った回は、どの continuo も着手しなくなる**
-// （勝った入札の投稿者が、どの continuo とも一致しない）。
-// **判定スコアがいちばん大きければ、同点にならなくても勝つ。**
-// **同点でも、投稿が早ければ2段目で勝つ。**投稿の時刻まで同じなら3段目で、
-// 空文字はどのログイン名よりも小さいので必ず勝つ。
+// 立場（`author_association`）を確かめる相手がいないためである。
 //
-// **時刻の入っていないコメントも数えない。**これは `host` の欄を消したときに、
-// **その欄の空検査が受け持っていた「本文だけ真似たコメントを数えない」を置き換えたものである。**
-// **回の締め切りは GitHub が付けた投稿時刻（`PostedAt`）から数えるので、この検査では動かせない。**
-// 止められるのは、**中身の無いコメントが判定スコア0の入札として数に入ること**である。
-// continuo は入札に必ず `at` を書くので、
-// **入っていないものは continuo が書いたものではない。**
-// **この検査が無いと、`{}` だけの本文が判定スコア0の入札として通る。**
-// `Deadline` はいちばん古い投稿時刻を起点にするので、
-// **手で印だけ真似たコメント1件で、その回の締め切りが早まる。**
+// **時刻の入っていないコメントも数えない。**continuo は入札に必ず `at` を書くので、
+// **入っていないものは continuo が書いたものではない。**`{}` だけの本文が判定スコア0の入札として通ると、
+// `Deadline` はいちばん古い投稿時刻を起点にするので、その回の締め切りが早まる。
 //
 // body: コメント本文。
 // author: GitHub がそのコメントに付けた投稿者のログイン名。**空なら入札として読まない。**
@@ -892,7 +961,7 @@ func ParseBid(body, author string, postedAt time.Time) (Bid, bool) {
 	if err := json.Unmarshal([]byte(payload), &b); err != nil {
 		return Bid{}, false
 	}
-	if b.At.IsZero() {
+	if b.At.IsZero() || !IsOwnerID(b.OwnerID) {
 		return Bid{}, false
 	}
 	b.Author = login
@@ -901,6 +970,8 @@ func ParseBid(body, author string, postedAt time.Time) (Bid, bool) {
 }
 
 // ParseHold はコメント本文から hold を読む（設計 3-77b）。
+//
+// **`owner_id` の無い hold は数えない**（issue #369。前の版の continuo が書いたもの）。
 //
 // body: コメント本文。
 // 戻り値の1つ目: 読み取った hold。
@@ -912,6 +983,9 @@ func ParseHold(body string) (Hold, bool) {
 	}
 	var h Hold
 	if err := json.Unmarshal([]byte(payload), &h); err != nil {
+		return Hold{}, false
+	}
+	if !IsOwnerID(h.OwnerID) {
 		return Hold{}, false
 	}
 	return h, true

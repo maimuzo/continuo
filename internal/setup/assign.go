@@ -254,8 +254,9 @@ func writeSummary(out io.Writer, a Assignment) {
 // writeAddOptionRemedy は選択肢の足し方を案内する。
 //
 // **「API で足すな」を必ず添える。**この警告が無いと、利用者は `gh project field-create` や
-// `updateProjectV2Field` で足そうとする。選択肢の指定は全件の置き換えとして扱われるので、
-// **設定済みの Status が全部消える。**
+// `updateProjectV2Field` で足そうとする。既存の選択肢の `id` を添えずに渡すと、
+// **設定済みの Status の値が消える。**（`id` を全部渡せば値は残るが、渡し漏れが1件でもあれば消えるので、
+// Status の欄の選択肢は今までどおり人間が画面で足す。）
 //
 // out: 出力先。
 func writeAddOptionRemedy(out io.Writer) {

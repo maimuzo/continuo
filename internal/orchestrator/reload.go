@@ -98,13 +98,6 @@ func (o *Orchestrator) reloadConfig(_ context.Context) {
 	after := config.ExtractReloadable(merged)
 	applied := diffReloadable(*before, after)
 
-	// **案内を「書かない」と決めた記録を捨てる**（`on_assignee_gate` が変わったときだけ）。
-	// **捨てないと、既に止まっている issue には二度と案内が書かれない。**
-	// 再起動なら記録ごと消えて書かれるので、**読み直しが再起動より弱くなる。**
-	if before.OnAssigneeGate != after.OnAssigneeGate {
-		o.forgetGateNoticesOffByConfig()
-	}
-
 	o.reloadable.Store(&after)
 	o.setConfigBaseline(loaded.Config)
 
@@ -152,10 +145,6 @@ func (o *Orchestrator) promptBodyChanged(body string) bool {
 // 戻り値: 変わった項目（名前順）。
 func diffReloadable(before, after config.Reloadable) []string {
 	var out []string
-	if before.OnAssigneeGate != after.OnAssigneeGate {
-		out = append(out, fmt.Sprintf("tracker.provider.handoff.on_assignee_gate: %s → %s",
-			before.OnAssigneeGate, after.OnAssigneeGate))
-	}
 	if !sameStringMap(before.AutomatedStateRewrite, after.AutomatedStateRewrite) {
 		out = append(out, fmt.Sprintf("tracker.automated_state_rewrite: %v → %v",
 			sortedStringMap(before.AutomatedStateRewrite), sortedStringMap(after.AutomatedStateRewrite)))

@@ -3,7 +3,7 @@
   "usecase_name": "人間に判断を渡す",
   "source": {
     "file": "docs/spec/usecases/particular_case/人間に判断を渡す.rucm.md",
-    "rucm_block_sha256": "994ad13054c51c2b097072754410aff9b84ac1c7bd701d34267458da654ea713"
+    "rucm_block_sha256": "a0f2a002b4975a3eb5130c64bf1384d930ffc36b04fbc0e2203734daefe65898"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -44,7 +44,7 @@
           2
         ]
       },
-      "postcondition": "エージェントは継続の指示を受けていない。行き先は issueを1件処理する の切り上げのturnの終わりのとおりで、issue の Status は failure_state の選択肢か、running_state の選択肢のまま run に行き先を待つ印が立っているかである。issue の担当者は自分のままである。"
+      "postcondition": "エージェントは継続の指示を受けていない。行き先は issueを1件処理する の切り上げのturnの終わりのとおりで、issue の Status は failure_state の選択肢か、running_state の選択肢のまま run に行き先を待つ印が立っているかである。issue の担当continuo の欄の値は自分の選択肢のままである。"
     },
     "turnの終わりの書き戻し": {
       "rfs": {
@@ -1029,7 +1029,7 @@
       "id": "P006",
       "terminal": "abort",
       "terminal_flow": "切り上げを終えた",
-      "postcondition": "エージェントは継続の指示を受けていない。行き先は issueを1件処理する の切り上げのturnの終わりのとおりで、issue の Status は failure_state の選択肢か、running_state の選択肢のまま run に行き先を待つ印が立っているかである。issue の担当者は自分のままである。",
+      "postcondition": "エージェントは継続の指示を受けていない。行き先は issueを1件処理する の切り上げのturnの終わりのとおりで、issue の Status は failure_state の選択肢か、running_state の選択肢のまま run に行き先を待つ印が立っているかである。issue の担当continuo の欄の値は自分の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",

@@ -546,7 +546,8 @@ func Test_worktreeとbranchを片付ける_P001_自分が消した1件だけな�
 // 与える情報: worktree を1つ用意したあと、statusline取得の workspace を同じ clone に開き、
 // NoWait の Cleanup を呼ぶ。閉じたあとにもう一度 NoWait の Cleanup を呼ぶ。
 // 成功条件: 1回目は待たずに ErrCloneBusy が返り、`worktree.open`・`worktree.remove` が届かず、
-// worktree も設定ファイルも残ること。引き直しの仕事が TryDo で積まれていること。
+// worktree も設定ファイルも残ること。引き直しの仕事が待つ Do で積まれていないこと
+// （clone のロックを待たずに取れなかった時点で戻る。issue #369）。
 // 閉じたあとの2回目は Removed で返り、worktree が消えること。
 func Test_worktreeとbranchを片付ける_P006_NoWaitの片付けは押さえられたcloneで何も消さずErrCloneBusyを返す(t *testing.T) {
 	l := loop.New(nil)
@@ -558,6 +559,7 @@ func Test_worktreeとbranchを片付ける_P006_NoWaitの片付けは押さえ�
 	fx := &statuslineFixture{managerFixture: cf.managerFixture, Loop: l, Runner: runner}
 
 	ws, openedAt := openStatusline(t, fx, cf.Repo.Dir)
+	callsBefore := len(runner.Calls())
 	busy := asyncResult(func() error {
 		_, err := cf.Manager.Cleanup(context.Background(), forceCleanup(cf.Prepared.Path, true))
 		return err
@@ -575,14 +577,10 @@ func Test_worktreeとbranchを片付ける_P006_NoWaitの片付けは押さえ�
 	if _, err := os.Stat(cf.SettingsPath); err != nil {
 		t.Fatalf("ErrCloneBusy なのに設定ファイルが消えた: %v", err)
 	}
-	sawTry := false
-	for _, c := range runner.Calls() {
-		if c.Try && c.Key != "" && errors.Is(c.Err, loop.ErrBusy) {
-			sawTry = true
+	for _, c := range runner.Calls()[callsBefore:] {
+		if !c.Try && c.Key != "" {
+			t.Fatalf("NoWait の片付けが、押さえを待つ仕事を積んだ: %+v", runner.Calls())
 		}
-	}
-	if !sawTry {
-		t.Fatalf("引き直しの仕事が TryDo で積まれていない: %+v", runner.Calls())
 	}
 
 	if outcome, err := cf.Manager.CloseStatuslineWorkspace(context.Background(), ws); err != nil || outcome != workspace.StatuslineClosed {

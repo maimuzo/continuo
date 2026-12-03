@@ -3,7 +3,7 @@
   "usecase_name": "進捗報告を書く",
   "source": {
     "file": "docs/spec/usecases/particular_case/進捗報告を書く.rucm.md",
-    "rucm_block_sha256": "985e7c5bc646e2be6b1ac1f16894bdaf008d500e246d7b47b080feebd56cc57b"
+    "rucm_block_sha256": "db2b46fe85b2041e3844662c8815ec001022dae6413aaf6f8cd5d0f8ff411d9a"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -17,7 +17,7 @@
           1
         ]
       },
-      "postcondition": "進捗報告のコメントは増えていない。エージェントは push していない。push していない commit は worktree の branch に在る。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。"
+      "postcondition": "進捗報告のコメントは増えていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。"
     },
     "担当を確かめられない": {
       "rfs": {
@@ -53,7 +53,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 1,
-      "statement": "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。"
+      "statement": "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。"
     },
     {
       "id": "BASIC FLOW-2",
@@ -123,21 +123,21 @@
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 3,
-      "statement": "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。"
+      "statement": "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。"
     },
     {
       "id": "別の人が担当になっている-4",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 4,
-      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+      "statement": "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。"
     },
     {
       "id": "別の人が担当になっている-5",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 5,
-      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+      "statement": "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。"
     },
     {
       "id": "別の人が担当になっている-6",
@@ -201,19 +201,19 @@
       "from": "BASIC FLOW-1",
       "to": "BASIC FLOW-2",
       "kind": "true",
-      "condition": "issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-1",
       "to": "別の人が担当になっている-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-1",
       "to": "担当を確かめられない-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-2",
@@ -337,7 +337,7 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",
         "エージェントは VALIDATES THAT いちばん下のコメントが自分の進捗報告である。",
         "エージェントは GitHub に進捗報告の本文を要求する。",
@@ -365,7 +365,7 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",
         "エージェントは VALIDATES THAT いちばん下のコメントが自分の進捗報告である。",
         "エージェントは GitHub に進捗報告の本文を要求する。",
@@ -393,7 +393,7 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",
         "エージェントは VALIDATES THAT いちばん下のコメントが自分の進捗報告である。",
         "CONDITION: NOT いちばん下のコメントが自分の進捗報告である",
@@ -407,7 +407,7 @@
       "id": "P004",
       "terminal": "abort",
       "terminal_flow": "別の人が担当になっている",
-      "postcondition": "進捗報告のコメントは増えていない。エージェントは push していない。push していない commit は worktree の branch に在る。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。",
+      "postcondition": "進捗報告のコメントは増えていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。",
       "node_ids": [
         "BASIC FLOW-1",
         "別の人が担当になっている-1",
@@ -418,13 +418,13 @@
         "別の人が担当になっている-6"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは進捗報告を書かない。",
         "エージェントは手元の変更を commit する。",
-        "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。",
-        "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
-        "システムはカンバンの issue の Status に blocked の遷移先を書く。",
+        "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。",
+        "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。",
+        "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。",
         "ABORT"
       ]
     },
@@ -446,8 +446,8 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは今回の push を見送ると決める。",
         "RESUME STEP 2",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",
@@ -479,8 +479,8 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは今回の push を見送ると決める。",
         "RESUME STEP 2",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",
@@ -512,8 +512,8 @@
         "BASIC FLOW-8"
       ],
       "steps": [
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは今回の push を見送ると決める。",
         "RESUME STEP 2",
         "エージェントは GitHub に issue のいちばん下のコメントを要求する。",

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/maimuzo/continuo/internal/config"
+	"github.com/maimuzo/continuo/internal/handoff"
 	"github.com/maimuzo/continuo/internal/ratelimit"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
@@ -297,4 +298,56 @@ func BlockedScreenSectionForTest(text string, standaloneToolRemedy, omitTrustRem
 // 戻り値: 送る本文。
 func BuildCommentRequestPromptForTest(issueURL, marker string, escClosed bool) string {
 	return buildCommentRequestPrompt(issueURL, marker, escClosed)
+}
+
+// 以下は、担当を手放したあとの released の書き直し待ち（issue #369 実装レビュー1周目）を
+// test/internal/orchestrator から確かめるための入り口である。**本体の振る舞いは変えない。**
+
+// ReleaseOwnValueForTest は releaseOwnValue を呼ぶ（自分から担当を手放す道）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue。
+// reason: released へ書く理由（`handoff.ReleaseReason…`。空でよい）。
+// 戻り値: 手放せたら true。
+func (o *Orchestrator) ReleaseOwnValueForTest(ctx context.Context, issue tracker.Issue, reason string) bool {
+	return o.releaseOwnValue(ctx, issue, "検査で手放しましたが", reason)
+}
+
+// ReleaseStrayHoldForTest は releaseStrayHold を呼ぶ（着手を取りやめた issue に残った自分の hold を終わらせる道）。
+//
+// heldHere: この着手の関門が書いたことにする hold（ゼロ値なら「書いていない」）。
+func (o *Orchestrator) ReleaseStrayHoldForTest(ctx context.Context, issue tracker.Issue, heldHere handoff.Hold) {
+	o.releaseStrayHold(ctx, issue, heldHere)
+}
+
+// ReleasePendingForTest は、その item が released の書き直し待ちかを返す。
+func (o *Orchestrator) ReleasePendingForTest(itemID string) bool {
+	return o.releasePending(itemID)
+}
+
+// NoteReleasedWrittenForTest は、その item へ released を書いた控え（handOverWorktree が書くもの）を置く。
+func (o *Orchestrator) NoteReleasedWrittenForTest(itemID string) {
+	o.noteReleasedWritten(itemID, "", releasedKindHandedOver)
+}
+
+// ReleasedWrittenForTest は、その item へ released を書いた控えがあるかを返す（書き直し待ちは数えない）。
+func (o *Orchestrator) ReleasedWrittenForTest(itemID string) bool {
+	return o.releasedWritten(itemID)
+}
+
+// PostDirectChatHoldForTest は postDirectChatHold を呼ぶ（direct chat から戻したときの hold）。
+func (o *Orchestrator) PostDirectChatHoldForTest(ctx context.Context, issue tracker.Issue) {
+	o.postDirectChatHold(ctx, issue)
+}
+
+// GateHoldOfRunForTest は、その item の run に控えた「着手の関門が書いた hold」を返す
+// （issue #369 実装レビュー4周目。入札に勝って書いた hold も入ることを確かめる）。
+//
+// 戻り値の2つ目: run が登録に在れば true。
+func (o *Orchestrator) GateHoldOfRunForTest(itemID string) (handoff.Hold, bool) {
+	rs, ok := o.lookupRunByID(itemID)
+	if !ok {
+		return handoff.Hold{}, false
+	}
+	return rs.gateHold(), true
 }

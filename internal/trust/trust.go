@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/i18n"
 	"github.com/maimuzo/continuo/internal/workspace"
 )
@@ -75,6 +76,12 @@ type Options struct {
 	//
 	// **テストが実物の `~/.claude.json` を触らないよう、必ず引数で受け取る。**
 	HomeDir string
+	// ClaudeConfigDir は `WORKFLOW.local.md` の `claude.config_dir` の値である（issue #369）。
+	//
+	// **空でなければ、`~/.claude.json` ではなく `<ClaudeConfigDir>/.claude.json` を読み書きする**
+	// （claudedir.ConfigFile。pane の Claude Code はその中の信頼の記録を読む）。空ならいまどおり。
+	// バックアップも、書き換えるファイルと同じディレクトリに置く。
+	ClaudeConfigDir string
 	// Host は接続先ホストである（`tracker.provider.host`。設計 3-86）。空文字なら github.com。
 	//
 	// **ResolveClone が nil のとき、このホストで ghq を引く。**人間へ出す案内にも入れる。
@@ -199,12 +206,12 @@ func Plan(ctx context.Context, opts Options) (*Report, error) {
 	resolveClone, resolveKey, timeout := opts.resolvers()
 
 	report := &Report{
-		ClaudeConfigPath: claudeConfigPath(opts.HomeDir),
+		ClaudeConfigPath: opts.claudeConfigPath(),
 		Entries:          make([]Entry, 0, len(opts.Repositories)),
 	}
 	for _, name := range opts.Repositories {
 		report.Entries = append(report.Entries,
-			inspect(ctx, name, opts.Host, opts.HomeDir, resolveClone, resolveKey, timeout, opts.FetchClone, opts.OnFetch, opts.OnFetched))
+			inspect(ctx, name, opts.Host, opts.claudeConfigPath(), resolveClone, resolveKey, timeout, opts.FetchClone, opts.OnFetch, opts.OnFetched))
 	}
 	return report, nil
 }
@@ -214,7 +221,7 @@ func Plan(ctx context.Context, opts Options) (*Report, error) {
 // ctx: 呼び出しに適用するコンテキスト。
 // name: "owner/repo"。
 // host: 接続先ホスト（人間へ出す `ghq list` の案内に入れる。設計 3-86）。
-// homeDir: `~/.claude.json` を探すホームディレクトリ。
+// configPath: 読む `.claude.json` の絶対パス（Options.claudeConfigPath。issue #369）。
 // resolveClone: clone のパスを引く関数。
 // resolveKey: 信頼を引く鍵を求める関数。
 // timeout: 外部コマンド1回あたりの制限時間。
@@ -222,7 +229,7 @@ func Plan(ctx context.Context, opts Options) (*Report, error) {
 // onFetch: 取りに行く直前に呼ぶ関数。nil なら何もしない。
 // onFetched: 取り終えた直後に呼ぶ関数。nil なら何もしない。
 // 戻り値: 調べた結果。
-func inspect(ctx context.Context, name, host, homeDir string, resolveClone CloneResolver, resolveKey KeyResolver, timeout time.Duration, fetchClone CloneFetcher, onFetch func(string), onFetched func(string)) Entry {
+func inspect(ctx context.Context, name, host, configPath string, resolveClone CloneResolver, resolveKey KeyResolver, timeout time.Duration, fetchClone CloneFetcher, onFetch func(string), onFetched func(string)) Entry {
 	e := Entry{Repository: name}
 
 	owner, repo, ok := strings.Cut(name, "/")
@@ -284,7 +291,7 @@ func inspect(ctx context.Context, name, host, homeDir string, resolveClone Clone
 	// **判定は巡回のループと同じ関数で行う**（internal/workspace）。
 	// ここに別の判定を書くと、`continuo trust` が「登録した」と言ったのに
 	// 巡回のループは「未信頼」と見る、という食い違いが起こりうる。
-	trusted, _, err := workspace.CheckTrustForClonePath(clonePath, homeDir)
+	trusted, _, err := workspace.CheckTrustForClonePath(clonePath, configPath)
 	if err != nil {
 		e.Problem = fmt.Sprintf("いまの信頼の状態を読めませんでした（%v）", err)
 		return e
@@ -356,7 +363,7 @@ func Apply(ctx context.Context, opts Options, report *Report) (*ApplyResult, err
 	if !filepath.IsAbs(opts.HomeDir) {
 		return nil, i18n.Errorf(i18n.KeyTrustOptionsHomeDirNotAbsolute, opts.HomeDir)
 	}
-	path := claudeConfigPath(opts.HomeDir)
+	path := opts.claudeConfigPath()
 	result := &ApplyResult{ClaudeConfigPath: path}
 
 	var targets []Change
@@ -378,6 +385,11 @@ func Apply(ctx context.Context, opts Options, report *Report) (*ApplyResult, err
 	// 起動中の Claude Code のセッションが書き戻している可能性がある。
 	original, info, err := readClaudeConfig(path)
 	if err != nil {
+		// **`claude.config_dir` を書いていて無いなら、その設定ディレクトリのアカウントにまだログインしていない**
+		// （issue #369）。使う前の手順を添える（ErrNoClaudeConfig は errors.Is で辿れるまま）。
+		if opts.ClaudeConfigDir != "" && errors.Is(err, ErrNoClaudeConfig) {
+			return result, i18n.Errorf(i18n.KeyTrustApplyConfigDirNotLoggedIn, err, claudedir.LoginSteps(opts.ClaudeConfigDir))
+		}
 		return result, err
 	}
 
@@ -424,7 +436,9 @@ func Apply(ctx context.Context, opts Options, report *Report) (*ApplyResult, err
 		updated = append(updated, '\n')
 	}
 
-	backupPath, err := writeBackup(opts.HomeDir, path, original, info.Mode().Perm(), opts.now())
+	// **バックアップは書き換えるファイルと同じディレクトリに置く**（issue #369。`claude.config_dir` を書いた
+	// continuo では設定ディレクトリの中。書かなければいまどおりホーム）。
+	backupPath, err := writeBackup(filepath.Dir(path), path, original, info.Mode().Perm(), opts.now())
 	if err != nil {
 		return result, err
 	}
@@ -445,7 +459,7 @@ func Apply(ctx context.Context, opts Options, report *Report) (*ApplyResult, err
 				fmt.Sprintf("%s: clone のパスが分からないので、書き込んだあとの確認ができませんでした", c.Repository))
 			continue
 		}
-		trusted, reason, err := workspace.CheckTrustForClonePath(clonePath, opts.HomeDir)
+		trusted, reason, err := workspace.CheckTrustForClonePath(clonePath, path)
 		switch {
 		case err != nil:
 			result.VerifyProblems = append(result.VerifyProblems,
@@ -573,15 +587,15 @@ func readClaudeConfig(path string) ([]byte, fs.FileInfo, error) {
 // **元のファイルと同じ権限で作る。**このファイルには認証情報を含む全設定が入っている
 // ので、既定の 0644 で置いてはならない。
 //
-// homeDir: バックアップを置くディレクトリ。
+// dir: バックアップを置くディレクトリ（書き換えるファイルと同じディレクトリ）。
 // path: 元のファイルのパス（エラー文に使う）。
 // original: 書き換える前の中身。
 // perm: 元のファイルの権限。
 // now: バックアップの名前に使う時刻。
 // 戻り値の1つ目: 作ったバックアップの絶対パス。
 // 戻り値の2つ目: 書けなかった場合のエラー。
-func writeBackup(homeDir, path string, original []byte, perm fs.FileMode, now time.Time) (string, error) {
-	backupPath := filepath.Join(homeDir, BackupPrefix+now.Format(time.RFC3339))
+func writeBackup(dir, path string, original []byte, perm fs.FileMode, now time.Time) (string, error) {
+	backupPath := filepath.Join(dir, BackupPrefix+now.Format(time.RFC3339))
 	// O_EXCL で「無いときだけ作る」。同じ名前のバックアップを黙って潰さない。
 	f, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -643,12 +657,17 @@ func replaceFile(path string, data []byte, perm fs.FileMode) error {
 	return nil
 }
 
-// claudeConfigPath は `~/.claude.json` の絶対パスを組み立てる。
+// claudeConfigPath は読み書きする `.claude.json` の絶対パスを組み立てる（issue #369）。
 //
-// homeDir: ホームディレクトリの絶対パス。
-// 戻り値: `~/.claude.json` の絶対パス。
-func claudeConfigPath(homeDir string) string {
-	return filepath.Join(homeDir, workspace.ClaudeConfigFileName)
+// **`ClaudeConfigDir` が空でなければ `<ClaudeConfigDir>/.claude.json`、空なら `<HomeDir>/.claude.json`**
+// （claudedir.ConfigFile と同じ決め方。HomeDir は Plan と Apply が絶対パスであることを確かめてある）。
+//
+// 戻り値: `.claude.json` の絶対パス。
+func (o Options) claudeConfigPath() string {
+	if o.ClaudeConfigDir != "" {
+		return filepath.Join(o.ClaudeConfigDir, claudedir.ConfigFileName)
+	}
+	return filepath.Join(o.HomeDir, workspace.ClaudeConfigFileName)
 }
 
 // resolvers は Options のうち、差し替え可能なものの既定値を埋めて返す。

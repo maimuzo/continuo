@@ -9,12 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/workspace"
 	"github.com/maimuzo/continuo/test/testlang"
 )
@@ -23,12 +26,18 @@ import (
 type daemonEnv struct {
 	// Root は一時ディレクトリの根である（socket のパスを短く保つため浅くする）。
 	Root string
-	// RuntimeDir は実行時ディレクトリである（socket・逃がし先・ロックファイルの置き場所）。
+	// RuntimeDir は CONTINUO_RUNTIME_DIR に渡す socket の置き場所である（その下に `<ULID>/` の段が入る。issue #369）。
 	RuntimeDir string
+	// SocketDir は `<RuntimeDir>/<ULID>` である（hooks.sock と sl.sock の置き場所）。
+	SocketDir string
+	// StateDir は WORKFLOW.md の隣の `.continuo_state/` である（ロック・逃がし先・quota.json などの置き場所）。
+	StateDir string
 	// SocketPath は hook を受ける socket の絶対パスである。
 	SocketPath string
-	// WorktreeRoot は worktree の置き場所である。
+	// WorktreeRoot は worktree の置き場所である（`workspace.root`。worktree はその下の `<ULID>/` に置かれる。issue #369）。
 	WorktreeRoot string
+	// ULID は先に作った state.json の continuo の ULID である。
+	ULID string
 	// RepoDir は本物の git の clone である。
 	RepoDir string
 	// Herdr はテスト用herdr mock である。
@@ -62,7 +71,9 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	t.Helper()
 
 	// **socket のパスを短く保つ**（macOS の Unix domain socket の上限は103バイト）。
-	root, err := os.MkdirTemp("", "cd")
+	// **`/tmp` の下に作る。**socket は `<置き場所>/<ULID>/hooks.sock` になり27バイト伸びたので（issue #369）、
+	// macOS の既定の TMPDIR（`/var/folders/…`）の下では上限を超える。
+	root, err := os.MkdirTemp("/tmp", "cd")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
@@ -103,11 +114,28 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	writeTrustFile(t, home, repoDir)
 
 	worktreeRoot := filepath.Join(root, "wt")
+	// **ULID は先に決めておく**（socket の置き場所 `<RuntimeDir>/<ULID>/` をテストが知るため）。
+	// 常駐はこの state.json をそのまま読む（同じ場所なので照合を通る）。
+	paths, err := instance.PathsFor(root)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
+	}
+	if err := paths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	st, err := instance.LoadOrCreateState(paths, worktreeRoot, ".continuo.json")
+	if err != nil {
+		t.Fatalf("state.json を作れません: %v", err)
+	}
+	socketDir := filepath.Join(runtimeDir, st.ContinuoID)
 	env := &daemonEnv{
 		Root:         root,
 		RuntimeDir:   runtimeDir,
-		SocketPath:   filepath.Join(runtimeDir, "hooks.sock"),
+		SocketDir:    socketDir,
+		StateDir:     paths.StateDir(),
+		SocketPath:   filepath.Join(socketDir, "hooks.sock"),
 		WorktreeRoot: worktreeRoot,
+		ULID:         st.ContinuoID,
 		RepoDir:      repoDir,
 		Herdr:        fh,
 		Binary:       buildBinary(t, root),
@@ -194,7 +222,8 @@ func (e *daemonEnv) prepareRun(t *testing.T, number int, workspaceID, sessionUUI
 
 	branch := fmt.Sprintf("continuo/octocat/hello-world/%d", number)
 	slug := strings.ReplaceAll(branch, "/", "-")
-	path := filepath.Join(e.WorktreeRoot, "github.com", "octocat", "hello-world", slug)
+	// **常駐は `<workspace.root>/<ULID>/` の下だけを自分の worktree として扱う**（issue #369）。
+	path := filepath.Join(e.WorktreeRoot, e.ULID, "github.com", "octocat", "hello-world", slug)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatalf("worktree の置き場所を作れません: %v", err)
 	}
@@ -598,5 +627,76 @@ func TestDaemon_接続先がGHEで起動時にカンバンを読めなければd
 				t.Errorf("版（3.20 以上）の案内の有無が違う: got %v, want %v\n%s", got, tc.wantVersion, logs.String())
 			}
 		})
+	}
+}
+
+// formatVerb は書式文字列の中の動詞（`%s`・`%[2]v`・`%w` など）である。
+var formatVerb = regexp.MustCompile(`%(\[\d+\])?[a-zA-Z]`)
+
+// containsMessageOf は、out に keys のどれかの文面が含まれるかを返す（どの言語で出ていてもよい）。
+//
+// **書式の動詞と改行で区切った、いちばん長い固定の部分で探す。**子プロセスの言語は検査のプロセスと違いうるので、
+// 使える言語の全部を当てる。
+func containsMessageOf(out string, keys ...i18n.Key) bool {
+	for _, lang := range i18n.Available() {
+		cat, ok := i18n.CatalogOf(lang)
+		if !ok {
+			continue
+		}
+		for _, k := range keys {
+			pattern, _, ok := cat.Lookup(k)
+			if !ok {
+				continue
+			}
+			longest := ""
+			// **改行でも区切る。**ログは1行に畳まれ、改行は `\n` の2文字で出る。
+			for _, chunk := range formatVerb.Split(pattern, -1) {
+				for _, part := range strings.Split(chunk, "\n") {
+					if len(part) > len(longest) {
+						longest = part
+					}
+				}
+			}
+			if longest != "" && strings.Contains(out, longest) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 目的: 担当continuo の欄を GitHub が書かせないとき、復元へ進む前に起動を止めることを確かめる（issue #369 実装レビュー1周目 MEDIUM）。
+//
+// 復元は担当continuo の欄の値で引き継ぐかを決める。欄と自分の選択肢を用意する前に復元すると、
+// 消えた自分の選択肢を立て直す前の値で、自分の担当の run を他の continuo のものと取り違える。
+//
+// 与える情報: 担当continuo の欄がまだ無く、欄の作成と選択肢の書き込みを断る偽の GitHub。引き継ぐ候補の worktree が1件ある。
+// 成功条件: 終了コード 1 で止まり、出力に欄の用意に失敗した文面が出て、herdr の pane.list（復元の段4）が1回も呼ばれず、worktree が残ること。
+func TestDaemon_担当continuoの欄を書けなければ復元の前に起動を止める(t *testing.T) {
+	env := newDaemonEnv(t)
+	env.GitHub = newFakeGitHub(t, "octocat", env.Timeline, &boardItem{
+		ItemID: "PVTI_item188", NodeID: "I_188", Number: 188, State: "In Progress",
+	})
+	env.GitHub.assignee.RefuseWrites = true
+	path := env.prepareRun(t, 188, "w188", "00000000-0000-4000-8000-000000000188")
+
+	cmd, logs := env.start(t)
+	code, finished := waitProcess(context.Background(), cmd, 30*time.Second)
+	if !finished {
+		t.Fatalf("欄を書けないのに終了しなかった\n%s", logs.String())
+	}
+	if code != 1 {
+		t.Fatalf("終了コードが 1 ではない: got %d\n%s", code, logs.String())
+	}
+	// **欄の用意に失敗した文面そのもので確かめる**（欄の名前だけだと、ほかの WARN や INFO でも通る）。
+	if !containsMessageOf(logs.String(),
+		i18n.KeyOrchestratorAssigneeFieldWriteRefused, i18n.KeyOrchestratorAssigneeFieldPrepareFailed) {
+		t.Errorf("出力に欄の用意に失敗した文面が無い:\n%s", logs.String())
+	}
+	if n := env.Herdr.CountMethod("pane.list"); n != 0 {
+		t.Fatalf("欄を書けないのに復元へ進んだ（pane.list を %d 回呼んだ）\n%s", n, logs.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("起動を止めたのに worktree を消した: %v", err)
 	}
 }

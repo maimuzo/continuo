@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
 
@@ -15,36 +14,30 @@ import (
 type GateReason string
 
 const (
-	// GateReasonHumanAssigned は、continuo が付けたのではない担当者が1人付いていることを表す。
-	GateReasonHumanAssigned GateReason = "human_assigned"
-	// GateReasonManyAssignees は、担当者が2人以上付いていて、
-	// そこに gh の持ち主が混じっていないことを表す。
-	GateReasonManyAssignees GateReason = "many_assignees"
-	// GateReasonManyAssigneesWithSelf は、担当者が2人以上付いていて、
-	// そこに gh の持ち主が混じっていることを表す（設計 8-3）。
+	// GateReasonForeignOption は、担当continuo の値が continuo の選択肢ではない
+	// （名前が ULID でも `_<ULID>` で終わるものでもない）ことを表す（issue #369）。
 	//
-	// **この理由では issue へ1バイトも書かない。**「人間が2人」と
-	// 「人間1人＋別の機械が hold を持っている」を、この分岐は区別できないためである。
-	// **だから案内の印も持たない。**ダッシュボードにだけ出す。
-	GateReasonManyAssigneesWithSelf GateReason = "many_assignees_with_self"
+	// **人間が画面で足した選択肢を選んだときに起きる。**どの continuo の担当とも読めないので、
+	// どの continuo も触らない。値を空にするか、処理させたい continuo の選択肢を選べば動く。
+	GateReasonForeignOption GateReason = "foreign_option"
+	// GateReasonDuplicateField は、担当continuo という名前の欄が2つあり、この issue の値が continuo の使わない
+	// （作られたのが新しい）欄にしか入っていないことを表す（issue #369 実装レビュー3周目）。
+	//
+	// **GateReasonForeignOption と分ける。**値を空にしても解消しない（使う欄の値はもう空のことがある）。
+	// 直すには、もう1つの欄を消すか名前を変える。
+	GateReasonDuplicateField GateReason = "duplicate_field"
 )
 
 // GateNoticeSkip は、案内を書かないと決めた理由である（issue #134 / #140）。
 type GateNoticeSkip string
 
 const (
-	// GateNoticeOffByConfig は `on_assignee_gate: warn_only` で切ってあることを表す。
-	GateNoticeOffByConfig GateNoticeSkip = "off_by_config"
 	// GateNoticeTooManyComments は、手元のコメントが取得の上限で切れていて、
 	// 前の起動で書いたかどうかを確かめられなかったことを表す（設計 7）。
 	GateNoticeTooManyComments GateNoticeSkip = "too_many_comments"
-	// GateNoticeUnclearOwner は、担当者に gh の持ち主が混じっていて、
-	// 「人間が2人」と「人間1人＋別の機械が hold を持っている」を
-	// 切り分けられなかったことを表す（設計 8-3）。
-	GateNoticeUnclearOwner GateNoticeSkip = "unclear_owner"
 	// GateNoticeNoBody は、その理由に issue へ書く本文が用意されていないことを表す。
 	//
-	// **いまの3つの理由では立たない。**理由を1つ足して本文を書き忘れたときにだけ立つ。
+	// **いまの理由では立たない。**理由を1つ足して本文を書き忘れたときにだけ立つ。
 	// **黙って既定の本文を投稿しない。**書いたコメントを消す手段が無いので、
 	// 中身の無い案内を1件残すより、画面に「本文が無い」と出すほうがよい。
 	GateNoticeNoBody GateNoticeSkip = "no_body"
@@ -63,7 +56,7 @@ func gateNoticeMarker(reason GateReason) string {
 
 // noticeMinCount は、案内を書くまでに同じ理由で止めた回数である（設計 3-68）。
 //
-// **1回目では書かない。**人間が担当者を付け替えている最中の1巡回で書くと、
+// **1回目では書かない。**人間が担当continuo を選び直している最中の1巡回で書くと、
 // 数秒で解消する状態に永久に残るコメントを1件足すことになる。
 const noticeMinCount = 3
 
@@ -79,7 +72,6 @@ const noticeMinAge = 60 * time.Second
 // **NoticedAt と Skip が同時に入ることは無い。**どちらかが入っていれば noteGate は偽を返す。
 type gateNotice struct {
 	// NoticedAt は issue へ案内を書いた時刻である。ゼロ値ならまだ書いていない。
-	// **`warn_only` では立てない**（設計 7）。立てると「書いた」と読める。
 	NoticedAt time.Time
 	// Skip は、案内を書かないと決めた理由である。空なら「まだ書いていない」。
 	Skip GateNoticeSkip
@@ -113,9 +105,9 @@ type gateNote struct {
 	URL string
 	// Reason は、最後に止めたときの理由の種類である。
 	Reason GateReason
-	// Assignees は担当者のログイン名である。**巡回のたびに写し直す。**
+	// Values は担当continuo の値（選択肢の名前）である。**巡回のたびに写し直す。**
 	// **コメントには書かない**（設計 8-1）。ダッシュボードだけが出す。
-	Assignees []string
+	Values []string
 	// Count は、**いまの Reason で**止めた回数である（案内を書く条件に使う。設計 3-68）。
 	// **理由が変わったら1へ戻す**（設計 6-5）。
 	Count int
@@ -128,7 +120,7 @@ type gateNote struct {
 	//
 	// **理由が変わっても消さない。**案内は `<!-- continuo:gated:<理由> -->` の印を持つので、
 	// 「1回だけ」は理由ごとに数える。
-	// **理由が変わるたびに消すと、担当者を2人と1人で往復させただけで同じ案内が積まれる。**
+	// **理由が変わるたびに消すと、理由を往復させただけで同じ案内が積まれる。**
 	// **逆に issue ごとに1つしか持たないと、先に書いたほうの理由が、もう一方の案内を永久に塞ぐ。**
 	notices map[GateReason]gateNotice
 }
@@ -141,9 +133,9 @@ type gateNote struct {
 //
 // issue: 止めた issue。
 // reason: 止めた理由の種類。
-// assignees: いま付いている担当者のログイン名。
+// values: いまの担当continuo の値（選択肢の名前）。
 // 戻り値: 案内をまだ書いておらず、書く条件（noticeMinCount / noticeMinAge）を満たしていれば true。
-func (o *Orchestrator) noteGate(issue tracker.Issue, reason GateReason, assignees []string) bool {
+func (o *Orchestrator) noteGate(issue tracker.Issue, reason GateReason, values []string) bool {
 	now := o.now()
 	url := ""
 	if issue.URL != nil {
@@ -166,7 +158,7 @@ func (o *Orchestrator) noteGate(issue tracker.Issue, reason GateReason, assignee
 	n.URL = url
 	// **受け取ったスライスをそのまま持たない**（設計 10）。
 	// `o.mu` の外に出たスライスへ書き込むと、ダッシュボードが読んでいる最中の値が変わる。
-	n.Assignees = append([]string(nil), assignees...)
+	n.Values = append([]string(nil), values...)
 	n.LastSeenAt = now
 	if n.Reason != reason || n.Count == 0 {
 		// **理由が変わった。**この理由自体が3巡回と60秒持ちこたえてから案内する（設計 6-5）。
@@ -212,34 +204,7 @@ func (o *Orchestrator) clearGate(issueID string) {
 	n.Reason = ""
 	n.Count = 0
 	n.FirstSeenAt = time.Time{}
-	n.Assignees = nil
-}
-
-// forgetGateNoticesOffByConfig は、「設定で書かないと決めた」記録だけを捨てる（設計 3-24）。
-//
-// **`tracker.provider.handoff.on_assignee_gate` を読み直しで戻したときに呼ぶ。**
-//
-// **捨てる理由は、ダッシュボードに文言として出ているからである。**
-// `internal/server/view.go` が `GateNoticeOffByConfig` を「設定で書きません」という表示に変える。
-// **捨てないと、`warn_and_comment` へ戻したあとも、いまは嘘になった説明を画面が出し続ける。**
-// **併せて、`warn_only` のあいだに止まっていた issue へ案内が書かれるようになる。**
-//
-// **「読み直しが再起動より弱い」だけでは、この関数の理由にならない。**同じ弱さは
-// 書き戻しの回数（`runState` の `automatedRewrites`）にもあり、そちらは直していない。
-// **違いは、こちらだけが画面に出ていることである。**
-//
-// **`NoticedAt` が入っている記録は捨てない。**捨てると、同じ本文の案内の2件目が issue へ書かれる。
-// **書いたコメントを消す手段は無い。**
-func (o *Orchestrator) forgetGateNoticesOffByConfig() {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for _, n := range o.gated {
-		for reason, notice := range n.notices {
-			if notice.Skip == GateNoticeOffByConfig {
-				delete(n.notices, reason)
-			}
-		}
-	}
+	n.Values = nil
 }
 
 // markGateNoticed は、issue に既に案内があったことを記録する。**投稿はしない。**
@@ -280,9 +245,6 @@ func (o *Orchestrator) markGateNoticeSkipped(issueID string, reason GateReason, 
 
 // postGateNotice は、案内を issue へ1回だけ書く（設計 3-68）。
 //
-// **設定を先に見る。**`warn_only` のときは NoticedAt を立てない。
-// 立てると「issue へ書いた」と読める印が付き、ダッシュボードから
-// 「書いていない」ことが読めなくなる。代わりに Skip へ "off_by_config" を入れる。
 // **投稿に失敗しても NoticedAt は残す**（設計 8-2）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
@@ -290,17 +252,9 @@ func (o *Orchestrator) markGateNoticeSkipped(issueID string, reason GateReason, 
 // nodeID: 下敷きの GitHub issue のノード ID。
 // reason: 止めた理由の種類。
 func (o *Orchestrator) postGateNotice(ctx context.Context, issue tracker.Issue, nodeID string, reason GateReason) {
-	// **この値は走行中に読み直せる**（設計 3-24）。`o.cfg` から読んではならない。
-	if o.reloadableConfig().OnAssigneeGate == config.OnAssigneeGateWarnOnly {
-		o.logger.Info("着手できずに止まっていますが、設定で issue へは書きません",
-			"identifier", issue.Identifier, "理由", string(reason),
-			"on_assignee_gate", config.OnAssigneeGateWarnOnly)
-		o.markGateNoticeSkipped(issue.ID, reason, GateNoticeOffByConfig)
-		return
-	}
+	// **`tracker.provider.handoff.on_assignee_gate` は消した**（issue #369）。いつも書く。
 	body := buildGatedComment(reason)
 	if body == "" {
-		// **本文を持たない理由がある**（`many_assignees_with_self`。設計 8-3）。
 		// **空の本文を投稿しない。**ここへ来るのは呼び出し側の間違いなので、名指しで残す。
 		o.logger.Warn("この理由には issue へ書く本文がありません（案内は書きません）",
 			"identifier", issue.Identifier, "理由", string(reason))
@@ -400,8 +354,8 @@ type GateView struct {
 	URL string
 	// Reason は止めた理由の種類である。**文言に直すのは internal/server である。**
 	Reason GateReason
-	// Assignees は担当者のログイン名である。**新しいスライスへ写したものである。**
-	Assignees []string
+	// Values は担当continuo の値（選択肢の名前）である。**新しいスライスへ写したものである。**
+	Values []string
 	// Since は最初にこの理由で止めた時刻である。
 	Since time.Time
 	// Noticed は、**いまの Reason について** issue へ案内を書き終えているかである
@@ -435,7 +389,7 @@ func (o *Orchestrator) GateViews() []GateView {
 			URL:        n.URL,
 			Reason:     n.Reason,
 			// **スライスは写し直す。**構造体の代入ではヘッダしか写らない（設計 10）。
-			Assignees:    append([]string(nil), n.Assignees...),
+			Values:       append([]string(nil), n.Values...),
 			Since:        n.FirstSeenAt,
 			Noticed:      !notice.NoticedAt.IsZero(),
 			NoticeSkip:   notice.Skip,

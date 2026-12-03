@@ -3,12 +3,12 @@
   "usecase_name": "夜に機械を落として翌朝に担当を続ける",
   "source": {
     "file": "docs/spec/usecases/scenario/夜に機械を落として翌朝に担当を続ける.rucm.md",
-    "rucm_block_sha256": "782169552c106995f8523acba3b779055572013e7d6214caa57b2918996273df"
+    "rucm_block_sha256": "d3cc311b167c537edb623cf7edaa6857062cf56444432c1f8e64cbba5d78a2e3"
   },
   "root": "BASIC FLOW-1",
   "flows": {
     "BASIC FLOW": {
-      "postcondition": "担当者は夜の前と同じこの機械の投稿者1人である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。"
+      "postcondition": "担当continuo の欄の値は夜の前と同じこの continuo の選択肢である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。"
     },
     "会話の記録が無い": {
       "rfs": {
@@ -17,10 +17,10 @@
           10
         ]
       },
-      "postcondition": "担当者は夜の前と同じこの機械の投稿者1人である。issue に入札の印のコメントは1件も増えていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は前の日の会話を引き継いでいない。"
+      "postcondition": "担当continuo の欄の値は夜の前と同じこの continuo の選択肢である。issue に入札の印のコメントは1件も増えていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は前の日の会話を引き継いでいない。"
     },
     "期限をまたぐ": {
-      "when": "電源が落ちているあいだに担当者の最後の進捗報告から idle_timeout_ms を過ぎた場合",
+      "when": "電源が落ちているあいだにいちばん新しい hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎた場合",
       "branch_from": [
         {
           "flow": "BASIC FLOW",
@@ -29,7 +29,7 @@
           ]
         }
       ],
-      "postcondition": "担当者はほかの機械の投稿者である。issue に released の印が先頭に付いたコメントが1件ある。branch の名前は夜の前と同じである。push した commit は残っている。push していない commit はこの機械の worktree に残っている。ほかの機械は push していない commit を読めない。この機械は branch へ1バイトも push していない。この機械は issue にコメントを1件も書いていない。会話の文脈は引き継がれていない。"
+      "postcondition": "担当continuo の欄の値はほかの continuo の選択肢である。issue に released の印が先頭に付いたコメントが1件ある。branch の名前は夜の前と同じである。push した commit は残っている。push していない commit はこの機械の worktree に残っている。ほかの機械は push していない commit を読めない。この機械は branch へ1バイトも push していない。この機械は issue にコメントを1件も書いていない。会話の文脈は引き継がれていない。"
     },
     "朝にマージンを切っている": {
       "when": "最初の巡回で、使える値でマージンを切っているか Claude Code が動けず、行き先が Blocked であるか、行き先が担当を外すで Claude Code が動けない場合",
@@ -41,7 +41,7 @@
           ]
         }
       ],
-      "postcondition": "Claude Code は起動していない。workspace_hooks の after_run は走っていない。前の日の worktree は残っている。push していない commit はこの機械の worktree に残っている。行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。行き先が担当を外すだった場合は、担当者からこの機械の投稿者が外れていて、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、issue の Status は running_state の選択肢のままである。"
+      "postcondition": "Claude Code は起動していない。workspace_hooks の after_run は走っていない。前の日の worktree は残っている。push していない commit はこの機械の worktree に残っている。行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。行き先が担当を外すだった場合は、担当continuo の欄が空になっていて、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、issue の Status は running_state の選択肢のままである。"
     }
   },
   "nodes": [
@@ -64,7 +64,7 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "ほかの機械は夜のあいだ、担当者がほかの機械の投稿者ではなく hold の印のコメントが1件以上あり担当者の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。"
+      "statement": "ほかの機械は夜のあいだ、欄の値がいちばん新しい hold の持ち主（この continuo）の選択肢で、その hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。"
     },
     {
       "id": "BASIC FLOW-4",
@@ -157,7 +157,7 @@
       "type": "action",
       "flow": "期限をまたぐ",
       "step": 1,
-      "statement": "ほかの機械は担当者を issue から外す。"
+      "statement": "ほかの機械は担当continuo の欄を空にする。"
     },
     {
       "id": "期限をまたぐ-2",
@@ -178,7 +178,7 @@
       "type": "action",
       "flow": "期限をまたぐ",
       "step": 4,
-      "statement": "ほかの機械は入札の締め切りを過ぎた巡回で、入札に勝った機械の投稿者を担当者に加える。"
+      "statement": "ほかの機械は入札の締め切りを過ぎた巡回で、担当continuo の欄を入札に勝った continuo の表示名にする。"
     },
     {
       "id": "期限をまたぐ-5",
@@ -221,7 +221,7 @@
       "type": "action",
       "flow": "期限をまたぐ",
       "step": 10,
-      "statement": "システムは最初の巡回で、担当者がほかの機械の投稿者であることを読む。"
+      "statement": "システムは最初の巡回で、担当continuo の欄の値がほかの continuo の選択肢であることを読む。"
     },
     {
       "id": "期限をまたぐ-11",
@@ -256,7 +256,7 @@
       "type": "action",
       "flow": "朝にマージンを切っている",
       "step": 2,
-      "statement": "システムは行き先のとおりに、issue の Status を failure_state の選択肢へ戻すか、issue の担当者からこの機械の投稿者を外す。"
+      "statement": "システムは行き先のとおりに、issue の Status を failure_state の選択肢へ戻すか、issue の担当continuo の欄を空にする。"
     },
     {
       "id": "朝にマージンを切っている-3",
@@ -293,7 +293,7 @@
       "from": "BASIC FLOW-3",
       "to": "期限をまたぐ-1",
       "kind": "global",
-      "condition": "電源が落ちているあいだに担当者の最後の進捗報告から idle_timeout_ms を過ぎた場合"
+      "condition": "電源が落ちているあいだにいちばん新しい hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎた場合"
     },
     {
       "from": "BASIC FLOW-4",
@@ -444,7 +444,7 @@
       "id": "P001",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "担当者は夜の前と同じこの機械の投稿者1人である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。",
+      "postcondition": "担当continuo の欄の値は夜の前と同じこの continuo の選択肢である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -462,7 +462,7 @@
       "steps": [
         "利用者は就業時間の終わりにシステムへ continuo の停止を要求する。",
         "利用者は機械の電源を落とす。",
-        "ほかの機械は夜のあいだ、担当者がほかの機械の投稿者ではなく hold の印のコメントが1件以上あり担当者の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
+        "ほかの機械は夜のあいだ、欄の値がいちばん新しい hold の持ち主（この continuo）の選択肢で、その hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
         "利用者は翌朝に同じ機械の電源を入れる。",
         "利用者はシステムに continuo の常駐の開始を要求する。",
         "INCLUDE USE CASE 再起動して実行中のissueを引き継ぐ",
@@ -478,7 +478,7 @@
       "id": "P002",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "担当者は夜の前と同じこの機械の投稿者1人である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。",
+      "postcondition": "担当continuo の欄の値は夜の前と同じこの continuo の選択肢である。issue に入札の印のコメントは1件も増えていない。hold の印のコメントは1件も増えていない。released の印のコメントは1件も増えていない。システムは Status を動かした記録のコメントを書いていない。worktree は夜の前と同じ場所に残っている。branch の名前は夜の前と同じである。issue の Status は running_state の選択肢のままである。Claude Code は、身元ファイルのセッション UUID の会話の記録が在れば、前の日の会話の続きで動いている。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -498,7 +498,7 @@
       "steps": [
         "利用者は就業時間の終わりにシステムへ continuo の停止を要求する。",
         "利用者は機械の電源を落とす。",
-        "ほかの機械は夜のあいだ、担当者がほかの機械の投稿者ではなく hold の印のコメントが1件以上あり担当者の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
+        "ほかの機械は夜のあいだ、欄の値がいちばん新しい hold の持ち主（この continuo）の選択肢で、その hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
         "利用者は翌朝に同じ機械の電源を入れる。",
         "利用者はシステムに continuo の常駐の開始を要求する。",
         "INCLUDE USE CASE 再起動して実行中のissueを引き継ぐ",
@@ -517,7 +517,7 @@
       "id": "P003",
       "terminal": "abort",
       "terminal_flow": "朝にマージンを切っている",
-      "postcondition": "Claude Code は起動していない。workspace_hooks の after_run は走っていない。前の日の worktree は残っている。push していない commit はこの機械の worktree に残っている。行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。行き先が担当を外すだった場合は、担当者からこの機械の投稿者が外れていて、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、issue の Status は running_state の選択肢のままである。",
+      "postcondition": "Claude Code は起動していない。workspace_hooks の after_run は走っていない。前の日の worktree は残っている。push していない commit はこの機械の worktree に残っている。行き先が Blocked だった場合は、issue の Status は failure_state の選択肢であり、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。行き先が担当を外すだった場合は、担当continuo の欄が空になっていて、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、issue の Status は running_state の選択肢のままである。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -534,14 +534,14 @@
       "steps": [
         "利用者は就業時間の終わりにシステムへ continuo の停止を要求する。",
         "利用者は機械の電源を落とす。",
-        "ほかの機械は夜のあいだ、担当者がほかの機械の投稿者ではなく hold の印のコメントが1件以上あり担当者の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
+        "ほかの機械は夜のあいだ、欄の値がいちばん新しい hold の持ち主（この continuo）の選択肢で、その hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
         "利用者は翌朝に同じ機械の電源を入れる。",
         "利用者はシステムに continuo の常駐の開始を要求する。",
         "INCLUDE USE CASE 再起動して実行中のissueを引き継ぐ",
         "INCLUDE USE CASE issueの担当を入札で決める",
         "CONDITION: 最初の巡回で、使える値でマージンを切っているか Claude Code が動けず、行き先が Blocked であるか、行き先が担当を外すで Claude Code が動けない場合",
         "システムは Claude Code を起動しない。",
-        "システムは行き先のとおりに、issue の Status を failure_state の選択肢へ戻すか、issue の担当者からこの機械の投稿者を外す。",
+        "システムは行き先のとおりに、issue の Status を failure_state の選択肢へ戻すか、issue の担当continuo の欄を空にする。",
         "システムは前の日の worktree を消さずに残す。",
         "ABORT"
       ]
@@ -550,7 +550,7 @@
       "id": "P004",
       "terminal": "abort",
       "terminal_flow": "期限をまたぐ",
-      "postcondition": "担当者はほかの機械の投稿者である。issue に released の印が先頭に付いたコメントが1件ある。branch の名前は夜の前と同じである。push した commit は残っている。push していない commit はこの機械の worktree に残っている。ほかの機械は push していない commit を読めない。この機械は branch へ1バイトも push していない。この機械は issue にコメントを1件も書いていない。会話の文脈は引き継がれていない。",
+      "postcondition": "担当continuo の欄の値はほかの continuo の選択肢である。issue に released の印が先頭に付いたコメントが1件ある。branch の名前は夜の前と同じである。push した commit は残っている。push していない commit はこの機械の worktree に残っている。ほかの機械は push していない commit を読めない。この機械は branch へ1バイトも push していない。この機械は issue にコメントを1件も書いていない。会話の文脈は引き継がれていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -572,18 +572,18 @@
       "steps": [
         "利用者は就業時間の終わりにシステムへ continuo の停止を要求する。",
         "利用者は機械の電源を落とす。",
-        "ほかの機械は夜のあいだ、担当者がほかの機械の投稿者ではなく hold の印のコメントが1件以上あり担当者の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
-        "CONDITION: 電源が落ちているあいだに担当者の最後の進捗報告から idle_timeout_ms を過ぎた場合",
-        "ほかの機械は担当者を issue から外す。",
+        "ほかの機械は夜のあいだ、欄の値がいちばん新しい hold の持ち主（この continuo）の選択肢で、その hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎていないので、この issue に触らない。",
+        "CONDITION: 電源が落ちているあいだにいちばん新しい hold とそれより後の最後の進捗報告から idle_timeout_ms を過ぎた場合",
+        "ほかの機械は担当continuo の欄を空にする。",
         "ほかの機械は released の印を先頭に置いたコメントを issue に1件書く。",
         "ほかの機械は入札の印を先頭に置いたコメントを issue に1件書く。",
-        "ほかの機械は入札の締め切りを過ぎた巡回で、入札に勝った機械の投稿者を担当者に加える。",
+        "ほかの機械は入札の締め切りを過ぎた巡回で、担当continuo の欄を入札に勝った continuo の表示名にする。",
         "ほかの機械は hold の印を先頭に置いたコメントを issue に1件書く。",
         "ほかの機械は同じ名前の branch で新しい worktree を作る。",
         "利用者は翌朝に同じ機械の電源を入れる。",
         "利用者はシステムに continuo の常駐の開始を要求する。",
         "INCLUDE USE CASE 再起動して実行中のissueを引き継ぐ",
-        "システムは最初の巡回で、担当者がほかの機械の投稿者であることを読む。",
+        "システムは最初の巡回で、担当continuo の欄の値がほかの continuo の選択肢であることを読む。",
         "システムはこの issue を着手の対象から外す。",
         "システムは前の日の worktree を消さずに残す。",
         "ABORT"

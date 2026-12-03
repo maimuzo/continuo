@@ -3,7 +3,7 @@
   "usecase_name": "表明を読んでStatusを動かす",
   "source": {
     "file": "docs/spec/usecases/particular_case/表明を読んでStatusを動かす.rucm.md",
-    "rucm_block_sha256": "6388a88362260b9af3f0a22389ee4642c0e755367a0b6de8b018673e1819efcc"
+    "rucm_block_sha256": "7b88e430c515c3efa6ec776a77f9ef6e2887d2f8fe0b99d18a19d26490faf69c"
   },
   "root": "BASIC FLOW-1",
   "flows": {

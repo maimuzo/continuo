@@ -14,10 +14,10 @@ import (
 
 // 目的: 置き場所を `quota.json` と同じ条件で決めることを固定する（issue #262）。
 //
-// **書くのは、`rate_limit.source` が `none` 以外で、hook を受ける socket のパスが空でないときだけ。**
-// **パスは socket と同じディレクトリの `margin-status`。**
+// **書くのは、`rate_limit.source` が `none` 以外で、`.continuo_state/` のパスが空でないときだけ。**
+// **パスは `.continuo_state/margin-status`**（issue #369。socket の置き場所ではない）。
 //
-// 与える情報: 3つの設定と socket のパス。
+// 与える情報: 3つの設定と `.continuo_state/` のパス。
 // 成功条件: パスが期待どおりであること。
 func TestPath_quota_jsonと同じ条件で決める(t *testing.T) {
 	cases := []struct {
@@ -26,10 +26,10 @@ func TestPath_quota_jsonと同じ条件で決める(t *testing.T) {
 		socket string
 		want   string
 	}{
-		{"usage API を読む機械", "oauth_usage_api", "/tmp/continuo/hooks.sock", "/tmp/continuo/margin-status"},
-		{"ステータスラインを読む機械", "statusline", "/tmp/continuo/hooks.sock", "/tmp/continuo/margin-status"},
-		{"使用率を読まない機械", "none", "/tmp/continuo/hooks.sock", ""},
-		{"socket のパスが空", "oauth_usage_api", "", ""},
+		{"usage API を読む機械", "oauth_usage_api", "/work/.continuo_state", "/work/.continuo_state/margin-status"},
+		{"ステータスラインを読む機械", "statusline", "/work/.continuo_state", "/work/.continuo_state/margin-status"},
+		{"使用率を読まない機械", "none", "/work/.continuo_state", ""},
+		{".continuo_state/ のパスが空", "oauth_usage_api", "", ""},
 	}
 	for _, c := range cases {
 		if got := marginstatus.Path(config.RateLimitConfig{Source: c.source}, c.socket); got != c.want {

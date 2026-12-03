@@ -27,6 +27,7 @@ import (
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/doctor"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/scaffold"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
@@ -648,7 +649,9 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
 	// **socket のパスを短く保つ**（macOS の Unix domain socket の上限は103バイト）。
-	root, err := os.MkdirTemp("", "cdoc")
+	// **`/tmp` の下に作る。**`<置き場所>/<ULID>/hooks.sock` になって27バイト伸びたので（issue #369）、
+	// macOS の既定の TMPDIR（`/var/folders/…`）の下では上限を超える。
+	root, err := os.MkdirTemp("/tmp", "cdoc")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
@@ -719,8 +722,8 @@ func newFixture(t *testing.T) *fixture {
 	// listen も後始末も1行も実行されない。**逆に何も無ければ、テストが本番の置き場所に
 	// socket を作って消す。**どちらも、この検査を確かめたことにならない。**
 	t.Setenv(envRuntimeDir, fx.RunDir)
-	// **ホームディレクトリも本物を見せない。**置き場所の探索の最後の候補が
-	// `~/.continuo/run` なので、上の環境変数を消すテストが本物のホームへ落ちる。
+	// **ホームディレクトリも本物を見せない。**テストが本物のホームへ
+	// 何かを書いたり読んだりしないようにする。
 	t.Setenv("HOME", home)
 
 	return fx
@@ -733,8 +736,35 @@ const envRuntimeDir = "CONTINUO_RUNTIME_DIR"
 // SocketPath は、この fixture で hook の socket が置かれるパスを返す。
 //
 // 戻り値: `<Root>/run/hooks.sock`。
+//
+// **`<RunDir>/<ULID>/hooks.sock` である**（issue #369）。ULID は StartState が書いた state.json から読む。
+// StartState を呼んでいなければ `<ULID>` の置き換える語のままのパスになる（doctor は仮の ULID を使うので、
+// そのパスは doctor が見る場所と一致しない）。
 func (fx *fixture) SocketPath() string {
-	return filepath.Join(fx.RunDir, "hooks.sock")
+	paths, err := instance.PathsForConfig(fx.WorkflowPath)
+	if err != nil {
+		return filepath.Join(fx.RunDir, instance.ULIDPlaceholder, "hooks.sock")
+	}
+	return filepath.Join(fx.RunDir, instance.ULIDOrPlaceholder(paths), "hooks.sock")
+}
+
+// StartState は、常駐を1度起動したのと同じ `.continuo_state/state.json` を WORKFLOW.md の隣に作る（issue #369）。
+//
+// **doctor は state.json を作らない**ので、socket の置き場所の ULID をテストが知るにはこれを先に呼ぶ。
+//
+// t: 呼び出し元のテスト。
+func (fx *fixture) StartState(t *testing.T) {
+	t.Helper()
+	paths, err := instance.PathsForConfig(fx.WorkflowPath)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
+	}
+	if err := paths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	if _, err := instance.LoadOrCreateState(paths, filepath.Join(fx.Root, "wt"), ".continuo.json"); err != nil {
+		t.Fatalf("state.json を作れません: %v", err)
+	}
 }
 
 // assertSocketUnderRoot は、決まった socket のパスがテストの一時ディレクトリの下にあることを見る。

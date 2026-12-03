@@ -223,12 +223,17 @@ func Run(ctx context.Context, opts Options) Report {
 	report.add(checkAgentTeams(opts, cfg, configResult.Symbol))
 	// **hook を受ける socket を置けるかを、herdr より先に確かめる。**
 	// **これが無かったとき、8項目すべてが ✓ なのに起動だけが落ちた**（issue #9）。
-	report.add(checkRuntimeDir(cfg, configResult.Symbol))
+	//
+	// **ULID は起動したディレクトリの `.continuo_state/state.json` から読む**（issue #369。作らない）。
+	// まだ起動していなければ、このプロセスだけの仮の ULID で確かめ、作った段のディレクトリは検査のあとに消す。
+	// **常駐が起動を止める状態（写した `.continuo_state/` など）なら、ここで ✗ を出す**（実装レビュー2周目）。
+	inst, instNotes, instBlocked := openDoctorInstance(opts.ConfigPath, cfg)
+	report.add(checkRuntimeDir(inst, instNotes, instBlocked))
 	// **Claude Code の設定ディレクトリに書けるかを、設定が読めていなくても確かめる。**
 	// Claude Code は SessionStart hook を走らせる前に `~/.claude/session-env/<session_id>/`
 	// を作り、continuo はその hook を必ず張る。**ここが書けないと issue は1件も始まらない**
 	// のに、doctor はこの場所を一度も見ていなかった（issue #11）。
-	report.add(checkClaudeHome(opts))
+	report.add(checkClaudeHome(opts, cfg, configResult.Symbol))
 	// **worktree の置き場所に書けるかも確かめる。**書けないと着手は段3 で必ず落ちる。
 	// **置き場所は `workspace.root` にしか書いていないので、設定が読めているときだけ走る。**
 	report.add(checkWorkspaceRoot(opts, cfg, configResult.Symbol))
@@ -298,7 +303,7 @@ func Run(ctx context.Context, opts Options) Report {
 	report.add(cloneResult)
 
 	// 段7: 信頼登録。**鍵にするのは clone の絶対パスである**（worktree のパスではない。3-32）。
-	report.add(checkTrust(opts, repos, clonePaths, boardResult.Symbol))
+	report.add(checkTrust(opts, cfg, repos, clonePaths, boardResult.Symbol))
 
 	// 段8: 資格情報。**上流が落ちても飛ばさない。**設定が読めたかどうかだけで記号を分ける。
 	// **期限を切る。**`token_source: keychain` のときは外部コマンド（`security`）を起動し、

@@ -94,6 +94,11 @@ func Classify(err error) Fault {
 
 // ClaudeSessionEnvDir は Claude Code が SessionStart hook のたびに書くディレクトリを返す。
 //
+// **`claude.config_dir` を書いた continuo でも `~/.claude/session-env` を返す**（issue #369）。
+// `CLAUDE_CONFIG_DIR` を変えたときに `session-env` が設定ディレクトリの下へ移るかは、Claude Code を
+// 対話で起動せずには測れなかった（2026-12-03。`CLAUDE_CONFIG_DIR=<一時> claude --version` は何も作らない）。
+// 測れていない場所へ検査を移さない（internal/claudedir の冒頭）。
+//
 // home: ホームディレクトリ。空なら os.UserHomeDir() の結果を使う。
 // 戻り値: `<home>/.claude/session-env` の絶対パスと、ホームを特定できなかった場合のエラー。
 func ClaudeSessionEnvDir(home string) (string, error) {

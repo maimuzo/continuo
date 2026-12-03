@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "90eb33836fe5ac6170f2661de8f3ffc973c0c7c63300f8f19fc5a6bcd0d09e21", "SOURCE": "docs/spec/usecases/particular_case/表明を読んでStatusを動かす.cfg.json"}
+// {"RUCM-CFG-SHA256": "ea1e59ba9350b582291f5444ec603a09e06aeb39cec91fc8147b3fc357473aa7", "SOURCE": "docs/spec/usecases/particular_case/表明を読んでStatusを動かす.cfg.json"}
 //
 // **ユースケース記述「表明を読んでStatusを動かす」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

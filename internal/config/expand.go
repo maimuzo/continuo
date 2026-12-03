@@ -7,13 +7,14 @@ import (
 	"github.com/maimuzo/continuo/internal/i18n"
 )
 
-// expandKeys は 5-5 の表が「適用するキー」として挙げている3つのキーの一覧である。
+// expandKeys は 5-5 の表が「適用するキー」として挙げている3つのキーの一覧である
+// （herdr.socket・workspace.root・claude.config_dir。claude.config_dir の名前は instance_keys.go の keyClaudeConfigDir。
+// issue #369 で claude.hook_bridge.listen を消し、claude.config_dir を足した）。
 // パスと接続先を表すものだけに展開を適用し、テンプレート文字列（branch_template）や
 // Claude Code へ渡す環境変数（claude.env）、workspace_hooks の各コマンドには適用しない。
 const (
-	keyHerdrSocket      = "herdr.socket"
-	keyWorkspaceRoot    = "workspace.root"
-	keyClaudeHookListen = "claude.hook_bridge.listen"
+	keyHerdrSocket   = "herdr.socket"
+	keyWorkspaceRoot = "workspace.root"
 )
 
 // expandConfig は Config のうち、5-5 が展開対象と定めた3つのキーだけへ
@@ -35,12 +36,13 @@ func expandConfig(cfg *Config) error {
 	}
 	cfg.Workspace.Root = expanded
 
-	if cfg.Claude.HookBridge.Listen != nil {
-		expanded, err = expandValue(*cfg.Claude.HookBridge.Listen, keyClaudeHookListen)
+	// **`claude.config_dir` も展開する**（issue #369。`~/.claude-work` のように書けるようにする）。
+	if cfg.Claude.ConfigDir != "" {
+		expanded, err = expandValue(cfg.Claude.ConfigDir, keyClaudeConfigDir)
 		if err != nil {
 			return err
 		}
-		cfg.Claude.HookBridge.Listen = &expanded
+		cfg.Claude.ConfigDir = expanded
 	}
 
 	return nil

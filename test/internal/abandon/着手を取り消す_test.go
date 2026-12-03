@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "aeb187911c8a3d694d3a12dbc0666e8808af399204b5f26e1d1f4cbff6c184fc", "SOURCE": "docs/spec/usecases/particular_case/着手を取り消す.cfg.json"}
+// {"RUCM-CFG-SHA256": "37a76d5d905108282a3064d0e156cd8ff94c8785aa4e0fb059615c651a1fc616", "SOURCE": "docs/spec/usecases/particular_case/着手を取り消す.cfg.json"}
 //
 // **ユースケース記述「着手を取り消す」の経路に対応づけたテストである。**
 // 関数名の `P008` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -1526,6 +1526,7 @@ func Test_着手を取り消す_P032_番号を書き換えた身元ファイル�
 // 与える情報: issue 188 の worktree と、選択肢に無い `--to Dnoe`。
 // 成功条件: 終了コードが 1、worktree が残っている、branch も残っている、
 // herdr へ worktree.remove を送っていない、カンバンへの書き込みが0件であること。
+// 止まった理由に「カンバンの選択肢に無い」と、渡した名前が出ていること。
 func Test_着手を取り消す_P022_toがカンバンの選択肢に無ければ消す前に止まる(t *testing.T) {
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
@@ -1533,6 +1534,9 @@ func Test_着手を取り消す_P022_toがカンバンの選択肢に無けれ�
 	code := fx.Run(t, 188, func(opts *abandon.Options) { opts.ToState = "Dnoe" })
 
 	assertExit(t, fx, code, abandon.ExitStopped)
+	// **止まった理由が「カンバンに無い Status」であることを確かめる**（別の理由で止まっても通らないように）。
+	assertContains(t, fx, i18n.T(i18n.KeyAbandonErrUnknownState, ""))
+	assertContains(t, fx, "Dnoe")
 	assertWorktreeExists(t, fx, prepared.Path)
 	assertNoRemoval(t, fx)
 	if !branchExists(t, fx, prepared.Branch.String()) {
@@ -1937,6 +1941,7 @@ func Test_着手を取り消す_P028_残ったbranchを消せなかった理由�
 // 移した先には push していない成果が載っており、登録を落とすと `git branch -D` が通る。
 // 与える情報: 着手で作った worktree を置き場所の外へ移した状態と `--force`。
 // 成功条件: 終了コードが 1、branch が残っている、移した先の成果も残っていること。
+// 消さなかった理由（その branch がまだ worktree に登録されている）と、その branch の名前が出ていること。
 func Test_着手を取り消す_P028_移されたworktreeのbranchを消さない(t *testing.T) {
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 999)
@@ -1952,6 +1957,9 @@ func Test_着手を取り消す_P028_移されたworktreeのbranchを消さな�
 	code := fx.Run(t, 999, func(opts *abandon.Options) { opts.Force = true })
 
 	assertExit(t, fx, code, abandon.ExitStopped)
+	// **消さなかった理由（その branch が別の場所の worktree に出ていて、git が消さなかった）が出ていることを確かめる。**
+	assertContains(t, fx, prepared.Branch.String())
+	assertContains(t, fx, "worktree prune")
 	if !branchExists(t, fx, prepared.Branch.String()) {
 		t.Fatalf("移しただけの worktree の branch %s を消してしまった", prepared.Branch.String())
 	}
@@ -2137,36 +2145,25 @@ func Test_着手を取り消す_P026_いまのStatusがdirectChatならforceで�
 
 // {"RUCM-PATH": "P035"}
 //
-// 目的: `continuo abandon --id` が、常駐している側と同じロックを見ることを確かめる
-// （設計 3-17b）。
+// 目的: `continuo abandon` が、常駐している側と同じロック（WORKFLOW.md の隣の
+// `.continuo_state/continuo.lock`）を見ることを確かめる（issue #369）。
 //
 // **ロックの場所を読み違えると、動いている continuo を「動いていない」と判定して
-// worktree を消す。**`--id e2e` で動いている continuo は
-// `~/.continuo/id/e2e/continuo.lock` を握っており、既定の
-// `~/.continuo/continuo.lock` は空いているからである。
+// worktree を消す。**
 //
-// 与える情報: `--id e2e` と、`Deps.LockPath` を埋めていない入力。
-// 成功条件: 取りに行ったロックが、`internal/instance` の Layout から導いたものと
-// **1バイトも違わないこと。**
-func Test_着手を取り消す_P035_idを渡すと常駐している側と同じロックを見る(t *testing.T) {
+// 与える情報: `Deps.LockPath` を埋めていない入力。
+// 成功条件: 取りに行ったロックが `internal/instance` の Paths から導いたものと1バイトも違わないこと。
+func Test_着手を取り消す_P035_常駐している側と同じcontinuo_stateのロックを見る(t *testing.T) {
 	fx := newFixture(t)
-	home := abandonHome(t)
+	abandonHome(t)
 
 	// **外部のコマンドを1つも見つけさせない。**残った branch を探す段が `ghq` を
 	// 起動しうるので、実行のたびに結果が変わらないようにする。
-	// **この試験が見るのは「どこを見に行ったか」だけである。**
 	t.Setenv("PATH", filepath.Join(fx.Root, "no-such-bin"))
-
-	layout, err := instance.Resolve("e2e")
-	if err != nil {
-		t.Fatalf("--id から置き場所を決められない: %v", err)
-	}
 
 	var lockedPath string
 	fx.Run(t, 999, func(opts *abandon.Options) {
-		opts.Instance = &layout
-		// **埋めない。**設定から本物を組み立てる経路を通さないと、
-		// 常駐している側と同じ関数を呼んでいるかを確かめられない。
+		// **埋めない。**設定から本物を組み立てる経路を通す。
 		opts.Deps.LockPath = ""
 		opts.Deps.AcquireLock = func(path string) (abandon.Unlocker, error) {
 			lockedPath = path
@@ -2174,90 +2171,96 @@ func Test_着手を取り消す_P035_idを渡すと常駐している側と同�
 		}
 	})
 
-	if want := layout.LockPath(); lockedPath != want {
+	paths, err := instance.PathsForConfig(fx.WorkflowPath)
+	if err != nil {
+		t.Fatalf("置き場所を決められない: %v", err)
+	}
+	if want := paths.LockPath(); lockedPath != want {
 		t.Errorf("常駐している側と別のロックを見ている: got %q, want %q", lockedPath, want)
 	}
-	want := filepath.Join(home, instance.DirName, instance.IDDirName, "e2e", instance.LockFileName)
-	if lockedPath != want {
-		t.Errorf("名前ごとのロックを見ていない: got %q, want %q", lockedPath, want)
-	}
-}
-
-// {"RUCM-PATH": "P035"}
-//
-// 目的: `--id` を渡さなければ既定の1本を見ることを確かめる（設計 3-17b）。
-//
-// 与える情報: `--id` を渡していない入力。
-// 成功条件: ロックが `~/.continuo/continuo.lock` になること。
-func Test_着手を取り消す_P035_idを渡さなければ既定の1本を見る(t *testing.T) {
-	fx := newFixture(t)
-	home := abandonHome(t)
-
-	t.Setenv("PATH", filepath.Join(fx.Root, "no-such-bin"))
-
-	var lockedPath string
-	fx.Run(t, 999, func(opts *abandon.Options) {
-		opts.Deps.LockPath = ""
-		opts.Deps.AcquireLock = func(path string) (abandon.Unlocker, error) {
-			lockedPath = path
-			return nil, errLockCaptured
-		}
-	})
-
-	if want := filepath.Join(home, instance.DirName, instance.LockFileName); lockedPath != want {
-		t.Errorf("既定のロックを見ていない: got %q, want %q", lockedPath, want)
+	if want := filepath.Join(fx.Root, instance.StateDirName, instance.LockFileName); lockedPath != want {
+		t.Errorf(".continuo_state/continuo.lock を見ていない: got %q, want %q", lockedPath, want)
 	}
 }
 
 // {"RUCM-PATH": "P031"}
 //
-// 目的: `~/.continuo` を一度も作っていない機械でも `continuo abandon` が通ることを確かめる
-// （設計 3-17）。
+// 目的: まだ一度も起動していないディレクトリでは、何も作らず・何も消さずに
+// 「まだ起動していません（片付けるものはありません）」で止まることを確かめる（issue #369）。
 //
-// **常駐を1度も起動していない人が、いちばん最初に叩くのがこの経路である。**
-// ロックの置き場所を用意しないと、`lock.Acquire` が「ロックファイルを開けません」で落ち、
-// **何も消さない `--dry-run` すら通らない。**
+// **ULID が無いと自分の worktree の場所も決まらない。**`.continuo_state/` を作ると、次に起動した
+// continuo が別の ULID を名乗れず、写したものと取り違える道もできる。
 //
-// **ロックを掴む関数を差し替えない。**差し替えると、置き場所が無いことに気づけない
-// （置き場所を見に行くだけのテストは、この落ち方を1件も捕まえられなかった）。
-//
-// 与える情報: `.continuo` が1つも無いホームディレクトリと `--dry-run`。
-// 成功条件: 終了コードが 0 で、「ロックファイルを開けません」が出ていないこと。
-func Test_着手を取り消す_P031_ロックの置き場所が無い機械でも通る(t *testing.T) {
+// 与える情報: `.continuo_state/` を消した起動したディレクトリと `--dry-run`。
+// 成功条件: 終了コードが ExitStopped で、まだ起動していない旨を出し、`.continuo_state/` を作らないこと。
+func Test_着手を取り消す_P031_まだ起動していなければ作らずに止まる(t *testing.T) {
 	fx := newFixture(t)
-	home := abandonHome(t)
-
+	abandonHome(t)
 	t.Setenv("PATH", filepath.Join(fx.Root, "no-such-bin"))
 
-	// **何も無いところから始めることを、先に確かめる。**
-	// 既に在ると、この試験は何も見ていないことになる。
-	root := filepath.Join(home, instance.DirName)
-	if _, err := os.Stat(root); !os.IsNotExist(err) {
-		t.Fatalf("この試験は %s が無い状態から始める必要がある: %v", root, err)
+	stateDir := filepath.Join(fx.Root, instance.StateDirName)
+	if err := os.RemoveAll(stateDir); err != nil {
+		t.Fatalf(".continuo_state/ を消せません: %v", err)
 	}
 
 	code := fx.Run(t, 999, func(opts *abandon.Options) {
 		opts.DryRun = true
-		// **本物の経路でロックの置き場所を決めさせる。**
 		opts.Deps.LockPath = ""
 	})
 
-	out := fx.Output()
-	if strings.Contains(out, "ロックファイル") && strings.Contains(out, "開けません") {
-		t.Fatalf("ロックの置き場所を用意していない:\n%s", out)
+	assertExit(t, fx, code, abandon.ExitStopped)
+	assertContains(t, fx, i18n.T(i18n.KeyAbandonErrNotStarted, fx.Root))
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
+		t.Fatalf(".continuo_state/ を作った: %v", err)
 	}
-	if code != abandon.ExitOK {
-		t.Fatalf("終了コードが 0 でない: %d\n%s", code, out)
+}
+
+// {"RUCM-PATH": "P031"}
+//
+// 目的: 別の場所から写した `.continuo_state/` では止まることを確かめる（issue #369 の照合の (2)）。
+//
+// **写した側で片付けると、本物が動かしている同じ ULID の worktree を消しうる。**
+//
+// 与える情報: 別のディレクトリで作った state.json を、この起動したディレクトリへ写したもの。
+// 成功条件: 終了コードが ExitStopped で、worktree の削除を送っていないこと。止まった理由が写しの検出の文面であること。
+func Test_着手を取り消す_P031_写したcontinuo_stateなら止まる(t *testing.T) {
+	fx := newFixture(t)
+	abandonHome(t)
+	t.Setenv("PATH", filepath.Join(fx.Root, "no-such-bin"))
+
+	other, err := os.MkdirTemp("", "cabo")
+	if err != nil {
+		t.Fatalf("一時ディレクトリを作れません: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(other) })
+	if other, err = filepath.EvalSymlinks(other); err != nil {
+		t.Fatalf("一時ディレクトリを解決できません: %v", err)
+	}
+	orig, err := instance.PathsFor(other)
+	if err != nil {
+		t.Fatalf("PathsFor: %v", err)
+	}
+	if err := orig.EnsureStateDir(); err != nil {
+		t.Fatalf("EnsureStateDir: %v", err)
+	}
+	if _, err := instance.LoadOrCreateState(orig, filepath.Join(other, "wt"), ".continuo.json"); err != nil {
+		t.Fatalf("LoadOrCreateState: %v", err)
+	}
+	raw, err := os.ReadFile(orig.StatePath())
+	if err != nil {
+		t.Fatalf("state.json を読めません: %v", err)
+	}
+	here, _ := instance.PathsForConfig(fx.WorkflowPath)
+	if err := os.WriteFile(here.StatePath(), raw, 0o600); err != nil {
+		t.Fatalf("state.json を写せません: %v", err)
 	}
 
-	// **置き場所を作ったことも確かめる。**作らずに通ったなら、次の版で同じ落ち方に戻る。
-	info, err := os.Stat(root)
-	if err != nil {
-		t.Fatalf("ロックの置き場所を作っていない: %v", err)
-	}
-	if got := info.Mode().Perm(); got != 0o700 {
-		t.Fatalf("ロックの置き場所の権限が開いている: got %04o, want 0700", got)
-	}
+	code := fx.Run(t, 999, func(opts *abandon.Options) { opts.Deps.LockPath = "" })
+
+	assertExit(t, fx, code, abandon.ExitStopped)
+	// **止まった理由が写しの検出（照合の (2)）であることを確かめる**（ロックや設定の誤りで止まっても通らないように）。
+	assertContains(t, fx, i18n.T(i18n.KeyInstanceCopied, here.StateDir(), orig.StateDir()))
+	assertNoRemoval(t, fx)
 }
 
 // {"RUCM-PATH": "P036"}

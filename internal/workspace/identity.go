@@ -106,6 +106,12 @@ type Identity struct {
 	// `"0001-01-01T00:00:00Z"` が出てしまう）。「書いていないなら出さない」という
 	// 意図をそのまま実現できる omitzero（Go 1.24 以降）を使う。
 	CleanupDeferredAt time.Time `json:"cleanup_deferred_at,omitzero"`
+	// OwnerID はこの worktree を作った continuo の ULID である（issue #369）。
+	//
+	// **人間が見て分かるように書くだけで、照合には使わない。**この worktree が自分のものかは、
+	// パス（`<workspace.root>/<ULID>/…` の下か）だけで決める。身元ファイルはエージェントが書き換えられる。
+	// 書くのは Manager が ULID を持つときだけで、空なら出さない。
+	OwnerID string `json:"owner_id,omitempty"`
 }
 
 // ValidateIdentityFileName は workspace.identity_file が「ファイルの名前」かを確かめる（3-18）。
@@ -285,6 +291,7 @@ func (m *Manager) WriteIdentity(ctx context.Context, worktreePath string, identi
 // 戻り値: 書き込みに失敗した場合のエラー。
 func (m *Manager) writeIdentityLocked(ctx context.Context, worktreePath string, identity Identity) error {
 	path := m.IdentityPath(worktreePath)
+	identity = m.withOwnerID(identity)
 	data, err := json.MarshalIndent(identity, "", "  ")
 	if err != nil {
 		return i18n.Errorf(i18n.KeyWorkspaceWriteIdentityMarshalFailed, err)
@@ -598,10 +605,20 @@ func (m *Manager) MarkCleanupDeferred(worktreePath string, at time.Time) error {
 // identity: 書き込む中身。
 // 戻り値: 書き込みに失敗した場合のエラー。
 func (m *Manager) writeIdentityFile(worktreePath string, identity Identity) error {
+	identity = m.withOwnerID(identity)
 	data, err := json.MarshalIndent(identity, "", "  ")
 	if err != nil {
 		return i18n.Errorf(i18n.KeyWorkspaceWriteIdentityMarshalFailed, err)
 	}
 	data = append(data, '\n')
 	return writeFileAtomic(m.IdentityPath(worktreePath), data, identityFilePerm)
+}
+
+// withOwnerID は、Manager が ULID を持つときだけ身元ファイルの owner_id を自分の ULID にする（issue #369）。
+// **照合には使わない**（Identity.OwnerID を見よ）。持たなければ、読んだ値をそのまま書き戻す。
+func (m *Manager) withOwnerID(identity Identity) Identity {
+	if m.ulid != "" {
+		identity.OwnerID = m.ulid
+	}
+	return identity
 }

@@ -3,7 +3,7 @@
   "usecase_name": "本家のリポジトリへPRを出す",
   "source": {
     "file": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.rucm.md",
-    "rucm_block_sha256": "66feeb62880a3f7ca9e373f53e76c5bd0751496a1774ee437e1bf2bb0d26f832"
+    "rucm_block_sha256": "f873f460d5c061b4bc070a558e45149cb484ef6c9fad8d564c94ea46f9916897"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -17,7 +17,7 @@
           5
         ]
       },
-      "postcondition": "worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当者は変わっていない。"
+      "postcondition": "worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当continuo の欄は変わっていない。"
     },
     "公開のリポジトリ": {
       "rfs": {
@@ -1791,7 +1791,7 @@
       "id": "P013",
       "terminal": "abort",
       "terminal_flow": "既定branchが分からない",
-      "postcondition": "worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当者は変わっていない。",
+      "postcondition": "worktree は作られていない。エージェントは起動していない。issue の Status は failure_state である。base を決められないことを書いた引き渡しの通知が issue に1件ある。先頭の issue の担当continuo の欄は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",

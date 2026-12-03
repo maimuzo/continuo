@@ -10,7 +10,7 @@ import (
 //
 // 置き場所は issue ごとのディレクトリの直下である。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/status-signal.json
+//	<起動したディレクトリ>/.continuo_state/issues/<issue のスラグ>/status-signal.json
 //
 // **hook の逃がし先（`pending/`）の中には置かない。**本体は逃がし先の `.json` を
 // 「届かなかった hook」として読むので、そこへ置くと hook の1件として配られる。

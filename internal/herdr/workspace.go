@@ -106,6 +106,7 @@ func (c *Client) WorkspaceClose(ctx context.Context, params WorkspaceCloseParams
 // 引数は cwd・label・focus で、応答は workspace・tab・root_pane を持つ
 // （実測: 2026-09-25、herdr 0.9.1。`workspace.list` に渡した label がそのまま出る）。
 // **作った直後の workspace は `worktree` 欄を持たない**（実測: 2026-09-28）。
+// **`env` も取る**（issue #369。2026-12-03 に herdr 0.9.1 の schema と実機で確かめた。WorkspaceCreateParams.Env）。
 const MethodWorkspaceCreate = "workspace.create"
 
 // WorkspaceCreateParams は workspace.create の params である。
@@ -116,6 +117,15 @@ type WorkspaceCreateParams struct {
 	Label string `json:"label,omitempty"`
 	// Focus は作った workspace へ画面を切り替えるかである。偽なら人間の画面を奪わない。
 	Focus *bool `json:"focus,omitempty"`
+	// Env は root の pane のシェルへ渡す環境変数である（issue #369）。
+	// **statusline取得の pane へ `CLAUDE_CONFIG_DIR` を渡すのに使う**（`claude.config_dir` を書いたときだけ）。
+	// 空（nil）なら送らない。送らなければ、いまと同じ引数（cwd・label・focus）だけになる。
+	//
+	// 実測（2026-12-03、herdr 0.9.1）: `herdr api schema --json` の WorkspaceCreateParams に
+	// `env`（値が文字列の object）が在る。空白を含む値を渡すと、その pane のシェルで
+	// `echo "$名前"` がそのまま出た。**`SHELL` を渡すと pane のシェルそのものが変わる**
+	// （`/bin/bash` を渡すと root の pane が bash になった）ので、`SHELL` は載せないこと。
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // WorkspaceCreateResult は workspace.create の result である。
@@ -135,7 +145,7 @@ type WorkspaceCreateResult struct {
 // **期限は Read（`herdr.read_timeout_ms`）を使う。**worktree を作らないので長くは掛からない。
 //
 // ctx: 呼び出しに適用するコンテキスト。
-// params: cwd・label・focus。
+// params: cwd・label・focus・env（env は issue #369 から。空なら送らない）。
 // 戻り値: 作った workspace と root の pane。herdr のエラー応答は *Error として返る。
 func (c *Client) WorkspaceCreate(ctx context.Context, params WorkspaceCreateParams) (*WorkspaceCreateResult, error) {
 	raw, err := c.call(ctx, MethodWorkspaceCreate, params, c.timeouts.Read)

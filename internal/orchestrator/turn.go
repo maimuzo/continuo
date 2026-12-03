@@ -248,69 +248,83 @@ func (o *Orchestrator) turnLoop(ctx context.Context, rs *runState, epoch int, aw
 				"identifier", snap.Identifier)
 			outcome, sendErr = o.confirmTurnEnd(waitCtx, rs, false)
 		} else {
-			if snap.TurnCount >= o.cfg.Agent.MaxDispatchTurns {
-				o.finishRun(ctx, rs, o.cfg.Tracker.FailureState,
-					fmt.Sprintf(
-						"continuo がこの issue へ送った指示の回数が、上限の %d 回に達しました。"+
-							"**Claude Code は動いていましたが、作業が終わったという表明を出しませんでした。**"+
-							"\n【確かめ方】worktree の中身（下記）と、この issue に残っているエージェントのコメントを見てください。"+
-							"\n【よくある原因】issue の内容が大きすぎる / 指示が曖昧で終わりが判断できない。"+
-							"\n【対処】issue を分けるか、内容を具体的にしてから Status を着手待ちへ戻してください。"+
-							"上限は WORKFLOW.md の `agent.max_dispatch_turns` で変えられます（いまは %d）。",
-						o.cfg.Agent.MaxDispatchTurns, o.cfg.Agent.MaxDispatchTurns))
+			// **引き継ぎの印が付いた run は、push を頼む文面だけを1度送るか、手を離す**（issue #369）。
+			// **`max_dispatch_turns` の判定より前に置く。**あとに置くと、上限に達している run が
+			// `finishRun(failure_state)` へ落ち、担当でない continuo が Status を書く。
+			sendPush, stop := o.handoffBeforeTurn(ctx, rs)
+			if stop {
 				return
 			}
+			if sendPush {
+				o.logger.Info("担当が移ったので、push を頼む turn を1度だけ送ります（max_dispatch_turns には数えません）",
+					"identifier", snap.Identifier)
+				outcome, sendErr = o.sendTurn(waitCtx, rs, handoffPushPrompt)
+				rs.refundTurn()
+			} else {
+				if snap.TurnCount >= o.cfg.Agent.MaxDispatchTurns {
+					o.finishRun(ctx, rs, o.cfg.Tracker.FailureState,
+						fmt.Sprintf(
+							"continuo がこの issue へ送った指示の回数が、上限の %d 回に達しました。"+
+								"**Claude Code は動いていましたが、作業が終わったという表明を出しませんでした。**"+
+								"\n【確かめ方】worktree の中身（下記）と、この issue に残っているエージェントのコメントを見てください。"+
+								"\n【よくある原因】issue の内容が大きすぎる / 指示が曖昧で終わりが判断できない。"+
+								"\n【対処】issue を分けるか、内容を具体的にしてから Status を着手待ちへ戻してください。"+
+								"上限は WORKFLOW.md の `agent.max_dispatch_turns` で変えられます（いまは %d）。",
+							o.cfg.Agent.MaxDispatchTurns, o.cfg.Agent.MaxDispatchTurns))
+					return
+				}
 
-			text, relayTried, marginCut, err := o.buildTurnText(waitCtx, rs, snap)
-			if err != nil {
-				o.logger.Warn("プロンプトを組み立てられません", "identifier", snap.Identifier, "error", err)
-				o.failRun(ctx, rs, fmt.Sprintf(
-					"Claude Code へ送る指示の文面を組み立てられませんでした。"+
-						"**この turn の指示は送れていません。**"+
-						"\n【確かめ方】WORKFLOW.md の front matter（先頭の `---` で挟まれた部分）より**下の本文**を見てください。"+
-						"ここが1回目の指示のテンプレートです（YAML のキーではありません）。"+
-						"\n【よくある原因】テンプレートに、一覧に無い変数を `{{.名前}}` の形で書いた。"+
-						"\n【対処】テンプレートを直してから Status を着手待ちへ戻してください。"+
-						"\n元のエラー: %v", err))
-				return
-			}
-			// **relay を試みたあとは、読めたかどうかに関わらず、送る前の確認をもう一度通す**（設計 3-85）。
-			// コメントを読んでいるあいだ（最大 60 秒）に、止められた・別の経路が run を終わらせた・
-			// 人間が direct chat へ引き取った、が起きうる。ループの先頭と同じものを見て、終わらせている
-			// 最中（`isTerminating`）も足す。**送る合図を立て直すのは、ループの先頭と同じく
-			// `cardInDirectChat` と `waitCtx` のときだけである。**
-			if relayTried {
-				if ctx.Err() != nil || !rs.currentWorker(epoch) || rs.isTerminating() {
+				text, relayTried, marginCut, err := o.buildTurnText(waitCtx, rs, snap)
+				if err != nil {
+					o.logger.Warn("プロンプトを組み立てられません", "identifier", snap.Identifier, "error", err)
+					o.failRun(ctx, rs, fmt.Sprintf(
+						"Claude Code へ送る指示の文面を組み立てられませんでした。"+
+							"**この turn の指示は送れていません。**"+
+							"\n【確かめ方】WORKFLOW.md の front matter（先頭の `---` で挟まれた部分）より**下の本文**を見てください。"+
+							"ここが1回目の指示のテンプレートです（YAML のキーではありません）。"+
+							"\n【よくある原因】テンプレートに、一覧に無い変数を `{{.名前}}` の形で書いた。"+
+							"\n【対処】テンプレートを直してから Status を着手待ちへ戻してください。"+
+							"\n元のエラー: %v", err))
 					return
 				}
-				if rs.inDirectChatMode() {
-					o.logger.Info("人間が引き取ったので turn を送りません（pane は閉じません）",
-						"identifier", snap.Identifier)
-					return
+				// **relay を試みたあとは、読めたかどうかに関わらず、送る前の確認をもう一度通す**（設計 3-85）。
+				// コメントを読んでいるあいだ（最大 60 秒）に、止められた・別の経路が run を終わらせた・
+				// 人間が direct chat へ引き取った、が起きうる。ループの先頭と同じものを見て、終わらせている
+				// 最中（`isTerminating`）も足す。**送る合図を立て直すのは、ループの先頭と同じく
+				// `cardInDirectChat` と `waitCtx` のときだけである。**
+				if relayTried {
+					if ctx.Err() != nil || !rs.currentWorker(epoch) || rs.isTerminating() {
+						return
+					}
+					if rs.inDirectChatMode() {
+						o.logger.Info("人間が引き取ったので turn を送りません（pane は閉じません）",
+							"identifier", snap.Identifier)
+						return
+					}
+					if o.cardInDirectChat(rs) {
+						o.logger.Info("カードが direct chat にあるので turn を送りません（作業中へ戻したら送ります）",
+							"identifier", snap.Identifier)
+						rs.setNeedsPrompt()
+						return
+					}
+					if waitCtx.Err() != nil {
+						o.logger.Info("待ちのコンテキストが切れているので、この turn ループは畳みます（次の巡回が起こし直します）",
+							"identifier", snap.Identifier)
+						rs.setNeedsPrompt()
+						return
+					}
 				}
-				if o.cardInDirectChat(rs) {
-					o.logger.Info("カードが direct chat にあるので turn を送りません（作業中へ戻したら送ります）",
-						"identifier", snap.Identifier)
-					rs.setNeedsPrompt()
-					return
-				}
-				if waitCtx.Err() != nil {
-					o.logger.Info("待ちのコンテキストが切れているので、この turn ループは畳みます（次の巡回が起こし直します）",
-						"identifier", snap.Identifier)
-					rs.setNeedsPrompt()
-					return
-				}
-			}
 
-			outcome, sendErr = o.sendTurn(waitCtx, rs, text)
-			// **切り上げ済みフラグは、切り上げの文面が届いたと言えるときだけ立てる**（issue #262。設計 3-27a）。
-			//
-			// **送れなかった（`turnSendFailed`）・届いたか分からない（`turnTransient`）・止められた
-			// （`turnAborted`）では立てない。**送っていない切り上げを送ったことにすると、turn の終わりで
-			// push と引き継ぎのコメントを経ずに `Blocked` へ戻すことになる。立てなかったときは、次の turn の
-			// 終わりにもう1度切り上げの指示を送る（turn 1回ぶんを使う）。
-			if marginCut && outcome != turnSendFailed && outcome != turnTransient && outcome != turnAborted {
-				rs.setMarginCutSent()
+				outcome, sendErr = o.sendTurn(waitCtx, rs, text)
+				// **切り上げ済みフラグは、切り上げの文面が届いたと言えるときだけ立てる**（issue #262。設計 3-27a）。
+				//
+				// **送れなかった（`turnSendFailed`）・届いたか分からない（`turnTransient`）・止められた
+				// （`turnAborted`）では立てない。**送っていない切り上げを送ったことにすると、turn の終わりで
+				// push と引き継ぎのコメントを経ずに `Blocked` へ戻すことになる。立てなかったときは、次の turn の
+				// 終わりにもう1度切り上げの指示を送る（turn 1回ぶんを使う）。
+				if marginCut && outcome != turnSendFailed && outcome != turnTransient && outcome != turnAborted {
+					rs.setMarginCutSent()
+				}
 			}
 		}
 		if rs.workerRetired(epoch) {
@@ -428,7 +442,7 @@ func (o *Orchestrator) turnLoop(ctx context.Context, rs *runState, epoch int, aw
 				"**Claude Code の Stop hook から continuo へ通知が届きませんでした。**"+
 				"\n【確かめ方】下記の「continuo が渡した設定」のファイルを開き、"+
 				"`hooks` の `Stop` に continuo の hook が書かれているかを見てください。"+
-				"**この設定は worktree の中ではなく、continuo の実行時ディレクトリにあります。**"+
+				"**この設定は worktree の中ではなく、continuo を起動したディレクトリの `.continuo_state/issues/` の下にあります。**"+
 				"\n【よくある原因】hook を受ける socket のパスが変わった / "+
 				"エージェントが `/hooks` などで設定を上書きした。"+
 				"\n【対処】Status を着手待ちへ戻してください。次の着手で設定を書き直します。")

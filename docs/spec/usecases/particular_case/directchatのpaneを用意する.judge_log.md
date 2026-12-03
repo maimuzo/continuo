@@ -35,3 +35,9 @@
 | 25 | `用意中に作業中へ戻された` で1回目の本文が届かない場合 | 本文の表「1回目の本文を送る手前で run が終わる場合」に3つを書き、事後条件の「印を持っている」「1回目の本文を受け取っている」を、表に当たらなかったときに限った | pane の用意は入札を通らないので、用意した run は担当を1度も確かめていない。`wakeRuns` は送る前に1回だけ確かめ、移っていれば止める。dispatch できない issue の停止と、文面の組み立て・送信の失敗も、通常の run と同じ検査である。中身は `issueを1件処理する` に在る。用意したばかりの run の turn 数は0で、`agent.max_dispatch_turns` は1以上なので、turn 数の上限には当たらない | `internal/orchestrator/orchestrator.go` の `wakeRuns`、`internal/orchestrator/handoff.go` の `handoffLostOnResume`、`internal/orchestrator/reconcile.go` の `reconcileRunning`、`internal/config/validate.go` | 85% |
 | 26 | `running_state` を書いたあとの記録のコメント | 段にせず、本文に書いた | `writeRunningStateOnReturn` は、実際に書き換えたときだけ `postStatusMove` で記録のコメントを1件書く。流れを分けない | `internal/orchestrator/directchat.go` の `writeRunningStateOnReturn`、`internal/orchestrator/comment.go` の `postStatusMove` | 95% |
 | 27 | P010・P017・P018 のテストの直し | 止まった門を、その門だけが出すログの文面で見分ける（`assertGateLogged`） | 印が付いていないことだけを見ると、手前の別の門で止まっていても通る。P017 と P018 は、ログを溜める fixture（本物の git の側）へ移した | `internal/orchestrator/directchat.go` の `prepareDirectChatPanes` | 90% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+流れ `担当者が1人でない` は `担当continuoの欄が空` に改めた（欄が2回続けて空なら failure_state へ動かし「担当continuo を1つ選んでください」と書く。設計 3-83h）。「担当者が自分のアカウント」の検査は「欄の値が別の continuo の選択肢でない」に改めた。

@@ -49,7 +49,7 @@ func newDirectChatFixture(t *testing.T, mutate func(cfg *config.Config)) *fixtur
 func addOwnDirectChatIssue(fx *fixture, number int) (string, string) {
 	issue := sampleIssue(number, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	return issue.ID, nodeIDOfIssue(issue)
 }
 
@@ -78,17 +78,17 @@ func holdAgentStart(t *testing.T, fx *fixture) (func(), <-chan struct{}) {
 	return release, entered
 }
 
-// TestDirectChat_バックオフ明けに人間が引き取っていたら書いた担当者を消し戻さない は、
+// TestDirectChat_バックオフ明けに人間が引き取っていたら書いた担当continuoを消し戻さない は、
 // 設計 3-83c の門1 の表の下と 3-77g の例外を確かめる。
 //
 // 目的: バックオフを挟んだやり直し（`redispatch`）で、着手の段2 が取り直した Status が direct chat なら、
-// **書いた担当者を消し戻さない。**消すと担当者が0人になり、次の巡回で `failure_state` へ落ち、
-// 「担当者を1人に」という事実と違うコメントが残る。**released のコメントも書かない。**
+// **書いた担当continuo を消し戻さない。**消すと値が空になり、2巡回後に `failure_state` へ落ち、
+// 「担当continuo を1つ選んで」という事実と違うコメントが残る。**released のコメントも書かない。**
 // 与える情報: 入札して担当者になったあと stall で打ち切られ、バックオフ中の run。その間に人間が
 // カードを direct chat へ動かす。
-// 成功条件: 担当者が自分のまま残り、released のコメントが無いこと。
+// 成功条件: 担当continuo が自分の選択肢のまま残り、released のコメントが無いこと。
 // 印が外れ、次の巡回の direct chat の1パスが pane を用意し直すこと（「話しかけられます」が1件）。
-func TestDirectChat_バックオフ明けに人間が引き取っていたら書いた担当者を消し戻さない(t *testing.T) {
+func TestDirectChat_バックオフ明けに人間が引き取っていたら書いた担当continuoを消し戻さない(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{
 		Now: clock.Now,
@@ -108,8 +108,8 @@ func TestDirectChat_バックオフ明けに人間が引き取っていたら書
 		v, ok := viewOfFixture(fx, issue.Identifier)
 		return ok && v.RetryCount == 1
 	})
-	if got, _ := fx.Tracker.IssueByID(issue.ID); len(got.Assignees) != 1 || got.Assignees[0].Login != fakeViewerLogin {
-		t.Fatalf("前提が崩れている（入札で担当者になっていない）: %+v", got.Assignees)
+	if got := fx.Tracker.AssigneeValueName(issue.ID); got != testSelfOption {
+		t.Fatalf("前提が崩れている（入札で担当continuo が自分になっていない）: %q", got)
 	}
 
 	// バックオフのあいだに人間が direct chat へ引き取る。
@@ -123,12 +123,11 @@ func TestDirectChat_バックオフ明けに人間が引き取っていたら書
 		return commentsContaining(fx.Tracker, nodeIDOfIssue(issue), readyCommentMarker) == 1
 	})
 
-	got, _ := fx.Tracker.IssueByID(issue.ID)
-	if len(got.Assignees) != 1 || got.Assignees[0].Login != fakeViewerLogin {
-		t.Fatalf("人間が direct chat へ引き取ったのに、書いた担当者を消し戻した: %+v", got.Assignees)
+	if got := fx.Tracker.AssigneeValueName(issue.ID); got != testSelfOption {
+		t.Fatalf("人間が direct chat へ引き取ったのに、書いた担当continuo を消し戻した: %q", got)
 	}
 	if n := len(fx.Tracker.MarkedHandoffCommentsOf(nodeIDOfIssue(issue), config.HandoffReleasedMarker)); n != 0 {
-		t.Fatalf("担当者を消していないのに released を書いた: %d 件", n)
+		t.Fatalf("担当continuo を消していないのに released を書いた: %d 件", n)
 	}
 	if st := fx.Tracker.StateOf(issue.ID); st != humanState {
 		t.Fatalf("人間が置いた direct chat のカードを動かした: %q", st)
@@ -145,7 +144,7 @@ func TestDirectChat_再起動でagent名を持つpaneが無いdirectChatのworkt
 	fx.AllowLog("同じ worktree に pane が2つあります", "agent 名を持つものが無い")
 	issue := sampleIssue(334, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	installPanes(fx,
 		livePane{PaneID: "p-334a", Cwd: wt.Path, NoAgentKind: true, AgentStatus: herdr.AgentStatusIdle},
@@ -178,7 +177,7 @@ func TestDirectChat_turnの終わりに引き取りを見たあと巡回より�
 	fx := newDirectChatFixture(t, nil)
 	issue := sampleIssue(342, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	releasePrompt := blockFirstPrompt(t, fx)
 
 	fx.Orc.Tick(context.Background())
@@ -223,7 +222,7 @@ func TestDirectChat_閉じる集合のpaneは作業中でないStatusでは閉�
 		"着手に失敗しました")
 	issue := sampleIssue(346, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	installPanes(fx, livePane{
 		PaneID: "p-346", Cwd: wt.Path, AgentName: "continuo-hello-world-346",
@@ -262,7 +261,7 @@ func turnEndSeesDirectChat(t *testing.T, fx *fixture, number int) tracker.Issue 
 	t.Helper()
 	issue := sampleIssue(number, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	releasePrompt := blockFirstPrompt(t, fx)
 
 	fx.Orc.Tick(context.Background())
@@ -402,7 +401,7 @@ func TestDirectChat_閉じる集合はworkspaceの中で別のディレクトリ
 	fx.AllowLog("印に入っていない worktree に生きた pane")
 	issue := sampleIssue(360, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	if wt.WorkspaceID == "" {
 		t.Fatal("前提が崩れている（worktree の workspace が開かれていない）")

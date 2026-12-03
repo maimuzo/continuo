@@ -3,7 +3,7 @@
   "usecase_name": "指示書に沿ってissueを1件仕上げる",
   "source": {
     "file": "docs/spec/usecases/particular_case/指示書に沿ってissueを1件仕上げる.rucm.md",
-    "rucm_block_sha256": "555a2682cc6833104b9e4fffeecb3108a6a58f65c53cb9a27af70a4658e24ac0"
+    "rucm_block_sha256": "03a220672c0a3c87600f2cb879b79a259383787c8f4348b3ed2e76fbddf02fc6"
   },
   "root": "BASIC FLOW-1",
   "flows": {
@@ -26,7 +26,7 @@
           3
         ]
       },
-      "postcondition": "エージェントは作業を始めていない。エージェントは push していない。push していない commit は worktree の branch に在る。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。"
+      "postcondition": "エージェントは作業を続けていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。"
     },
     "担当を確かめられない": {
       "rfs": {
@@ -209,7 +209,7 @@
           32
         ]
       },
-      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。"
+      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。担当を確かめられなかったときは issue の Status は blocked の遷移先である。"
     },
     "まとめて直した": {
       "rfs": {
@@ -239,7 +239,7 @@
           2
         ]
       },
-      "postcondition": "進捗報告のコメントは増えていない。エージェントは push していない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。"
+      "postcondition": "進捗報告のコメントは増えていない。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。"
     },
     "判断に迷って止まる": {
       "when": "エージェントが扱いに迷った場合",
@@ -324,7 +324,7 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。"
+      "statement": "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。"
     },
     {
       "id": "BASIC FLOW-4",
@@ -622,21 +622,21 @@
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 2,
-      "statement": "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。"
+      "statement": "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。"
     },
     {
       "id": "別の人が担当になっている-3",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 3,
-      "statement": "エージェントは応答の最後に判断を仰ぐ表明を1行書く。"
+      "statement": "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。"
     },
     {
       "id": "別の人が担当になっている-4",
       "type": "action",
       "flow": "別の人が担当になっている",
       "step": 4,
-      "statement": "システムはカンバンの issue の Status に blocked の遷移先を書く。"
+      "statement": "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。"
     },
     {
       "id": "別の人が担当になっている-5",
@@ -1545,19 +1545,19 @@
       "from": "BASIC FLOW-3",
       "to": "BASIC FLOW-4",
       "kind": "true",
-      "condition": "issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-3",
       "to": "別の人が担当になっている-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-3",
       "to": "担当を確かめられない-1",
       "kind": "false",
-      "condition": "NOT issue の担当が自分であるか、担当者が1人もいない"
+      "condition": "NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"
     },
     {
       "from": "BASIC FLOW-4",
@@ -2562,7 +2562,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -2657,7 +2657,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -2749,7 +2749,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -2792,7 +2792,7 @@
       "id": "P004",
       "terminal": "abort",
       "terminal_flow": "検査の待ちの前に止まる",
-      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。担当を確かめられなかったときは issue の Status は blocked の遷移先である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2832,7 +2832,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -2908,7 +2908,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -2983,7 +2983,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3056,7 +3056,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3123,7 +3123,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3189,7 +3189,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3253,7 +3253,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3283,7 +3283,7 @@
       "id": "P011",
       "terminal": "abort",
       "terminal_flow": "進捗報告を書く前に止まる",
-      "postcondition": "進捗報告のコメントは増えていない。エージェントは push していない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "進捗報告のコメントは増えていない。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3314,7 +3314,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3378,7 +3378,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3445,7 +3445,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3507,7 +3507,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3581,7 +3581,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3677,7 +3677,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3770,7 +3770,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3814,7 +3814,7 @@
       "id": "P018",
       "terminal": "abort",
       "terminal_flow": "検査の待ちの前に止まる",
-      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。担当を確かめられなかったときは issue の Status は blocked の遷移先である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3854,7 +3854,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -3931,7 +3931,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4007,7 +4007,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4081,7 +4081,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4149,7 +4149,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4216,7 +4216,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4281,7 +4281,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4312,7 +4312,7 @@
       "id": "P025",
       "terminal": "abort",
       "terminal_flow": "進捗報告を書く前に止まる",
-      "postcondition": "進捗報告のコメントは増えていない。エージェントは push していない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "進捗報告のコメントは増えていない。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -4343,7 +4343,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4408,7 +4408,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4476,7 +4476,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4553,7 +4553,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4639,7 +4639,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4722,7 +4722,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4761,7 +4761,7 @@
       "id": "P031",
       "terminal": "abort",
       "terminal_flow": "検査の待ちの前に止まる",
-      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。担当を確かめられなかったときは issue の Status は blocked の遷移先である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -4796,7 +4796,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4865,7 +4865,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -4934,7 +4934,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5004,7 +5004,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5068,7 +5068,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5142,7 +5142,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5232,7 +5232,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5319,7 +5319,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5360,7 +5360,7 @@
       "id": "P039",
       "terminal": "abort",
       "terminal_flow": "検査の待ちの前に止まる",
-      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。",
+      "postcondition": "エージェントは検査の終わりを待っていない。pull request はある。issue に、push したか、push していない commit の在りかと、続きに要ることの報告のコメントがある。担当が移ったときは issue の Status は変わっていない。担当を確かめられなかったときは issue の Status は blocked の遷移先である。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -5397,7 +5397,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5468,7 +5468,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5538,7 +5538,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5606,7 +5606,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5668,7 +5668,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5726,7 +5726,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5783,7 +5783,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5842,7 +5842,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5902,7 +5902,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -5960,7 +5960,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6014,7 +6014,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6067,7 +6067,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6118,7 +6118,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6162,7 +6162,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6202,7 +6202,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6240,7 +6240,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6275,7 +6275,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6312,7 +6312,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "エージェントは worktree の分岐元の名前を、身元ファイルの base の値、WORKFLOW.md の本文の指定、issue にリンクされた branch、リポジトリの既定 branch の順に見て決める。",
@@ -6346,7 +6346,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "CONDITION: NOT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる",
@@ -6377,7 +6377,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる。",
         "CONDITION: NOT remote に同じ名前の branch が在る場合に、取ってきた branch をマージできる",
@@ -6409,7 +6409,7 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
         "エージェントは VALIDATES THAT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる。",
         "CONDITION: NOT remote に同じ名前の branch が無いと分かるか、在る場合に取ってこられる",
         "エージェントは commit していない変更を commit して push する。",
@@ -6423,7 +6423,7 @@
       "id": "P060",
       "terminal": "abort",
       "terminal_flow": "別の人が担当になっている",
-      "postcondition": "エージェントは作業を始めていない。エージェントは push していない。push していない commit は worktree の branch に在る。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。",
+      "postcondition": "エージェントは作業を続けていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -6437,12 +6437,12 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは手元の変更を commit する。",
-        "エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。",
-        "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",
-        "システムはカンバンの issue の Status に blocked の遷移先を書く。",
+        "エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。",
+        "エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。",
+        "システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。",
         "ABORT"
       ]
     },
@@ -6464,8 +6464,8 @@
       "steps": [
         "INCLUDE USE CASE 指示書の文面を組み立てて送る",
         "エージェントは VALIDATES THAT 指示書の文面を受け取っている。",
-        "エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。",
-        "CONDITION: NOT issue の担当が自分であるか、担当者が1人もいない",
+        "エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。",
+        "CONDITION: NOT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである",
         "エージェントは手元の変更を commit する。",
         "エージェントは、担当を確かめられなかったことと、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。",
         "エージェントは応答の最後に判断を仰ぐ表明を1行書く。",

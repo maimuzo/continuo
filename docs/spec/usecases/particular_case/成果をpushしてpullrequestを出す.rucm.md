@@ -40,7 +40,7 @@ GENERALIZATION: なし
 BASIC FLOW:
 1. エージェントは手元の変更を commit する。
 2. エージェントは VALIDATES THAT 受け入れ目標を全部達成できる。
-3. エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない。
+3. エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである。
 4. エージェントは commit を push する。
 5. エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い。
 6. エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる。
@@ -61,12 +61,12 @@ POSTCONDITION: この run は pull request を作っていない。エージェ�
 
 SPECIFIC ALTERNATIVE FLOW 別の人が担当になっている:
 RFS BASIC FLOW 3
-1. エージェントは commit を push しない。
-2. エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く。
-3. エージェントは応答の最後に判断を仰ぐ表明を1行書く。
-4. システムはカンバンの issue の Status に blocked の遷移先を書く。
+1. エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く。
+2. エージェントは pull request を新しく作らない。
+3. エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く。
+4. システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない。
 5. ABORT
-POSTCONDITION: エージェントは push していない。push していない commit は worktree の branch に在る。エージェントは pull request を作っていない。エージェントは判断票を issue へ貼っていない。issue に、いまの担当と commit の在りかの報告のコメントがある。issue の Status は blocked の遷移先である。利用者は報告のコメントで、いまの担当と commit の在りかを読む。
+POSTCONDITION: エージェントは pull request を新しく作っていない。hold が自分のものだった場合は、commit は remote に載っていて、判断票が貼られている。そうでなかった場合は、push していない commit は worktree の branch に在り、issue にその branch と短い hash がある。issue に続きに要ることの報告のコメントがある。issue の Status は変わっていない。新しい担当は、issue のコメントと remote の branch から続ける。
 
 SPECIFIC ALTERNATIVE FLOW 担当を確かめられない:
 RFS BASIC FLOW 3
@@ -144,7 +144,7 @@ POSTCONDITION: pull request は出ていない。issue に理由の報告のコ�
 | 段2 | implementing-and-pushing の「pull request を出す」の段0 である。マージのあとに人間が行う作業を求める目標は、「残り」に人間の番として書けば達成できるものとして数える |
 | 段3 | starting-run の「分岐元を取り込み、読む」の段1 の見本（`scripts/check-assignee.sh`）で確かめる。どのスキルで push するときも同じである（implementing-and-pushing の「commit して push する」） |
 | 段3 | 「確かめられませんでした」と出たら、もう1回だけ叩く。それでも同じ場合が `担当を確かめられない` である |
-| 段3 | 担当者が1人もいない場合は、push する。誰の作業ともぶつからない |
+| 段3 | 欄が空でも、いちばん新しい hold が自分の continuo のもので released が付いていなければ、push する |
 | 段4 | `git push -u origin HEAD`。`-u` を落とさない |
 | 段4 | 段5・段6 の確かめより前に置いた。スキルは、段1（既にあるか）を push より前に書いているが、段5 のどちらの側でも、頼まれていない2つ目のときも push するので、結果は同じである |
 | 段4 | 2つ目を作るときに push が断られたら、force push せず、remote の branch を取り込んでもう一度 push する |
@@ -162,9 +162,9 @@ POSTCONDITION: pull request は出ていない。issue に理由の報告のコ�
 
 **判断票を pull request へ貼る段と、draft を外す段は、この記述ではない。**取り込む側（`指示書に沿ってissueを1件仕上げる`）が、取り込んだあとに、手元の置き場の判断票を全部貼ってから draft を外す（posting-review-verdict の「pull request ができる前の判断票」、finishing-pull-request の「収まったら draft を外す」）。
 
-**止まる出口のうち、担当を確かめて push する段を自分に持つのは `受け入れ目標を達成できない` だけである。**`別の人が担当になっている` と `担当を確かめられない` は、段1 で commit を済ませていて、push しない（implementing-and-pushing の「commit して push する」）。`頼まれていない2つ目になる` と `pullrequestを作れない` は、段4 で push を済ませている。`出し方が書かれていない` は、worktree の branch に commit が1つも無い。
+**止まる出口のうち、担当を確かめて push する段を自分に持つのは `受け入れ目標を達成できない` だけである。**`別の人が担当になっている` は、段1 で commit を済ませていて、担当の確かめが「push してよい」と出たときだけ push する（starting-run の「担当が移ったとき」の道1）。`担当を確かめられない` は push しない（implementing-and-pushing の「commit して push する」）。`頼まれていない2つ目になる` と `pullrequestを作れない` は、段4 で push を済ませている。`出し方が書かれていない` は、worktree の branch に commit が1つも無い。
 
-**`受け入れ目標を達成できない` の push の前にも担当を確かめる。**別の人が担当になっていた場合と、担当を確かめられなかった場合は、push も判断票の貼り付けもせずに、commit の在りかを報告に書く。どちらも `blocked` を表明して終わるので、代替フローにしていない。その場合は、POSTCONDITION の「commit は remote に載っている」は成り立たない。
+**`受け入れ目標を達成できない` の push の前にも担当を確かめる。**担当を確かめられなかった場合は、push も判断票の貼り付けもせずに、commit の在りかを報告に書き、`blocked` を表明して終わるので、代替フローにしていない。担当が移っていた場合は、starting-run の「担当が移ったとき」の道1 か道2 で終える（`working`）。その場合は、POSTCONDITION の「commit は remote に載っている」は成り立たない。
 
 **止まる出口で貼る判断票**は、posting-review-verdict の「pull request ができる前の判断票」の「止まるとき」である。push できなければ貼らない。issue の公開範囲がコードのリポジトリより広ければ、件数だけを貼る。
 
@@ -198,12 +198,16 @@ sequenceDiagram
             S->>GH: Status に blocked の遷移先を書く
             U->>GH: 目標をどうするかをコメントし、Status を dispatch_state へ戻す
         else 受け入れ目標を全部達成できる
-            CC->>GH: issue の担当者と自分のログイン名を要求する
-            alt 別の人が担当になっているか、担当を確かめられない
+            CC->>GH: issue の担当continuo の欄の値と hold・released のコメントを要求する
+            alt 別の人が担当になっている
+                CC->>GH: push してよいと出たときだけ push し、続きに要ることを報告のコメントとして issue へ書く
+                CC->>S: working の表明で turn を終える
+                Note over S: 担当が移った run なので表明を読まず、Status を書かない
+            else 担当を確かめられない
                 CC->>GH: commit の在りかを報告のコメントとして issue へ書く（push しない）
                 CC->>S: blocked の表明で turn を終える
                 S->>GH: Status に blocked の遷移先を書く
-            else 担当が自分であるか、担当者が1人もいない
+            else 担当が自分の continuo である
                 CC->>GH: commit を push する
                 CC->>GH: いま居る branch の pull request を、終わったものも含めて要求する
                 alt 開いたものが既にある
@@ -242,7 +246,7 @@ sequenceDiagram
 flowchart TD
     BS1["1 エージェントは手元の変更を commit する"]
     BS2{"2 エージェントは VALIDATES THAT 受け入れ目標を全部達成できる"}
-    BS3{"3 エージェントは VALIDATES THAT issue の担当が自分であるか、担当者が1人もいない"}
+    BS3{"3 エージェントは VALIDATES THAT issue の担当continuo の欄の値が自分の continuo の選択肢であるか、欄が空でいちばん新しい hold が自分の continuo のものである"}
     BS4["4 エージェントは commit を push する"]
     BS5{"5 エージェントは VALIDATES THAT いま居る branch の open な pull request がまだ無い"}
     BS6{"6 エージェントは VALIDATES THAT マージ済みか close 済みの pull request が無いか、その pull request が終わったあとに信頼できる人間が新しい作業を頼んでいる"}
@@ -255,10 +259,10 @@ flowchart TD
     A1S4["受け入れ目標を達成できない 4 エージェントは応答の最後に判断を仰ぐ表明を1行書く"]
     A1S5["受け入れ目標を達成できない 5 システムはカンバンの issue の Status に blocked の遷移先を書く"]
     A1S6(["受け入れ目標を達成できない 6 ABORT"])
-    A2S1["別の人が担当になっている 1 エージェントは commit を push しない"]
-    A2S2["別の人が担当になっている 2 エージェントは、いまの担当と、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く"]
-    A2S3["別の人が担当になっている 3 エージェントは応答の最後に判断を仰ぐ表明を1行書く"]
-    A2S4["別の人が担当になっている 4 システムはカンバンの issue の Status に blocked の遷移先を書く"]
+    A2S1["別の人が担当になっている 1 エージェントは、担当の確かめが「いちばん新しい hold は自分のものです（push してよい）」と出たときは push して手元の判断票を issue か pull request へ貼り、そう出なかったとき（「push しない」か「担当が外れました」）は push せずに、push していない commit の branch と短い hash を issue へ書く"]
+    A2S2["別の人が担当になっている 2 エージェントは pull request を新しく作らない"]
+    A2S3["別の人が担当になっている 3 エージェントは、続きに要ることを報告のコメントとして issue へ書き、応答の最後に作業を続ける表明（working）を1行書く"]
+    A2S4["別の人が担当になっている 4 システムは、担当が移った run の turn の終わりなので、表明を読まず、カンバンの issue の Status を書かない"]
     A2S5(["別の人が担当になっている 5 ABORT"])
     A3S1["担当を確かめられない 1 エージェントは commit を push しない"]
     A3S2["担当を確かめられない 2 エージェントは、担当を確かめられなかったことと、push していない commit の branch と短い hash を、報告のコメントとして issue へ書く"]

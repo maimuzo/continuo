@@ -50,3 +50,7 @@
 | 39 | 書かなかったテスト | 「身元ファイルへ時刻を書けなかったとき」のテストは書かない | 書き込みを失敗させるには、身元ファイルの置き場所を書けなくする必要がある。root で走らせると権限では失敗させられず、テストを走らせる利用者で結果が変わる。時刻を書けなくても、その process のあいだは集合が2件目を止める | `internal/orchestrator/lifecycle.go` の `postCleanupDeferred` | 85% |
 | 40 | 見送りの知らせ方を変えたこと（判断37・38・39 を置き換える） | `失うものが残っている` の3・4段を「同じ worktree が3回続けて片付かなければ、理由と手順をコメントし、Status を動かす」に直した | 人間の決定（issue #359。「Doneで片付けれなかったらBlockedに移して」「自動的に処理できるならBlockedに移す必要はない」）。run の終わり・復元・起動時の掃除はコメントしない。**IF で分けなかった。**回数で経路を分けると、うしろの経路の番号が増え、通る段は変わらない | `internal/orchestrator/uncleanable.go` の `noteUncleaned`、`internal/orchestrator/reconcile.go` の `reconcileWorktrees` | 90% |
 | 41 | 段19 と `消し切れないworktree` を足したこと | `before_remove` のあと、削除の前に、continuo の利用者では消せないディレクトリが無いことを確かめる。あれば何も消さずに ABORT | 消し始めると `.git` と身元ファイルだけが消えた worktree が残る（issue #359）。宛先の確かめ（判断23）より後に置き、フックで片付ける人を妨げない。検算のために開いた workspace は閉じる。経路が1本増え、P004 から後ろの番号が1つずつずれた | `internal/workspace/cleanup.go` の `Cleanup`、`internal/workspace/deletable.go` の `scanDeletable` | 90% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。

@@ -278,7 +278,7 @@ const (
 
 	// 複数の機械で担当を持ち回るときに issue へ書く文言である（設計 3-77a / 3-77b / 3-77c）。
 
-	// KeyHandoffBidCandidacy は入札のコメントの1行目に出る（入札したアカウントのログイン名を差し込む）。
+	// KeyHandoffBidCandidacy は入札のコメントの1行目に出る（入札した continuo の表示名を差し込む。issue #369）。
 	KeyHandoffBidCandidacy Key = "handoff.bid.candidacy"
 	// KeyHandoffBidDeadline は入札のコメントの2行目に出る（締め切りまでの分数を差し込む）。
 	//
@@ -291,36 +291,66 @@ const (
 	KeyHandoffBidDeadlineOne Key = "handoff.bid.deadline_one"
 	// KeyHandoffBidNoDeadline は、締め切りを待たない設定のときに入札のコメントの2行目に出る。
 	KeyHandoffBidNoDeadline Key = "handoff.bid.no_deadline"
-	// KeyHandoffHoldAssigned は hold のコメントの1行目に出る（担当になったアカウントのログイン名を差し込む）。
+	// KeyHandoffHoldAssigned は hold のコメントの1行目に出る（担当になった continuo の表示名を差し込む。issue #369）。
+	// **入札を経ない hold にも出るので、入札の説明は含めない**（入札に勝ったときは KeyHandoffHoldBidWon を続ける）。
 	KeyHandoffHoldAssigned Key = "handoff.hold.assigned"
+	// KeyHandoffHoldBidWon は、入札に勝ったときだけ hold の1行目に続けて出す、なぜその continuo なのかの文である
+	// （issue #369 実装レビュー3周目）。
+	KeyHandoffHoldBidWon Key = "handoff.hold.bid_won"
 	// KeyHandoffHoldStarting は hold のコメントの2行目に出る（branch の名前を差し込む）。
 	KeyHandoffHoldStarting Key = "handoff.hold.starting"
 	// KeyHandoffHoldStartingNoBranch は、branch の名前を組み立てられなかったときに
 	// hold のコメントの2行目に出る。
 	KeyHandoffHoldStartingNoBranch Key = "handoff.hold.starting_no_branch"
 	// KeyHandoffHoldDirectChatReturned は、direct chat から作業中の Status へ戻したときの hold の
-	// 人間向けの1行目に出る（設計 3-83h。自分のログイン名を差し込む）。
+	// 人間向けの1行目に出る（設計 3-83h。自分の表示名を差し込む。issue #369）。
 	// **印と JSON は入札の hold と同じにする。**人間向けの文だけが違う。
 	KeyHandoffHoldDirectChatReturned Key = "handoff.hold.direct_chat_returned"
 	// KeyHandoffReleasedReassign は released のコメントの1行目に出る。
 	KeyHandoffReleasedReassign Key = "handoff.released.reassign"
-	// KeyHandoffReleasedDoNotPush は released のコメントの2行目に出る（担当を外されたアカウントのログイン名を差し込む）。
+	// KeyHandoffReleasedDoNotPush は released のコメントの2行目に出る（担当を外された continuo の ULID（`from`）を差し込む。issue #369）。
 	KeyHandoffReleasedDoNotPush Key = "handoff.released.do_not_push"
 	// KeyHandoffReleasedWeeklyWaitLimit は、1週間の枠を待つ上限を超えて自分で手放したときの
-	// released のコメントの2行目に出る（gh のアカウント名を差し込む。issue #197）。
+	// released のコメントの2行目に出る（手放した continuo の表示名を差し込む。issue #197 / #369）。
 	//
 	// **こちらは `after_run` が成功したときに出す。**文面は「`after_run` が `git push` を含むなら」と
 	// 条件を付ける（continuo は `after_run` の中身を知らない）。
 	KeyHandoffReleasedWeeklyWaitLimit Key = "handoff.released.weekly_wait_limit"
 	// KeyHandoffReleasedWeeklyWaitLimitNoPush は、同じ理由で手放したが
-	// `workspace_hooks.after_run` が走らなかったときの2行目に出る（gh のアカウント名を差し込む）。
+	// `workspace_hooks.after_run` が走らなかったときの2行目に出る（手放した continuo の表示名を差し込む）。
 	//
 	// **remote に続きが入っていない可能性がある。**次に拾う機械へそれを伝える。
 	KeyHandoffReleasedWeeklyWaitLimitNoPush Key = "handoff.released.weekly_wait_limit_no_push"
 	// KeyHandoffReleasedWeeklyWaitLimitNotStarted は、担当が自分の issue に着手する前に、1週間の枠を待つ
 	// 上限を超えていて使用率100%なので、Claude Code も `after_run` も走らせずに手放したときの2行目に出る
-	// （gh のアカウント名を差し込む。issue #262）。
+	// （手放した continuo の表示名を差し込む。issue #262 / #369）。
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted Key = "handoff.released.weekly_wait_limit_not_started"
+	// KeyHandoffReleasedHoldWithdrawn は着手する前に担当continuo が別の continuo へ移ったので hold を取り下げた released の本文である（issue #369）。
+	KeyHandoffReleasedHoldWithdrawn Key = "handoff.released.hold_withdrawn"
+	// KeyHandoffReleasedHandedOverHead は、担当continuo の欄が別の continuo に移ったので手を離したときの
+	// released の1行目に出る（手を離した continuo の表示名を差し込む。issue #369）。
+	KeyHandoffReleasedHandedOverHead Key = "handoff.released.handed_over_head"
+	// KeyHandoffReleasedHandedOverEmptyHead は欄が空のまま別の continuo が担当を取ったので手を離した released の1行目である（issue #369）。
+	KeyHandoffReleasedHandedOverEmptyHead Key = "handoff.released.handed_over_empty_head"
+	// KeyHandoffReleasedHandedOverNotContinuoHead は、担当continuo の値が continuo の選択肢でなくなったので手を離した
+	// released の1行目である（手を離した continuo の表示名を差し込む。issue #369 実装レビュー3周目）。
+	KeyHandoffReleasedHandedOverNotContinuoHead Key = "handoff.released.handed_over_not_continuo_head"
+	// KeyHandoffReleasedHandedOverDirectChat は、direct chat のあいだに担当が移ったときの2行目に出る（branch を差し込む）。
+	// **push したかは確かめていない**（人間が操作中だった）。
+	KeyHandoffReleasedHandedOverDirectChat Key = "handoff.released.handed_over_direct_chat"
+	// KeyHandoffReleasedHandedOverRemoved は、push 済みで手元に変更が無く、worktree を片付けたときの2行目に出る
+	// （branch と先端の短い hash を差し込む）。
+	KeyHandoffReleasedHandedOverRemoved Key = "handoff.released.handed_over_removed"
+	// KeyHandoffReleasedHandedOverKeptPushed は、push 済みだが worktree を残したときの2行目に出る
+	// （branch・先端の短い hash・残した理由を差し込む）。
+	KeyHandoffReleasedHandedOverKeptPushed Key = "handoff.released.handed_over_kept_pushed"
+	// KeyHandoffReleasedHandedOverKept は、push していない変更が残っていて worktree を残したときの2行目に出る
+	// （branch・先端の短い hash・残した理由・issue の URL を差し込む）。
+	// **前の担当のディレクトリで `continuo abandon` を叩く案内を必ず出す。**
+	KeyHandoffReleasedHandedOverKept Key = "handoff.released.handed_over_kept"
+	// KeyHandoffReleasedHandedOverNoWorktree は、worktree のパスが分からない run から手を離したときの2行目に出る
+	// （branch を差し込む。worktree には触らず、push したかも確かめていない。issue #369 実装レビュー4周目）。
+	KeyHandoffReleasedHandedOverNoWorktree Key = "handoff.released.handed_over_no_worktree"
 	// KeyHandoffLostReason は、走っている最中に担当が移っていた run を止めるときの理由に出る。
 	KeyHandoffLostReason Key = "handoff.lost.reason"
 	// KeyFsprobeWorkspaceRootFailed は worktree の置き場所に書けなかったときのエラーに出る。
@@ -882,8 +912,6 @@ const (
 	KeyCLIAbandonFlagTo Key = "cli.abandon.flag_to"
 	// KeyCLIAbandonFlagPark は--park の説明に出る。
 	KeyCLIAbandonFlagPark Key = "cli.abandon.flag_park"
-	// KeyCLIAbandonFlagID は--id の説明に出る。
-	KeyCLIAbandonFlagID Key = "cli.abandon.flag_id"
 	// KeyCLIAbandonUsage は `continuo abandon --help` の冒頭に出る。
 	KeyCLIAbandonUsage Key = "cli.abandon.usage"
 	// KeyCLIAbandonErrIssueURLRequired はissue の URL が渡されなかったときに出る。
@@ -911,8 +939,6 @@ const (
 
 	// KeyAbandonHerdrSocketUnresolved はherdr の socket の場所を決められないときに出る。
 	KeyAbandonHerdrSocketUnresolved Key = "abandon.herdr_socket_unresolved"
-	// KeyAbandonRuntimeDirFailed は実行時ディレクトリを用意できないときに出る。
-	KeyAbandonRuntimeDirFailed Key = "abandon.runtime_dir_failed"
 	// KeyAbandonWorkspaceFailed は worktree の置き場所を用意できないときに出る。
 	KeyAbandonWorkspaceFailed Key = "abandon.workspace_failed"
 
@@ -1157,6 +1183,13 @@ const (
 
 	// KeyAbandonStatusLeftAlone は--to が無いのでStatus を動かさないときに出る。
 	KeyAbandonStatusLeftAlone Key = "abandon.status_left_alone"
+	// KeyAbandonAssigneeForeign は担当continuo が別の continuo なので Status を動かさないときに出る（issue #369）。
+	KeyAbandonAssigneeForeign Key = "abandon.assignee_foreign"
+	// KeyAbandonErrAssigneeForeignPaneAlive は担当continuo が別の continuo で、動いている continuo の pane が
+	// まだ生きているので止まるときに出る（issue #369。`--force` でも止まる）。
+	KeyAbandonErrAssigneeForeignPaneAlive Key = "abandon.err_assignee_foreign_pane_alive"
+	// KeyAbandonErrAssigneeUnreadable は担当continuo の欄を読めないので Status を書く前に止まるときに出る（issue #369）。
+	KeyAbandonErrAssigneeUnreadable Key = "abandon.err_assignee_unreadable"
 	// KeyAbandonErrStatusTargetUnknown は--to があるのに issue をカンバンから引けないときに出る。
 	KeyAbandonErrStatusTargetUnknown Key = "abandon.err_status_target_unknown"
 	// KeyAbandonStatusMoved はStatus を動かしたときに出る。
@@ -1179,22 +1212,6 @@ const (
 	KeyCLIMainFlagLogLevel Key = "cli.main.flag_log_level"
 	// KeyCLIMainFlagPort は--port の説明に出る。
 	KeyCLIMainFlagPort Key = "cli.main.flag_port"
-	// KeyCLIMainFlagID は--id の説明に出る。
-	KeyCLIMainFlagID Key = "cli.main.flag_id"
-	// KeyCLIErrInvalidID は --id に渡された名前が使えないことを表す。
-	KeyCLIErrInvalidID Key = "cli.err_invalid_id"
-	// KeyCLIErrInstanceLayout はロックの置き場所そのものを決められないことを表す。
-	KeyCLIErrInstanceLayout Key = "cli.err_instance_layout"
-	// KeyInstanceValidateIDTooLong は `--id` の名前が長すぎるときに出る。
-	KeyInstanceValidateIDTooLong Key = "instance.validate_id.too_long"
-	// KeyInstanceValidateIDInvalidShape は `--id` の名前に使えない文字があるときに出る。
-	KeyInstanceValidateIDInvalidShape Key = "instance.validate_id.invalid_shape"
-	// KeyInstanceRootHomeDirFailed は ~/.continuo を組み立てるためのホームディレクトリを引けなかったときに出る。
-	KeyInstanceRootHomeDirFailed Key = "instance.root.home_dir_failed"
-	// KeyInstanceEnsureLockDirFailed はロックファイルを置くディレクトリを作れなかったときに出る。
-	KeyInstanceEnsureLockDirFailed Key = "instance.ensure_lock_dir.failed"
-	// KeyInstanceEnsureLockDirUnresolved は Resolve を通していない Layout を渡されたときに出る。
-	KeyInstanceEnsureLockDirUnresolved Key = "instance.ensure_lock_dir.unresolved"
 
 	// KeyCLIMainErrPortRange は --port の値が 0〜65535 の外だったことを表す。
 	KeyCLIMainErrPortRange Key = "cli.main.err_port_range"
@@ -1300,29 +1317,19 @@ const (
 	KeyDashboardNoGated Key = "dashboard.no_gated"
 	// KeyDashboardNoteGated は着手できずに止まっているものの表の下の注記に出る。
 	KeyDashboardNoteGated Key = "dashboard.note_gated"
-	// KeyDashboardGateReasonHumanAssigned は担当者が1人付いている行の理由に出る。
-	KeyDashboardGateReasonHumanAssigned Key = "dashboard.gate_reason_human_assigned"
-	// KeyDashboardGateReasonManyAssignees は担当者が2人以上いる行の理由に出る。
-	KeyDashboardGateReasonManyAssignees Key = "dashboard.gate_reason_many_assignees"
-	// KeyDashboardGateReasonManyAssigneesWithSelf は、担当者が2人以上いて
-	// gh の持ち主も混じっている行の理由に出る。
-	KeyDashboardGateReasonManyAssigneesWithSelf Key = "dashboard.gate_reason_many_assignees_with_self"
-	// KeyDashboardGateRemedyHumanAssigned は担当者が1人付いている行の直し方に出る。
-	KeyDashboardGateRemedyHumanAssigned Key = "dashboard.gate_remedy_human_assigned"
-	// KeyDashboardGateRemedyManyAssignees は担当者が2人以上いる行の直し方に出る。
-	KeyDashboardGateRemedyManyAssignees Key = "dashboard.gate_remedy_many_assignees"
-	// KeyDashboardGateRemedyManyAssigneesWithSelf は、担当者が2人以上いて
-	// gh の持ち主も混じっている行の直し方に出る。
-	KeyDashboardGateRemedyManyAssigneesWithSelf Key = "dashboard.gate_remedy_many_assignees_with_self"
+	// KeyDashboardGateReasonForeignOption は、担当continuo の値が continuo の選択肢ではない行の理由に出る（値）。
+	KeyDashboardGateReasonForeignOption Key = "dashboard.gate_reason_foreign_option"
+	// KeyDashboardGateRemedyForeignOption は、担当continuo の値が continuo の選択肢ではない行の直し方に出る。
+	KeyDashboardGateRemedyForeignOption Key = "dashboard.gate_remedy_foreign_option"
+	// KeyDashboardGateReasonDuplicateField は、担当continuo という名前の欄が2つあり、値が使わない欄にしか無い行の理由に出る
+	// （値。issue #369 実装レビュー3周目）。
+	KeyDashboardGateReasonDuplicateField Key = "dashboard.gate_reason_duplicate_field"
+	// KeyDashboardGateRemedyDuplicateField は、同じ行の直し方に出る。
+	KeyDashboardGateRemedyDuplicateField Key = "dashboard.gate_remedy_duplicate_field"
 	// KeyDashboardBadgeNotNoticed は案内をまだ書いていない行の印に出る。
 	KeyDashboardBadgeNotNoticed Key = "dashboard.badge_not_noticed"
-	// KeyDashboardBadgeNoticeOff は on_assignee_gate: warn_only で切ってある行の印に出る。
-	KeyDashboardBadgeNoticeOff Key = "dashboard.badge_notice_off"
 	// KeyDashboardBadgeNoticeCapped はコメントが上限で切れていて確かめられなかった行の印に出る。
 	KeyDashboardBadgeNoticeCapped Key = "dashboard.badge_notice_capped"
-	// KeyDashboardBadgeNoticeUnclearOwner は、gh の持ち主が担当者に混じっていて
-	// 切り分けられなかった行の印に出る。
-	KeyDashboardBadgeNoticeUnclearOwner Key = "dashboard.badge_notice_unclear_owner"
 	// KeyDashboardBadgeNoticeNoBody は、その理由に issue へ書く本文が
 	// 用意されていない行の印に出る。
 	KeyDashboardBadgeNoticeNoBody Key = "dashboard.badge_notice_no_body"
@@ -1397,9 +1404,6 @@ const (
 
 // hook を受ける socket の置き場所（internal/socketpath）のエラーの文言。
 const (
-	// KeySocketpathRuntimeDirHomeDirFailed は既定の ~/.continuo/run を組み立てるための
-	// ホームディレクトリを取得できなかったときに出る。
-	KeySocketpathRuntimeDirHomeDirFailed Key = "socketpath.runtime_dir.home_dir_failed"
 	// KeySocketpathCheckAbsNotAbsolute は置き場所として渡された値が絶対パスでないときに出る。
 	// 最初の %s には socketpath.source.* の文言が入る。
 	KeySocketpathCheckAbsNotAbsolute Key = "socketpath.check_abs.not_absolute"
@@ -1433,8 +1437,6 @@ const (
 	KeySocketpathSourceEnvXDGRuntimeDir Key = "socketpath.source.env_xdg_runtime_dir"
 	// KeySocketpathSourceEnvTMPDir は環境変数 TMPDIR から読んだことを表す。
 	KeySocketpathSourceEnvTMPDir Key = "socketpath.source.env_tmpdir"
-	// KeySocketpathSourceConfigListen は設定キー claude.hook_bridge.listen から読んだことを表す。
-	KeySocketpathSourceConfigListen Key = "socketpath.source.config_hook_bridge_listen"
 )
 
 // WORKFLOW.md の読み込み（internal/config）のエラーの文言。
@@ -1511,9 +1513,6 @@ const (
 	// KeyConfigValidateHandoffProgressIntervalTooLong は
 	// tracker.provider.handoff.progress_interval_ms が idle_timeout_ms 以上のときの理由である。
 	KeyConfigValidateHandoffProgressIntervalTooLong Key = "config.validate.handoff_progress_interval_too_long"
-	// KeyConfigValidateHandoffRecheckIntervalRange は
-	// tracker.provider.handoff.recheck_interval_ms が負のときに出る。
-	KeyConfigValidateHandoffRecheckIntervalRange Key = "config.validate.handoff_recheck_interval_range"
 	// KeyConfigValidateHandoffMarginRange は
 	// tracker.provider.handoff の2つのマージンが 0〜100 の外にあるときに出る。
 	//
@@ -1532,9 +1531,6 @@ const (
 	// tracker.provider.handoff.weekly_margin_percent_by_days_until_reset に整数でない値（小数・% 付きなど）があるときに出る（issue #324）。
 	// **小数は YAML の読み込みで黙って切り捨てられる**ので、黙って通さない。
 	KeyConfigValidateHandoffMarginDaysNotInteger Key = "config.validate.handoff_margin_days_not_integer"
-	// KeyConfigValidateHandoffOnAssigneeGate は
-	// tracker.provider.handoff.on_assignee_gate に知らない値が入っているときに出る。
-	KeyConfigValidateHandoffOnAssigneeGate Key = "config.validate.handoff_on_assignee_gate"
 	// KeyConfigValidateRateLimitWeeklyWaitRange は
 	// rate_limit.weekly_wait_limit_minutes が負のとき、または上限を超えたときに出る（issue #197）。
 	KeyConfigValidateRateLimitWeeklyWaitRange Key = "config.validate.rate_limit_weekly_wait_range"
@@ -1631,6 +1627,70 @@ const (
 	KeyHerdrAgentInvalidName Key = "herdr.agent.invalid_name"
 	// KeyHerdrAgentSendKeysEmpty は agent.send_keys に送るキーが1つも無いときに出る。
 	KeyHerdrAgentSendKeysEmpty Key = "herdr.agent.send_keys_empty"
+)
+
+// pane のシェルへ CLAUDE_CONFIG_DIR を渡して読み戻す部品（internal/herdr の SendClaudeConfigDir。issue #369）の文言。
+const (
+	// KeyHerdrPaneEnvShellNotForeground は、予算のあいだ pane の前面がシェルに戻らず、何も送れなかったときに出る。
+	KeyHerdrPaneEnvShellNotForeground Key = "herdr.pane_env.shell_not_foreground"
+	// KeyHerdrPaneEnvNotEchoed は、送ったが予算のあいだに読み戻しの印の行が出なかったときに出る。
+	KeyHerdrPaneEnvNotEchoed Key = "herdr.pane_env.not_echoed"
+	// KeyHerdrPaneEnvUnsafeValue は、渡す値が単一引用に置けない文字を含むので送らなかったときに出る。
+	KeyHerdrPaneEnvUnsafeValue Key = "herdr.pane_env.unsafe_value"
+	// KeyHerdrPaneEnvErrorWithCause は最後に受けた herdr の誤りがあるときの書式である（文面・pane・誤り）。
+	KeyHerdrPaneEnvErrorWithCause Key = "herdr.pane_env.error_with_cause"
+	// KeyHerdrPaneEnvErrorWithoutCause は最後に受けた herdr の誤りが無いときの書式である（文面・pane）。
+	KeyHerdrPaneEnvErrorWithoutCause Key = "herdr.pane_env.error_without_cause"
+)
+
+// この continuo が使う Claude Code の設定ディレクトリ（internal/claudedir。`claude.config_dir`。issue #369）の文言。
+const (
+	// KeyClaudedirNotLoggedIn は、`claude.config_dir` の設定ディレクトリに `.claude.json` が無いときに出る（パス・手順）。
+	KeyClaudedirNotLoggedIn Key = "claudedir.not_logged_in"
+	// KeyClaudedirConfigFileUnreadable は、その `.claude.json` が在るかを確かめられなかったときに出る（パス・誤り）。
+	KeyClaudedirConfigFileUnreadable Key = "claudedir.config_file_unreadable"
+	// KeyClaudedirLoginSteps は、`claude.config_dir` を使う前の4つの手順である（設定ディレクトリ）。
+	KeyClaudedirLoginSteps Key = "claudedir.login_steps"
+	// KeyOrchestratorPassClaudeConfigDirFailed は、pane のシェルへ `CLAUDE_CONFIG_DIR` を渡せず、
+	// Claude Code を起動しなかったときに出る（herdr の誤り）。
+	KeyOrchestratorPassClaudeConfigDirFailed Key = "orchestrator.pass_claude_config_dir.failed"
+	// KeyTrustApplyConfigDirNotLoggedIn は、`continuo trust` が書く `.claude.json` が `claude.config_dir` の中に
+	// 無いときに出る（読めなかった誤り・手順）。
+	KeyTrustApplyConfigDirNotLoggedIn Key = "trust.apply.config_dir_not_logged_in"
+	// KeyDoctorClaudeHomeConfigDirNotLoggedIn は、doctor の「Claude の設定」で `claude.config_dir` の
+	// `.claude.json` が無いときの説明に出る（設定ディレクトリ）。
+	KeyDoctorClaudeHomeConfigDirNotLoggedIn Key = "doctor.claude_home.config_dir_not_logged_in"
+)
+
+// 担当continuo の欄の読み書きと、コメントの立場の読み取り（internal/tracker の assignee_field.go・
+// assignee_options.go・comment_association.go。issue #369）の文言。
+const (
+	// KeyTrackerAssigneeFieldProjectNotFound は、カンバンが見つからないときに出る（owner・番号）。
+	KeyTrackerAssigneeFieldProjectNotFound Key = "tracker.assignee_field.project_not_found"
+	// KeyTrackerAssigneeFieldTooManyPages は、担当continuo の値を読むページ数が上限を超えたときに出る（上限）。
+	KeyTrackerAssigneeFieldTooManyPages Key = "tracker.assignee_field.too_many_pages"
+	// KeyTrackerAssigneeFieldUnexpectedNode は、item ではない node が返ったときに出る（型名）。
+	KeyTrackerAssigneeFieldUnexpectedNode Key = "tracker.assignee_field.unexpected_node"
+	// KeyTrackerAssigneeFieldMissingForSet は、値を書こうとしたのに欄が無いときに出る（欄の名前）。
+	KeyTrackerAssigneeFieldMissingForSet Key = "tracker.assignee_field.missing_for_set"
+	// KeyTrackerAssigneeFieldMissingForClear は、値を空にしようとしたのに欄が無いときに出る（欄の名前）。
+	KeyTrackerAssigneeFieldMissingForClear Key = "tracker.assignee_field.missing_for_clear"
+	// KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate は、欄を作ったのに読み直すと無いときに出る（欄の名前）。
+	KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate Key = "tracker.assignee_options.field_not_found_after_create"
+	// KeyTrackerAssigneeOptionsFieldVanished は、選択肢を書いている途中で欄が消えたときに出る（欄の名前）。
+	KeyTrackerAssigneeOptionsFieldVanished Key = "tracker.assignee_options.field_vanished"
+	// KeyTrackerAssigneeOptionsKeepNotOwn は、残す選択肢が自分の ULID のものでないときに出る（選択肢・ULID）。
+	KeyTrackerAssigneeOptionsKeepNotOwn Key = "tracker.assignee_options.keep_not_own"
+	// KeyTrackerAssigneeOptionsAddedNotFound は、足した選択肢が読み直すと無いときに出る（選択肢）。
+	KeyTrackerAssigneeOptionsAddedNotFound Key = "tracker.assignee_options.added_not_found"
+	// KeyTrackerCommentAssociationBadURL は、コメントの URL から ID を取り出せないときに出る（URL）。
+	KeyTrackerCommentAssociationBadURL Key = "tracker.comment_association.bad_url"
+	// KeyTrackerCommentAssociationRequestFailed は、REST API へ接続できなかったときに出る（接続先）。
+	KeyTrackerCommentAssociationRequestFailed Key = "tracker.comment_association.request_failed"
+	// KeyTrackerCommentAssociationUnparsable は、REST の応答を JSON として読めないときに出る（応答の本文）。
+	KeyTrackerCommentAssociationUnparsable Key = "tracker.comment_association.unparsable"
+	// KeyTrackerCommentAssociationMissing は、応答に author_association が無いときに出る（コメントの ID）。
+	KeyTrackerCommentAssociationMissing Key = "tracker.comment_association.missing"
 )
 
 // カンバンを読み書きするためのトークンの取得（internal/tracker の GHAuthTokenForHost）の文言。
@@ -1910,7 +1970,7 @@ const (
 // 読む・確かめる・書く・閉じる・作るの5つは、どちらの経路でも同じ失敗である。
 //
 // **文言にファイルの名前を埋め込んではならない。**同じ経路を WORKFLOW.md と
-// `<実行時ディレクトリ>/issues/<スラグ>/settings.json` が通るので、埋め込むと落ちた当の
+// `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/settings.json` が通るので、埋め込むと落ちた当の
 // ファイルとは別のファイルを名乗る。**呼ぶ側が filepath.Base(path) を1つ目の引数として渡す。**
 const (
 	// KeyScaffoldFileReadFailed はWORKFLOW.md を読み込めなかったときに出る。
@@ -2636,6 +2696,17 @@ const (
 	// **これは失敗ではない。**受けた側は pane を閉じず、1回目の turn も送らずに、
 	// 走っている turn の終わりを待つ。
 	KeyOrchestratorErrStartupBusy Key = "orchestrator.err_startup_busy"
+	// KeyOrchestratorAssigneeFieldWriteRefused は、起動時に担当continuo の欄か自分の選択肢の書き込みを
+	// GitHub が断ったので起動を止めるときに出る（issue #369。欄の名前・表示名・理由）。画面で足す手を添える。
+	KeyOrchestratorAssigneeFieldWriteRefused Key = "orchestrator.assignee_field.write_refused"
+	// KeyOrchestratorAssigneeFieldPrepareFailed は、起動時に担当continuo の欄と自分の選択肢を用意できなかったときに出る
+	// （issue #369。欄の名前・理由）。
+	KeyOrchestratorAssigneeFieldPrepareFailed Key = "orchestrator.assignee_field.prepare_failed"
+	// KeyOrchestratorAssigneeOwnOptionMissing は、選択肢を作り直したのに自分の選択肢が見当たらないときのエラーである（issue #369）。
+	KeyOrchestratorAssigneeOwnOptionMissing Key = "orchestrator.assignee_field.own_option_missing"
+	// KeyOrchestratorAssociationUnreadable は、印を書いた人の立場を読めなかったときの番兵エラーである（issue #369）。
+	// **これが返った issue は、その巡回では判定しない。**
+	KeyOrchestratorAssociationUnreadable Key = "orchestrator.assignee_field.association_unreadable"
 	// KeyOrchestratorDirectChatReady は、direct chat の pane を用意したときに issue へ書く案内である
 	// （設計 3-83d の用意の段3）。表明の書き出し・failure_state・active_states の一覧を差し込む。
 	KeyOrchestratorDirectChatReady Key = "orchestrator.direct_chat.ready"
@@ -2643,12 +2714,9 @@ const (
 	// issue へ書く「閉じた記録」の2行目である（設計 3-85。issue #246）。1行目は `<!-- continuo:closed -->`
 	// で、その印はコードが付ける（言語で変えない）。差し込む値は無い。
 	KeyOrchestratorRelayClosedRecord Key = "orchestrator.relay.closed_record"
-	// KeyOrchestratorDirectChatAssigneesInvalid は、direct chat のカードの担当者が1人ではないので
-	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。人数・担当者の一覧・
-	// direct_chat_state・failure_state を差し込む。
-	KeyOrchestratorDirectChatAssigneesInvalid Key = "orchestrator.direct_chat.assignees_invalid"
-	// KeyOrchestratorDirectChatNoAssignees は、担当者の一覧が空のときに一覧の代わりに出る（設計 3-83h）。
-	KeyOrchestratorDirectChatNoAssignees Key = "orchestrator.direct_chat.no_assignees"
+	// KeyOrchestratorDirectChatAssigneeEmpty は、direct chat のカードの担当continuo が巡回2回続けて空なので
+	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。direct_chat_state・failure_state を差し込む。
+	KeyOrchestratorDirectChatAssigneeEmpty Key = "orchestrator.direct_chat.assignee_empty"
 	// KeyOrchestratorDirectChatSetupLimit は、direct chat の用意が上限まで続けて落ちたので
 	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。回数・最後の理由・
 	// direct_chat_state・failure_state を差し込む。**担当者を直せとは書かない。**
@@ -2678,7 +2746,7 @@ const (
 	KeyDaemonRunAlreadyRunning Key = "daemon.run.already_running"
 	// KeyDaemonRunLockFileFailed は二重起動ではなく、ロックファイルそのものを用意できなかったときに出る。
 	KeyDaemonRunLockFileFailed Key = "daemon.run.lock_file_failed"
-	// KeyDaemonRunInstanceFailed は `--id` からロックの置き場所を決められなかったときに出る。
+	// KeyDaemonRunInstanceFailed は `.continuo_state/`（ULID と照合）を用意できなかったときに出る（issue #369）。
 	KeyDaemonRunInstanceFailed Key = "daemon.run.instance_failed"
 	// KeyDaemonRunStartupChecksFailed は起動時の検査に落ちたときに出る（生きている pane は閉じない）。
 	KeyDaemonRunStartupChecksFailed Key = "daemon.run.startup_checks_failed"
@@ -2844,7 +2912,7 @@ const (
 	KeyAgentPluginOrphanFailed Key = "agentplugin.orphan_failed"
 	// KeyAgentPluginSystemPromptReadFailed は古い版が使われているかを、システムプロンプトから確かめられないときの誤りである。
 	KeyAgentPluginSystemPromptReadFailed Key = "agentplugin.system_prompt_read_failed"
-	// KeyOrchestratorPrepareLaunchRuntimeDirUnknown は実行時ディレクトリが決まっていないので plugin とシステムプロンプトを書けないときの誤りである（issue #288）。
+	// KeyOrchestratorPrepareLaunchRuntimeDirUnknown は `.continuo_state/` の場所が決まっていないので plugin とシステムプロンプトを書けないときの誤りである（issue #288）。
 	KeyOrchestratorPrepareLaunchRuntimeDirUnknown Key = "orchestrator.prepare_launch.runtime_dir_unknown"
 	// KeyOrchestratorPrepareLaunchPluginFailed はClaude Code に渡す plugin を書き出せないときの誤りである。
 	KeyOrchestratorPrepareLaunchPluginFailed Key = "orchestrator.prepare_launch.plugin_failed"
@@ -2870,7 +2938,7 @@ const (
 	KeyCLIPromptBreakdownFirstBody Key = "cli.prompt.breakdown_first_body"
 	// KeyCLIPromptBreakdownPluginPlaceholder は内訳の、plugin の置き換える語をそのまま出したことの1行である。
 	KeyCLIPromptBreakdownPluginPlaceholder Key = "cli.prompt.breakdown_plugin_placeholder"
-	// KeyCLIPromptWarnNoPluginDir は`continuo prompt --show --url` で実行時ディレクトリを求められず、plugin の置き換える語をそのまま出すときに標準エラーへ出る（issue #288）。
+	// KeyCLIPromptWarnNoPluginDir は`continuo prompt --show --url` で `.continuo_state/` の場所を求められず、plugin の置き換える語をそのまま出すときに標準エラーへ出る（issue #288）。
 	KeyCLIPromptWarnNoPluginDir Key = "cli.prompt.warn_no_plugin_dir"
 	// KeyClaudeVersionNoVersion は`--version` の出力から版を読めなかったときの誤りである（issue #288）。
 	KeyClaudeVersionNoVersion Key = "claudeversion.no_version"
@@ -2960,6 +3028,86 @@ const (
 	KeyAbandonUndeletable Key = "abandon.undeletable"
 	// KeyAbandonRetryHint はabandon が止まったときの次の手である。
 	KeyAbandonRetryHint Key = "abandon.retry_hint"
+	// KeyInstanceNotStarted はそのディレクトリで continuo がまだ一度も起動していない（state.json が無い）ことを表す（issue #369）。
+	KeyInstanceNotStarted Key = "instance.not_started"
+	// KeyInstanceCopied は.continuo_state/ が別の場所から写したものであるときに出る（issue #369）。
+	KeyInstanceCopied Key = "instance.copied"
+	// KeyInstanceMovedWithWorktrees は.continuo_state/ を移したのに、その ULID の worktree が残っているときに出る（issue #369）。
+	KeyInstanceMovedWithWorktrees Key = "instance.moved_with_worktrees"
+	// KeyInstancePathsNotAbsolute は起動したディレクトリのパスが絶対パスでないときに出る（issue #369）。
+	KeyInstancePathsNotAbsolute Key = "instance.paths_not_absolute"
+	// KeyInstancePathsUnresolved はPathsFor を通していない Paths が渡されたときに出る（issue #369）。
+	KeyInstancePathsUnresolved Key = "instance.paths_unresolved"
+	// KeyInstanceStateDirFailed は.continuo_state/ とその中の .gitignore を用意できないときに出る（issue #369）。
+	KeyInstanceStateDirFailed Key = "instance.state_dir_failed"
+	// KeyInstanceStateDirNotADirectory は.continuo_state/ がディレクトリでない（symlink かファイル）ときに出る（issue #369）。
+	KeyInstanceStateDirNotADirectory Key = "instance.state_dir_not_a_directory"
+	// KeyInstanceStateReadFailed はstate.json を読めないときに出る（issue #369）。
+	KeyInstanceStateReadFailed Key = "instance.state_read_failed"
+	// KeyInstanceStateBroken はstate.json の形が continuo の書いたものと違うときに出る（issue #369）。
+	KeyInstanceStateBroken Key = "instance.state_broken"
+	// KeyInstanceStateBrokenFields はstate.json の欄の値を見せる（issue #369）。
+	KeyInstanceStateBrokenFields Key = "instance.state_broken_fields"
+	// KeyInstanceStateWriteFailed はstate.json を書けないときに出る（issue #369）。
+	KeyInstanceStateWriteFailed Key = "instance.state_write_failed"
+	// KeyInstanceWorktreeRootReadFailed は<workspace.root>/<ULID> を読めないときに出る（issue #369）。
+	KeyInstanceWorktreeRootReadFailed Key = "instance.worktree_root_read_failed"
+	// KeyInstanceOriginStateUnreadable は記録した元の場所の state.json が在るのに読めない・壊れているときに出る（issue #369）。
+	KeyInstanceOriginStateUnreadable Key = "instance.origin_state_unreadable"
+	// KeyInstanceULIDRandFailed はULID の乱数を引けないときに出る（issue #369）。
+	KeyInstanceULIDRandFailed Key = "instance.ulid_rand_failed"
+	// KeySocketpathPrepareInvalidULID はsocket の置き場所に使う ULID が空・不正なときに出る（issue #369）。
+	KeySocketpathPrepareInvalidULID Key = "socketpath.prepare.invalid_ulid"
+	// KeySocketpathTmpBaseNotOwned は/tmp/continuo-<uid> の持ち主が自分でないときに出る（issue #369）。
+	KeySocketpathTmpBaseNotOwned Key = "socketpath.tmp_base.not_owned"
+	// KeySocketpathTmpBasePermNot0700 は/tmp/continuo-<uid> の権限が 0700 でないときに出る（issue #369）。
+	KeySocketpathTmpBasePermNot0700 Key = "socketpath.tmp_base.perm_not_0700"
+	// KeyConfigRemovedKey は消したキーが front matter に残っているときに出る（issue #369）。
+	KeyConfigRemovedKey Key = "config.removed_key"
+	// KeyConfigValidateLocalName はcontinuo_local_name の形が合わないときの求め（issue #369）。
+	KeyConfigValidateLocalName Key = "config.validate.local_name"
+	// KeyConfigClaudeEnvConfigDir はclaude.env に CLAUDE_CONFIG_DIR を書いたときに出る（issue #369）。
+	KeyConfigClaudeEnvConfigDir Key = "config.claude_env_config_dir"
+	// KeyConfigClaudeConfigDirOAuth はclaude.config_dir と rate_limit.source: oauth_usage_api を組み合わせたときに出る（issue #369）。
+	KeyConfigClaudeConfigDirOAuth Key = "config.claude_config_dir_oauth"
+	// KeyConfigValidateConfigDirChars はclaude.config_dir に使えない文字があるときの求め（issue #369）。
+	KeyConfigValidateConfigDirChars Key = "config.validate.config_dir_chars"
+	// KeyConfigValidateConfigDirNotAbs はclaude.config_dir が絶対パスでないときの求め（issue #369）。
+	KeyConfigValidateConfigDirNotAbs Key = "config.validate.config_dir_not_abs"
+	// KeyConfigValidateConfigDirMissing はclaude.config_dir が在るディレクトリでないときの求め（issue #369）。
+	KeyConfigValidateConfigDirMissing Key = "config.validate.config_dir_missing"
+	// KeyAbandonErrNotStarted はそのディレクトリの continuo がまだ起動していないときに出る（issue #369）。
+	KeyAbandonErrNotStarted Key = "abandon.err_not_started"
+	// KeyDoctorInstanceNotStarted はdoctor でまだ起動していないディレクトリを見たときに添える（issue #369）。
+	KeyDoctorInstanceNotStarted Key = "doctor.instance.not_started"
+	// KeyDoctorInstanceBlocked はdoctor が、常駐が起動を止める .continuo_state/ を見つけたときに出る（issue #369 実装レビュー2周目）。
+	KeyDoctorInstanceBlocked Key = "doctor.instance.blocked"
+	// KeySocketpathPrepareTooLong は socket のパスが長すぎるときに CONTINUO_RUNTIME_DIR を案内する（issue #369）。
+	KeySocketpathPrepareTooLong Key = "socketpath.prepare.too_long"
+	// KeyOrchestratorStateDirNotAbs は orchestrator に渡した .continuo_state/ のパスが絶対パスでないときに出る（issue #369）。
+	KeyOrchestratorStateDirNotAbs Key = "orchestrator.new.state_dir_not_abs"
+	// KeyWorkspaceNewInstanceULIDInvalid はworkspace.Options の InstanceULID が ULID の形でないときに出る（組み立ての誤り。issue #369）。
+	KeyWorkspaceNewInstanceULIDInvalid Key = "workspace.new.instance_ulid_invalid"
+	// KeyWorkspaceNewBranchesPathNotAbsolute はbranch の控え（branches.json）のパスが絶対パスでないときに出る（組み立ての誤り。issue #369）。
+	KeyWorkspaceNewBranchesPathNotAbsolute Key = "workspace.new.branches_path_not_absolute"
+	// KeyWorkspaceBranchesReadFailed はこの continuo が作った branch の控え（.continuo_state/branches.json）を読めないときに出る（issue #369）。
+	KeyWorkspaceBranchesReadFailed Key = "workspace.branches.read_failed"
+	// KeyWorkspaceBranchesWriteFailed はこの continuo が作った branch の控え（.continuo_state/branches.json）を書けないときに出る（issue #369）。
+	KeyWorkspaceBranchesWriteFailed Key = "workspace.branches.write_failed"
+	// KeyWorkspaceIssueBranchForeign は残った branch がこの continuo の控えに無いので消さないときに出る（issue #369）。
+	KeyWorkspaceIssueBranchForeign Key = "workspace.issue_branch.foreign"
+	// KeyAbandonOrphanBranchForeign はcontinuo abandon が、この continuo の控えに無い branch を消さないときに出る（issue #369）。
+	KeyAbandonOrphanBranchForeign Key = "abandon.orphan_branch.foreign"
+	// KeyWorkspaceErrStatuslineCloneBusy はstatusline取得の clone で、別の continuo か同じ continuo の着手・片付けが herdr の workspace を開け閉めしているので、その回の statusline取得を見送るときの番兵である（issue #369）。
+	KeyWorkspaceErrStatuslineCloneBusy Key = "workspace.err.statusline_clone_busy"
+	// KeyWorkspaceStatuslineCloneBusy はstatusline取得の clone のロックが持たれていたので workspace を作らずに見送るときに出る（issue #369）。
+	KeyWorkspaceStatuslineCloneBusy Key = "workspace.statusline.clone_busy"
+	// KeyWorkspaceElsewhereOtherInstance はその issue の branch が、同じ workspace.root の別の continuo（前の担当）の worktree に出たままのときに出る（issue #369）。
+	KeyWorkspaceElsewhereOtherInstance Key = "workspace.elsewhere.other_instance"
+	// KeyWorkspaceElsewhereNoInstance はその issue の branch が、どの ULID の段の下でもない worktree に出たままのときに出る（前の版の worktree か、別の workspace.root を使う continuo のもの。issue #369）。
+	KeyWorkspaceElsewhereNoInstance Key = "workspace.elsewhere.no_instance"
+	// KeyWorkspaceElsewhereClone はその issue の branch を、clone の作業ディレクトリそのものが出しているときに出る（issue #369）。
+	KeyWorkspaceElsewhereClone Key = "workspace.elsewhere.clone"
 )
 
 // allKeys は宣言済みのキーを全部並べたものである。
@@ -3074,6 +3222,7 @@ var allKeys = []Key{
 	KeyHandoffBidNoDeadline,
 	KeyHandoffHoldAssigned,
 	KeyHandoffHoldStarting,
+	KeyHandoffHoldBidWon,
 	KeyHandoffHoldStartingNoBranch,
 	KeyHandoffHoldDirectChatReturned,
 	KeyHandoffReleasedReassign,
@@ -3081,6 +3230,15 @@ var allKeys = []Key{
 	KeyHandoffReleasedWeeklyWaitLimit,
 	KeyHandoffReleasedWeeklyWaitLimitNoPush,
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted,
+	KeyHandoffReleasedHoldWithdrawn,
+	KeyHandoffReleasedHandedOverHead,
+	KeyHandoffReleasedHandedOverEmptyHead,
+	KeyHandoffReleasedHandedOverNotContinuoHead,
+	KeyHandoffReleasedHandedOverDirectChat,
+	KeyHandoffReleasedHandedOverRemoved,
+	KeyHandoffReleasedHandedOverKeptPushed,
+	KeyHandoffReleasedHandedOverKept,
+	KeyHandoffReleasedHandedOverNoWorktree,
 	KeyHandoffLostReason,
 	KeyDoctorHerdrConfigUnreadable,
 	KeyDoctorHerdrSocketUnresolved,
@@ -3307,7 +3465,6 @@ var allKeys = []Key{
 	KeyCLIAbandonFlagForce,
 	KeyCLIAbandonFlagTo,
 	KeyCLIAbandonFlagPark,
-	KeyCLIAbandonFlagID,
 	KeyCLIAbandonUsage,
 	KeyCLIAbandonErrIssueURLRequired,
 	KeyCLIAbandonErrTooManyPositional,
@@ -3319,7 +3476,6 @@ var allKeys = []Key{
 	KeyAbandonIssueURLBadNumber,
 	KeyAbandonIssueURLHostMismatch,
 	KeyAbandonHerdrSocketUnresolved,
-	KeyAbandonRuntimeDirFailed,
 	KeyAbandonWorkspaceFailed,
 	KeyAbandonErrConfigLoad,
 	KeyAbandonErrBuild,
@@ -3406,6 +3562,9 @@ var allKeys = []Key{
 	KeyAbandonErrOrphanBranchDeleteFailed,
 	KeyAbandonOrphanBranchRemoved,
 	KeyAbandonStatusLeftAlone,
+	KeyAbandonAssigneeForeign,
+	KeyAbandonErrAssigneeForeignPaneAlive,
+	KeyAbandonErrAssigneeUnreadable,
 	KeyAbandonErrStatusTargetUnknown,
 	KeyAbandonStatusMoved,
 	KeyAbandonErrStatusFailed,
@@ -3413,14 +3572,6 @@ var allKeys = []Key{
 	KeyCLIMainUsage,
 	KeyCLIMainFlagLogLevel,
 	KeyCLIMainFlagPort,
-	KeyCLIMainFlagID,
-	KeyCLIErrInvalidID,
-	KeyCLIErrInstanceLayout,
-	KeyInstanceValidateIDTooLong,
-	KeyInstanceValidateIDInvalidShape,
-	KeyInstanceRootHomeDirFailed,
-	KeyInstanceEnsureLockDirFailed,
-	KeyInstanceEnsureLockDirUnresolved,
 	KeyCLIMainErrPortRange,
 	KeyCLIMainErrTooManyPositional,
 	KeyCLIMainStarting,
@@ -3469,16 +3620,12 @@ var allKeys = []Key{
 	KeyDashboardColGatedRemedy,
 	KeyDashboardNoGated,
 	KeyDashboardNoteGated,
-	KeyDashboardGateReasonHumanAssigned,
-	KeyDashboardGateReasonManyAssignees,
-	KeyDashboardGateReasonManyAssigneesWithSelf,
-	KeyDashboardGateRemedyHumanAssigned,
-	KeyDashboardGateRemedyManyAssignees,
-	KeyDashboardGateRemedyManyAssigneesWithSelf,
+	KeyDashboardGateReasonForeignOption,
+	KeyDashboardGateRemedyForeignOption,
+	KeyDashboardGateReasonDuplicateField,
+	KeyDashboardGateRemedyDuplicateField,
 	KeyDashboardBadgeNotNoticed,
-	KeyDashboardBadgeNoticeOff,
 	KeyDashboardBadgeNoticeCapped,
-	KeyDashboardBadgeNoticeUnclearOwner,
 	KeyDashboardBadgeNoticeNoBody,
 	KeyDashboardBadgeNoticeFailed,
 	KeyDashboardCaptionQuota,
@@ -3509,7 +3656,6 @@ var allKeys = []Key{
 	KeyLockAcquireAlreadyRunning,
 	KeyLockReleaseUnlockFailed,
 	KeyLockReleaseCloseFailed,
-	KeySocketpathRuntimeDirHomeDirFailed,
 	KeySocketpathCheckAbsNotAbsolute,
 	KeySocketpathCheckPathLenTooLong,
 	KeySocketpathEnsureDirParentMkdirFailed,
@@ -3522,7 +3668,6 @@ var allKeys = []Key{
 	KeySocketpathSourceEnvRuntimeDir,
 	KeySocketpathSourceEnvXDGRuntimeDir,
 	KeySocketpathSourceEnvTMPDir,
-	KeySocketpathSourceConfigListen,
 	KeyConfigResolvePathWorkDirNotAbsolute,
 	KeyConfigLoadPathNotAbsolute,
 	KeyConfigLoadReadFailed,
@@ -3547,12 +3692,10 @@ var allKeys = []Key{
 	KeyConfigValidateDirectChatStateConflict,
 	KeyConfigValidateHandoffProgressIntervalRange,
 	KeyConfigValidateHandoffProgressIntervalTooLong,
-	KeyConfigValidateHandoffRecheckIntervalRange,
 	KeyConfigValidateHandoffMarginRange,
 	KeyConfigValidateHandoffMarginDaysRange,
 	KeyConfigValidateHandoffMarginDaysNoValue,
 	KeyConfigValidateHandoffMarginDaysNotInteger,
-	KeyConfigValidateHandoffOnAssigneeGate,
 	KeyConfigValidateRateLimitWeeklyWaitRange,
 	KeyConfigExpandTrailingDollar,
 	KeyConfigExpandUnclosedBrace,
@@ -3585,6 +3728,30 @@ var allKeys = []Key{
 	KeyHerdrSocketPathSourceConfig,
 	KeyHerdrAgentInvalidName,
 	KeyHerdrAgentSendKeysEmpty,
+	KeyHerdrPaneEnvShellNotForeground,
+	KeyHerdrPaneEnvNotEchoed,
+	KeyHerdrPaneEnvUnsafeValue,
+	KeyHerdrPaneEnvErrorWithCause,
+	KeyHerdrPaneEnvErrorWithoutCause,
+	KeyClaudedirNotLoggedIn,
+	KeyClaudedirConfigFileUnreadable,
+	KeyClaudedirLoginSteps,
+	KeyOrchestratorPassClaudeConfigDirFailed,
+	KeyTrustApplyConfigDirNotLoggedIn,
+	KeyDoctorClaudeHomeConfigDirNotLoggedIn,
+	KeyTrackerAssigneeFieldProjectNotFound,
+	KeyTrackerAssigneeFieldTooManyPages,
+	KeyTrackerAssigneeFieldUnexpectedNode,
+	KeyTrackerAssigneeFieldMissingForSet,
+	KeyTrackerAssigneeFieldMissingForClear,
+	KeyTrackerAssigneeOptionsFieldNotFoundAfterCreate,
+	KeyTrackerAssigneeOptionsFieldVanished,
+	KeyTrackerAssigneeOptionsKeepNotOwn,
+	KeyTrackerAssigneeOptionsAddedNotFound,
+	KeyTrackerCommentAssociationBadURL,
+	KeyTrackerCommentAssociationRequestFailed,
+	KeyTrackerCommentAssociationUnparsable,
+	KeyTrackerCommentAssociationMissing,
 	KeyTrackerGHAuthTokenRunFailed,
 	KeyTrackerGHAuthTokenEmptyOutput,
 	KeyTrackerGHAPIUserRunFailed,
@@ -3956,10 +4123,13 @@ var allKeys = []Key{
 	KeyOrchestratorBlockedScreenCauseCommentTurn,
 	KeyOrchestratorCommentRequestEscNote,
 	KeyOrchestratorErrStartupBusy,
+	KeyOrchestratorAssigneeFieldWriteRefused,
+	KeyOrchestratorAssigneeFieldPrepareFailed,
+	KeyOrchestratorAssigneeOwnOptionMissing,
+	KeyOrchestratorAssociationUnreadable,
 	KeyOrchestratorDirectChatReady,
 	KeyOrchestratorRelayClosedRecord,
-	KeyOrchestratorDirectChatAssigneesInvalid,
-	KeyOrchestratorDirectChatNoAssignees,
+	KeyOrchestratorDirectChatAssigneeEmpty,
 	KeyOrchestratorDirectChatSetupLimit,
 	KeyOrchestratorRestoreBrokenWorktreeStop,
 	KeyOrchestratorRestoreHookListenFailed,
@@ -4092,6 +4262,46 @@ var allKeys = []Key{
 	KeyOrchestratorUncleanableMoveReason,
 	KeyAbandonUndeletable,
 	KeyAbandonRetryHint,
+	KeyInstanceNotStarted,
+	KeyInstanceCopied,
+	KeyInstanceMovedWithWorktrees,
+	KeyInstancePathsNotAbsolute,
+	KeyInstancePathsUnresolved,
+	KeyInstanceStateDirFailed,
+	KeyInstanceStateDirNotADirectory,
+	KeyInstanceStateReadFailed,
+	KeyInstanceStateBroken,
+	KeyInstanceStateBrokenFields,
+	KeyInstanceStateWriteFailed,
+	KeyInstanceWorktreeRootReadFailed,
+	KeyInstanceOriginStateUnreadable,
+	KeyInstanceULIDRandFailed,
+	KeySocketpathPrepareInvalidULID,
+	KeySocketpathTmpBaseNotOwned,
+	KeySocketpathTmpBasePermNot0700,
+	KeyConfigRemovedKey,
+	KeyConfigValidateLocalName,
+	KeyConfigClaudeEnvConfigDir,
+	KeyConfigClaudeConfigDirOAuth,
+	KeyConfigValidateConfigDirChars,
+	KeyConfigValidateConfigDirNotAbs,
+	KeyConfigValidateConfigDirMissing,
+	KeyAbandonErrNotStarted,
+	KeyDoctorInstanceNotStarted,
+	KeyDoctorInstanceBlocked,
+	KeySocketpathPrepareTooLong,
+	KeyOrchestratorStateDirNotAbs,
+	KeyWorkspaceNewInstanceULIDInvalid,
+	KeyWorkspaceNewBranchesPathNotAbsolute,
+	KeyWorkspaceBranchesReadFailed,
+	KeyWorkspaceBranchesWriteFailed,
+	KeyWorkspaceIssueBranchForeign,
+	KeyAbandonOrphanBranchForeign,
+	KeyWorkspaceErrStatuslineCloneBusy,
+	KeyWorkspaceStatuslineCloneBusy,
+	KeyWorkspaceElsewhereOtherInstance,
+	KeyWorkspaceElsewhereNoInstance,
+	KeyWorkspaceElsewhereClone,
 }
 
 // AllKeys は宣言済みのキーを全部返す。

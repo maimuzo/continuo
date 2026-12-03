@@ -60,7 +60,6 @@ const itemFieldsFragmentTemplate = `
       updatedAt
       repository { nameWithOwner isPrivate defaultBranchRef { name } }
       labels(first: 50) { nodes { name } }
-      assignees(first: 10) { totalCount nodes { id login } }
       blockedBy(first: 20) { nodes { id number state repository { nameWithOwner } } }
       linkedBranches(first: 5) { totalCount nodes { ref { name repository { nameWithOwner } } } }
       comments { totalCount }%s
@@ -71,7 +70,6 @@ const itemFieldsFragmentTemplate = `
       body
       createdAt
       updatedAt
-      assignees(first: 10) { totalCount nodes { id login } }
     }
   }
 `
@@ -265,8 +263,8 @@ query($login: String!, $number: Int!) {
 
 // updateStatusMutation は Status を書き込むミューテーションである（設計「その4」）。
 // 1件の Status 値だけを書く `updateProjectV2ItemFieldValue` を使う。
-// Status の選択肢そのものを書き換える mutation（選択肢の指定が全件置き換えとして扱われ、
-// 設定済みの Status を全部消す）は使わない。
+// Status の選択肢そのものを書き換える mutation（渡した一覧で選択肢を置き換えるので、
+// 既存の選択肢の id を添えなければ、その値が消える）は使わない。
 const updateStatusMutation = `
 mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
   updateProjectV2ItemFieldValue(
@@ -346,44 +344,14 @@ const maxCommentPages = 20
 
 // viewerQuery は「いまのトークンの持ち主」を取るクエリである（設計 3-77b）。
 //
-// **ノード ID が要る。**担当者を書き足す `addAssigneesToAssignable` はログイン名を受け付けず、
-// **ノード ID しか受け付けない。**
+// **いまはログイン名だけを使う**（印の投稿者が自分のログイン名なら立場を確かめずに残す。issue #369）。
+// ノード ID も一緒に取るのは、同じ1回の問い合わせで取れるからである。
 //
 // **`gh api user` ではなく GraphQL で取る。**カンバンの読み書きと同じ経路・同じ認証で取れるので、
 // **「カンバンは読めるのに持ち主だけ取れない」という食い違いが起きない。**
 const viewerQuery = `
 query {
   viewer { id login }
-}
-`
-
-// addAssigneesMutation は issue に担当者を書き足すミューテーションである（設計 3-77b）。
-//
-// **書き足しであって、置き換えではない。**`addAssigneesToAssignable` は既にいる担当者を
-// 消さないので、**人間が付けた担当を巻き込んで消すことがない。**
-//
-// **いまの `gh` の認証（scope に `repo`）でそのまま呼べる**（2026-08-29 に `viewerCanAssign: true` を確認）。
-const addAssigneesMutation = `
-mutation($assignableId: ID!, $assigneeIds: [ID!]!) {
-  addAssigneesToAssignable(input: { assignableId: $assignableId, assigneeIds: $assigneeIds }) {
-    assignable {
-      ... on Issue { id assignees(first: 10) { totalCount nodes { id login } } }
-    }
-  }
-}
-`
-
-// removeAssigneesMutation は issue から担当者を外すミューテーションである（設計 3-77c）。
-//
-// **名指しした1人だけを外す。**全員を置き換える呼び方はしない。
-// **人間が同じ issue に別の担当者を足していたら、その人は残す。**
-const removeAssigneesMutation = `
-mutation($assignableId: ID!, $assigneeIds: [ID!]!) {
-  removeAssigneesFromAssignable(input: { assignableId: $assignableId, assigneeIds: $assigneeIds }) {
-    assignable {
-      ... on Issue { id assignees(first: 10) { totalCount nodes { id login } } }
-    }
-  }
 }
 `
 
@@ -456,16 +424,6 @@ type rawLabelConn struct {
 type rawUser struct {
 	ID    string `json:"id"`
 	Login string `json:"login"`
-}
-
-// rawUserConn は担当者の connection である。
-//
-// **`totalCount` も読む**（設計 3-77b）。担当者が2人以上いる issue には continuo は触らない
-// ので、**「返ってきた件数」ではなく「本当に何人いるか」を知る必要がある。**
-// `first` の窓に収まらないほど付いていても、件数だけは正しく返る。
-type rawUserConn struct {
-	TotalCount int       `json:"totalCount"`
-	Nodes      []rawUser `json:"nodes"`
 }
 
 type rawRepository struct {
@@ -542,7 +500,6 @@ type rawContent struct {
 	UpdatedAt      *time.Time           `json:"updatedAt"`
 	Repository     *rawRepository       `json:"repository"`
 	Labels         *rawLabelConn        `json:"labels"`
-	Assignees      *rawUserConn         `json:"assignees"`
 	BlockedBy      *rawBlockerConn      `json:"blockedBy"`
 	LinkedBranches *rawLinkedBranchConn `json:"linkedBranches"`
 	Comments       *rawCommentsCount    `json:"comments"`
@@ -727,24 +684,6 @@ type addCommentResponse struct {
 
 type viewerResponse struct {
 	Viewer *rawUser `json:"viewer"`
-}
-
-// rawAssignable は担当者を書き換えたあとの issue である。
-type rawAssignable struct {
-	ID        string       `json:"id"`
-	Assignees *rawUserConn `json:"assignees"`
-}
-
-type addAssigneesResponse struct {
-	AddAssignees *struct {
-		Assignable *rawAssignable `json:"assignable"`
-	} `json:"addAssigneesToAssignable"`
-}
-
-type removeAssigneesResponse struct {
-	RemoveAssignees *struct {
-		Assignable *rawAssignable `json:"assignable"`
-	} `json:"removeAssigneesFromAssignable"`
 }
 
 // ===== クエリの組み立て =====
@@ -999,40 +938,6 @@ func linkedBranchForBase(conn *rawLinkedBranchConn, issueNameWithOwner string) (
 	return &name, ""
 }
 
-// mapAssignees は GraphQL の担当者の connection を、正規化した形へ移す（設計 3-77b）。
-//
-// **`native_ref` の `assignee_login` は先頭の1人のままにする。**既にそこを読んでいる
-// 経路（プロンプトのテンプレート）があり、**意味を変えると出力が黙って変わる。**
-//
-// conn: GraphQL が返した担当者の connection（nil でよい）。
-// nativeRef: 先頭の担当者のログイン名を書き込む先。
-// 戻り値の1つ目: 先頭の担当者のノード ID（いなければ nil）。
-// 戻り値の2つ目: 担当者の全員（いなければ空）。
-// 戻り値の3つ目: 担当者の人数（`totalCount`。返らなければ返ってきた件数）。
-func mapAssignees(conn *rawUserConn, nativeRef map[string]any) (*string, []Assignee, int) {
-	if conn == nil || len(conn.Nodes) == 0 {
-		// **`totalCount` だけが返って node が空、ということは起きうる**（窓が 0 のとき）。
-		// **人数は落とさない。**落とすと「担当者がいない」と読まれて入札してしまう。
-		if conn != nil {
-			return nil, nil, conn.TotalCount
-		}
-		return nil, nil, 0
-	}
-	assignees := make([]Assignee, 0, len(conn.Nodes))
-	for _, n := range conn.Nodes {
-		assignees = append(assignees, Assignee{ID: n.ID, Login: n.Login})
-	}
-	count := conn.TotalCount
-	if count < len(assignees) {
-		// **`totalCount` を要求していない古い応答**（テストの偽サーバを含む）では 0 が入る。
-		// **返ってきた件数のほうが確かなので、そちらを採る。**
-		count = len(assignees)
-	}
-	id := assignees[0].ID
-	nativeRef["assignee_login"] = assignees[0].Login
-	return &id, assignees, count
-}
-
 // ===== 正規化（設計 3-13 / SPEC.md 11.3） =====
 
 // normalizeLabels はラベルの一覧を正規化する。
@@ -1174,8 +1079,6 @@ func mapRawItemToIssue(
 		branchName, linkedBranchIgnoredReason := linkedBranchForBase(
 			raw.Content.LinkedBranches, raw.Content.Repository.NameWithOwner)
 
-		assigneeID, assignees, assigneeCount := mapAssignees(raw.Content.Assignees, nativeRef)
-
 		var labels []string
 		if raw.Content.Labels != nil {
 			names := make([]string, len(raw.Content.Labels.Nodes))
@@ -1241,9 +1144,6 @@ func mapRawItemToIssue(
 			StatusChangedBy:           author.Login,
 			BranchName:                branchName,
 			URL:                       url,
-			AssigneeID:                assigneeID,
-			Assignees:                 assignees,
-			AssigneeCount:             assigneeCount,
 			Labels:                    labels,
 			BlockedBy:                 blockedBy,
 			Dispatchable:              dispatchable,
@@ -1273,33 +1173,28 @@ func mapRawItemToIssue(
 			description = &d
 		}
 
-		assigneeID, assignees, assigneeCount := mapAssignees(raw.Content.Assignees, nativeRef)
-
 		nativeRef["issue_node_id"] = raw.Content.ID
 		nativeRef["content_type"] = "DRAFT_ISSUE"
 
 		issue := Issue{
-			ID:            raw.ID,
-			NativeRef:     nativeRef,
-			Identifier:    identifier,
-			Title:         raw.Content.Title,
-			Description:   description,
-			Priority:      nil,
-			State:         state,
-			BranchName:    nil,
-			URL:           nil,
-			AssigneeID:    assigneeID,
-			Assignees:     assignees,
-			AssigneeCount: assigneeCount,
-			Labels:        nil,
-			BlockedBy:     nil,
-			Dispatchable:  false,
-			CreatedAt:     raw.Content.CreatedAt,
-			UpdatedAt:     raw.Content.UpdatedAt,
-			Owner:         "",
-			Repo:          "",
-			Number:        0,
-			CommentCount:  0,
+			ID:           raw.ID,
+			NativeRef:    nativeRef,
+			Identifier:   identifier,
+			Title:        raw.Content.Title,
+			Description:  description,
+			Priority:     nil,
+			State:        state,
+			BranchName:   nil,
+			URL:          nil,
+			Labels:       nil,
+			BlockedBy:    nil,
+			Dispatchable: false,
+			CreatedAt:    raw.Content.CreatedAt,
+			UpdatedAt:    raw.Content.UpdatedAt,
+			Owner:        "",
+			Repo:         "",
+			Number:       0,
+			CommentCount: 0,
 		}
 		return mapItemResult{
 			Ok:                    true,

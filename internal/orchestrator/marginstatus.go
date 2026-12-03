@@ -211,7 +211,7 @@ func (o *Orchestrator) marginCutBlockedReason(usable *ratelimit.Snapshot) string
 	periods := o.marginPeriods(usable)
 	return fmt.Sprintf(
 		"レートリミットのマージンを切ったので、Claude Code に作業を切り上げさせ、Status を戻しました。"+
-			"**担当者はこの機械のままです。**%s"+
+			"**担当continuo はこの continuo のままです。**%s"+
 			"\n【確かめ方】この issue に、Claude Code が書いた引き継ぎのコメント（どこまで進んだか・次に何をするか）があるはずです。"+
 			"\n【対処】リセットのあとに Status を着手待ちへ戻してください。リセットの前に戻すと、もう1度この Status へ戻ります。%s"+
 			"マージンは WORKFLOW.md の `tracker.provider.handoff.five_hour_margin_percent` と "+

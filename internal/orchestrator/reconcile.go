@@ -66,6 +66,9 @@ func (o *Orchestrator) resumeBackoff(ctx context.Context, dispatchAllowed bool) 
 //
 // ctx: 呼び出しに適用するコンテキスト。
 func (o *Orchestrator) reconcileRunning(ctx context.Context) {
+	// **先に担当continuo の欄を見て、引き継ぎの印を付け・外す**（issue #369。巡回ごと）。
+	// 印の付いた run は、このあとの照合で Status を書く道へ入っても、本体の頭で手を離す道へ曲がる。
+	o.observeRunAssignees(ctx)
 	runs := o.snapshotRuns()
 	if len(runs) == 0 {
 		return
@@ -96,7 +99,7 @@ func (o *Orchestrator) reconcileRunning(ctx context.Context) {
 		return
 	}
 	// **取り直しが返った時刻を控える**（設計 3-83b の段2）。用意の段3 は、巡回が見た Status と自分の取り直しの
-	// 新しいほうで判定する。**処理した時刻を渡すと、前の issue の処理（担当者の判定の GraphQL など）のぶん
+	// 新しいほうで判定する。**処理した時刻を渡すと、前の issue の処理（担当continuo の判定の GraphQL など）のぶん
 	// 新しく見え、素早く往復したときに古い値が勝つ。**用意の段3 の時刻も取り直しが返った直後に取っている。
 	fetchedAt := o.now()
 
@@ -198,7 +201,7 @@ func (o *Orchestrator) reconcileRunning(ctx context.Context) {
 //
 // **この順序の正は設計 3-83b の表だけである。****`reconcileRunning` の `switch` より前に呼ぶ。**
 //
-//	段1 Status が `direct_chat_state` … 担当者を 3-83h の表で判定する
+//	段1 Status が `direct_chat_state` … 担当continuo を 3-83h の表で判定する
 //	    0人か2人以上       → `failure_state` を書きに行き（ループの外）、印も立てる
 //	    ログイン名が取れない → 印を立てる（用意の最中でも立てる）
 //	    1人で自分ではない  → 手を離す（用意中の run では印を下ろすだけ。後始末は用意の段3）
@@ -230,16 +233,32 @@ func (o *Orchestrator) updateDirectChatMode(ctx context.Context, rs *runState, i
 	o.mu.Unlock()
 
 	if config.IsDirectChatState(o.cfg.Tracker, issue.State) {
-		// 段1: 担当者を 3-83h の判定の表で判定する。**毎巡回当てる。入るときだけにしない。**
-		switch o.judgeDirectChatAssignees(ctx, issue) {
-		case assigneeInvalidCount:
+		// 段1: 担当continuo の値を 3-83h の判定の表で判定する。**毎巡回当てる。入るときだけにしない。**
+		verdict := o.judgeDirectChatAssignees(ctx, issue)
+		if verdict != assigneeNotContinuo {
+			o.clearDirectChatNotContinuoWarn(issue.ID)
+		}
+		switch verdict {
+		case assigneeEmptyRepeated:
 			// **印を持っていれば、あわせて direct chat の印も立てる**（書けるまでの巡回で turn を送らないため）。
 			// 書いたあと、次の巡回で `failure_state` の既存の出口（3-83g）が pane を閉じる。
 			o.enterDirectChat(rs, issue)
 			o.writeDirectChatAssigneeFailureAsync(ctx, issue)
-		case assigneeLoginUnknown, assigneeSelf:
-			// **判定できないあいだは turn を送らない側へ倒す**（順2）。
+		case assigneeUnreadable, assigneeSelf, assigneeEmptyFirst:
+			// **判定できないあいだ・空の1回目は turn を送らない側へ倒す**（順2・順3）。
 			o.enterDirectChat(rs, issue)
+		case assigneeNotContinuo:
+			// **値が continuo の選択肢ではない。**誰へ移ったのかを言えないので、手を離さず触らない
+			// （issue #369 実装レビュー4周目。枠の上限の道と同じ側）。走っている direct chat の run はそのまま続く。
+			// pane を閉じると、カードは direct chat のまま pane の無いものとして残る。
+			o.enterDirectChat(rs, issue)
+			if o.noteDirectChatNotContinuoWarn(issue.ID) {
+				value, _ := o.assigneeValueOf(ctx, issue.ID)
+				o.logger.Warn("direct chat のカードの担当continuo の値が continuo の選択肢ではないので、この continuo は手を離さず、"+
+					"何も書きません（走っている direct chat はそのまま続きます。この行は issue ごとに1回だけ出します）。"+
+					"担当を移すなら、移す先の continuo の選択肢を選んでください",
+					"identifier", issue.Identifier, "いまの値", describeValue(value))
+			}
 		case assigneeOther:
 			if preparing {
 				// **用意中の run では direct chat の印を下ろすだけにする**（判断票6周目）。
@@ -367,6 +386,12 @@ func (o *Orchestrator) reconcileWorktrees(ctx context.Context) {
 	for _, issue := range issues {
 		states[issue.ID] = issue
 	}
+	// **担当continuo の値をまとめて読む**（issue #369。計画の「前の担当（run の無いとき）」）。
+	// この巡回の写しにあればそれを使い、無いものだけを読む。
+	// **読めなければ、手を離す道だけを飛ばし、ほかはいつもどおり扱う。**Status で決める片付けは、
+	// 片付けられないときの知らせ（`noteUncleaned`）が担当continuo を自分で読み、他の continuo の担当なら
+	// Status を動かさない（issue #359）。飛ばさずに巡回ごと止めると、その数え上げが進まない。
+	values, _ := o.orphanAssigneeValues(ctx, ids)
 
 	budget := uncleanablePerPoll
 	for _, orph := range orphans {
@@ -374,6 +399,15 @@ func (o *Orchestrator) reconcileWorktrees(ctx context.Context) {
 		if !ok {
 			o.resetCleanupStreak(orph.path)
 			// もう見えない issue の worktree。**勝手に消さない**（設計 3-4）。
+			continue
+		}
+		// **担当continuo が他の continuo の選択肢なら、手を離して released を1度だけ書く**（issue #369）。
+		// **Status で決める片付けへは進まない。**担当でない continuo は Status を書かない。
+		// **`cleanup.on_states` の Status（Done など）は、いつもどおり片付けの道へ渡す。**片付けられれば消え、
+		// 片付けられなければ、知らせの道が「他の continuo の担当なので Status は動かしていません」と書く（issue #359）。
+		if v, known := values[orph.identity.ProjectItemID]; known && !o.ws.ShouldCleanup(issue.State) &&
+			o.handOverIdleWorktree(ctx, orph.path, orph.identity, issue, v) {
+			o.resetCleanupStreak(orph.path)
 			continue
 		}
 		if o.ws.ShouldCleanup(issue.State) {
@@ -551,7 +585,7 @@ func (o *Orchestrator) clearQuotaWaitWhenBack(snap *ratelimit.Snapshot, now time
 // **段3 を先に置くと、巡回のたびに走っている run の数だけ herdr を叩くことになる。**
 // その間、stall 検知も枠の読み直しも止まる。
 //
-// **非同期に手放す。**担当者を外す要求とコメントの投稿と pane を閉じる要求が乗るので、
+// **非同期に手放す。**担当continuo の値を空にする要求とコメントの投稿と pane を閉じる要求が乗るので、
 // **同じ巡回で複数の run が超えると直列に積まれる**（設計 3-8）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
@@ -613,7 +647,7 @@ func (o *Orchestrator) releaseQuotaWaitExceeded(
 		//
 		// **打ち切りの側には同じ門が在るのに、こちらには無かった**（`checkStalls` の本体）。
 		// **手放しは打ち切りより重い。**`workspace_hooks.after_run`（利用者が書いた `git push`）を
-		// **人間の書きかけの木で走らせ、**issue の担当者からこの機械を外し、
+		// **人間の書きかけの木で走らせ、**担当continuo の値を空にし、
 		// `released` のコメントを1件書いて、**別の機械の入札を呼ぶ。**
 		//
 		// **人間が pane で黙って読んでいるだけで、この窓に入る。**
@@ -622,7 +656,7 @@ func (o *Orchestrator) releaseQuotaWaitExceeded(
 		// `state_change_seq` も動かない。**そこへ1週間の余裕値が0以下だと、門が全部開く。**
 		//
 		// **`stopWorker` の側の門では防げない。**あちらは pane を閉じないだけで、
-		// **担当者を外すところと、`after_run` を走らせるところは、この関数の中にある。**
+		// **担当continuo の値を空にするところと、`after_run` を走らせるところは、この関数の中にある。**
 		if snap.DirectChatMode {
 			continue
 		}
@@ -975,7 +1009,7 @@ func (o *Orchestrator) paneStopped(ctx context.Context, rs *runState, exceeded b
 //
 // **書く前に、取り直した issue が worktree の置き場所と同じリポジトリのものかを確かめる**
 // （`issueAgreesWithPath` と同じ照合。身元ファイルの `project_item_id` はエージェントが書き換えられるので、
-// 照らさないと無関係の issue に記録が付く）。**agent 名は見ない。**担当者が他人のときは書かない
+// 照らさないと無関係の issue に記録が付く）。**agent 名は見ない。**担当continuo が別の continuo のときは書かない
 // （`recordWorkerClosed`）。
 //
 // ctx: 呼び出しに適用するコンテキスト。

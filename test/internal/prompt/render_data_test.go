@@ -117,15 +117,15 @@ func TestRenderData_組み込みの文面を実際に展開できる(t *testing.
 		name      string
 		attempt   *int
 		rateLimit config.RateLimitConfig
-		socket    string
+		stateDir  string
 	}{
 		{"1回目", nil, config.RateLimitConfig{}, ""},
 		{"やり直し", func() *int { n := 2; return &n }(), config.RateLimitConfig{}, ""},
 		// **「レートリミットのマージンを切ったら、切り上げる」を出す形も展開できること**（issue #262）。`{{if .margin_status_path}}` の中も検査する。
-		{"margin-status を書く機械", nil, config.RateLimitConfig{Source: "oauth_usage_api"}, "/tmp/continuo/hooks.sock"},
+		{"margin-status を書く機械", nil, config.RateLimitConfig{Source: "oauth_usage_api"}, "/work/.continuo_state"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			out, err := frag.Render(prompt.RenderData(issue, c.attempt, 3600000, c.rateLimit, c.socket))
+			out, err := frag.Render(prompt.RenderData(issue, c.attempt, 3600000, c.rateLimit, c.stateDir))
 			if err != nil {
 				t.Fatalf("変数展開に失敗しました: %v", err)
 			}
@@ -210,29 +210,29 @@ func indexOfTemplate(s string) int {
 
 // 目的: `margin_status_path` を、常駐が書くパスと同じ関数で決めていることを固定する（issue #262）。
 //
-// **書く機械では、hook を受ける socket と同じディレクトリの `margin-status` になる。**
-// **書かない機械（`rate_limit.source: none`、socket のパスが空）では空文字になり、
+// **書く機械では、`.continuo_state/margin-status` になる**（issue #369）。
+// **書かない機械（`rate_limit.source: none`、`.continuo_state/` のパスが空）では空文字になり、
 // システムプロンプトの「どの段でも」の箱のマージンの1文が出ない**（issue #288。手順の節はスキル「reporting-progress」へ移った）。
 // **パスの中の単引用符は `'\\”` に置き換える。**その1文は単引用符で囲んだ `cat` で叩かせるためである。
 //
-// 与える情報: 3つの設定と socket のパス。
+// 与える情報: 3つの設定と `.continuo_state/` のパス。
 // 成功条件: 値と、システムプロンプトにマージンの1文（`cat '<パス>'; date +%s`）が出るかどうかが期待どおりであること。
 func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *testing.T) {
 	frag := prompt.Build("", "/dev/null/WORKFLOW.md")
 	for _, c := range []struct {
 		name      string
 		rateLimit config.RateLimitConfig
-		socket    string
+		stateDir  string
 		want      string
 		show      bool
 	}{
-		{"usage API を読む機械", config.RateLimitConfig{Source: "oauth_usage_api"}, "/tmp/continuo/hooks.sock", "/tmp/continuo/margin-status", true},
-		{"使用率を読まない機械", config.RateLimitConfig{Source: "none"}, "/tmp/continuo/hooks.sock", "", false},
-		{"socket のパスを求められなかった", config.RateLimitConfig{Source: "oauth_usage_api"}, "", "", false},
-		{"単引用符を含むパス", config.RateLimitConfig{Source: "statusline"}, "/tmp/it's/hooks.sock", `/tmp/it'\''s/margin-status`, true},
+		{"usage API を読む機械", config.RateLimitConfig{Source: "oauth_usage_api"}, "/work/.continuo_state", "/work/.continuo_state/margin-status", true},
+		{"使用率を読まない機械", config.RateLimitConfig{Source: "none"}, "/work/.continuo_state", "", false},
+		{".continuo_state/ の場所を求められなかった", config.RateLimitConfig{Source: "oauth_usage_api"}, "", "", false},
+		{"単引用符を含むパス", config.RateLimitConfig{Source: "statusline"}, "/tmp/it's/.continuo_state", `/tmp/it'\''s/.continuo_state/margin-status`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, c.rateLimit, c.socket)
+			data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, c.rateLimit, c.stateDir)
 			if data["margin_status_path"] != c.want {
 				t.Errorf("margin_status_path = %#v（%#v を期待）", data["margin_status_path"], c.want)
 			}
@@ -249,5 +249,48 @@ func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *te
 				t.Errorf("マージンの1文（%q）が出るか = %v（%v を期待）", needle, got, c.show)
 			}
 		})
+	}
+}
+
+// 目的: 担当の確かめに要る3つ（自分の continuo の ULID・カンバンの持ち主・番号）が変数になり、
+// 渡されなければ置き換える語のまま出ることを固定する（issue #369）。
+//
+// **省いたときに空文字にしない。**システムプロンプトの表が空になると、エージェントは check-assignee.sh に
+// 空の引数を渡し、「確かめられませんでした」で止まる。置き換える語なら、`continuo prompt` を読む人が気づける。
+//
+// 与える情報: 3つを渡したときと、渡さないとき。
+// 成功条件: 渡した値がそのまま（番号は文字列で）入り、渡さなければ `<ULID>`・`<カンバンの持ち主>`・`<カンバンの番号>` が入ること。
+func TestRenderData_continuoの値を渡す(t *testing.T) {
+	got := prompt.RenderData(tracker.Issue{}, nil, 0, config.RateLimitConfig{}, "",
+		prompt.ContinuoValues{ULID: "01JF3Z8Q4W5N6P7R8S9T0V1X2Y", BoardOwner: "octocat", BoardNumber: 3})
+	if got["continuo_ulid"] != "01JF3Z8Q4W5N6P7R8S9T0V1X2Y" || got["board_owner"] != "octocat" || got["board_number"] != "3" {
+		t.Errorf("渡した値が変数になっていません: %#v %#v %#v", got["continuo_ulid"], got["board_owner"], got["board_number"])
+	}
+	got = prompt.RenderData(tracker.Issue{}, nil, 0, config.RateLimitConfig{}, "")
+	if got["continuo_ulid"] != prompt.ULIDPlaceholder || got["board_owner"] != "<カンバンの持ち主>" || got["board_number"] != "<カンバンの番号>" {
+		t.Errorf("渡さないときに置き換える語になっていません: %#v %#v %#v", got["continuo_ulid"], got["board_owner"], got["board_number"])
+	}
+}
+
+// 目的: システムプロンプトの「この issue の値」の表に、check-assignee.sh の引数になる3行があることを固定する（issue #369）。
+//
+// 与える情報: 3つを渡して展開したシステムプロンプト。
+// 成功条件: 3つの山括弧の語と、その値の行があること。
+func TestRenderSystem_このissueの値に担当の確かめの3行がある(t *testing.T) {
+	frag := prompt.Build("本文\n", "/tmp/WORKFLOW.md")
+	data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, config.RateLimitConfig{}, "",
+		prompt.ContinuoValues{ULID: "01JF3Z8Q4W5N6P7R8S9T0V1X2Y", BoardOwner: "octocat", BoardNumber: 3})
+	text, err := frag.RenderSystem(data, prompt.Plugin{})
+	if err != nil {
+		t.Fatalf("展開に失敗しました: %v", err)
+	}
+	for _, want := range []string{
+		"| `<自分の continuo の ULID>` | 01JF3Z8Q4W5N6P7R8S9T0V1X2Y |",
+		"| `<カンバンの持ち主>` | octocat |",
+		"| `<カンバンの番号>` | 3 |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("システムプロンプトに %q がありません", want)
+		}
 	}
 }

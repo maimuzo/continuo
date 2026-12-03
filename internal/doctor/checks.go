@@ -15,14 +15,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/claudeversion"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/fsprobe"
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/prompt"
 	"github.com/maimuzo/continuo/internal/ratelimit"
-	"github.com/maimuzo/continuo/internal/socketpath"
 	"github.com/maimuzo/continuo/internal/tracker"
 	"github.com/maimuzo/continuo/internal/workspace"
 )
@@ -261,9 +262,18 @@ func checkCleanupStates(cfg loadedConfig, configSymbol Symbol) Result {
 // **設定ファイルが読めなくても走らせる。**この検査は設定を1バイトも読まないので、
 // 設定が `✗` でも成立する。**今回の `EROFS` を先に捕まえるのはこの検査である。**
 //
+// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` が在るかも見る**（issue #369）。
+// 無ければ、その設定ディレクトリの Claude アカウントにまだログインしていない。`✗` にして、使う前の4つの手順
+// （ログイン → 設定 → `continuo trust` → 起動）を案内する。設定が読めていないときは見ない（値が分からない）。
+//
+// **`session-env` は `~/.claude` の下のまま確かめる。**`CLAUDE_CONFIG_DIR` を変えたときに設定ディレクトリの下へ
+// 移るかを、Claude Code を対話で起動せずには測れなかった（internal/claudedir の冒頭）。
+//
 // opts: `HomeDir` を使う（テストは一時ディレクトリを渡すこと）。
+// cfg: 読めた場合の設定（`claude.config_dir` を見る）。
+// configSymbol: 上流（設定ファイル）の記号。
 // 戻り値: 検査の結果。
-func checkClaudeHome(opts Options) Result {
+func checkClaudeHome(opts Options, cfg loadedConfig, configSymbol Symbol) Result {
 	dir, err := fsprobe.ProbeClaudeSessionEnv(opts.HomeDir)
 	if err != nil {
 		res := Result{
@@ -277,6 +287,19 @@ func checkClaudeHome(opts Options) Result {
 			res.Notes = append(res.Notes, i18n.T(i18n.KeyDoctorFilesystemFault))
 		}
 		return res
+	}
+	if configSymbol == SymbolOK {
+		if configDir := cfg.Config.Claude.ConfigDir; configDir != "" {
+			if err := claudedir.CheckLoggedIn(configDir); err != nil {
+				return Result{
+					Label:    LabelClaudeHome,
+					Symbol:   SymbolMissing,
+					Detail:   i18n.T(i18n.KeyDoctorClaudeHomeConfigDirNotLoggedIn, configDir),
+					Notes:    []string{err.Error()},
+					Remedies: []string{claudedir.LoginSteps(configDir)},
+				}
+			}
+		}
 	}
 	return Result{
 		Label:  LabelClaudeHome,
@@ -349,7 +372,17 @@ func brokenWorktreeResult(opts Options, cfg loadedConfig, root string) Result {
 		Detail: i18n.T(i18n.KeyDoctorWorkspaceRootOK, root),
 	}
 
-	manager, err := workspace.New(workspace.Options{Config: cfg.Config, HomeDir: opts.HomeDir})
+	// **起動済みなら、その continuo の ULID の段（`<workspace.root>/<ULID>/`）の下を見る**（issue #369）。
+	// 常駐は worktree をその段の下に置くので、段を入れずに掘ると1件も見つからない。
+	// **doctor は何も作らない。**workspace.New は段を作るので、段がまだ無ければ掘る前に「無い」で終える。
+	// state.json が無い・読めないときは段を入れずに掘る（仮の ULID は渡さない。段は在りえない）。
+	ulid := doctorStateULID(opts.ConfigPath)
+	if ulid != "" {
+		if _, err := os.Stat(instance.WorktreeRootFor(root, ulid)); errors.Is(err, fs.ErrNotExist) {
+			return ok
+		}
+	}
+	manager, err := workspace.New(workspace.Options{Config: cfg.Config, HomeDir: opts.HomeDir, InstanceULID: ulid})
 	if err != nil {
 		ok.Notes = append(ok.Notes, i18n.T(i18n.KeyDoctorWorkspaceRootBrokenScanFailed, root, err))
 		return ok
@@ -379,7 +412,23 @@ func brokenWorktreeResult(opts Options, cfg loadedConfig, root string) Result {
 	return ok
 }
 
-// daemonEnvRuntimeDir は実行時ディレクトリを差し替える環境変数である。
+// doctorStateULID は、起動したディレクトリの state.json に書かれた ULID を返す（読むだけ。何も作らない）。
+//
+// configPath: WORKFLOW.md の絶対パス。
+// 戻り値: ULID。まだ起動していない・読めない・形が合わないときは空文字。
+func doctorStateULID(configPath string) string {
+	paths, err := instance.PathsForConfig(configPath)
+	if err != nil {
+		return ""
+	}
+	st, err := instance.ReadState(paths)
+	if err != nil || !instance.ValidULID(st.ContinuoID) {
+		return ""
+	}
+	return st.ContinuoID
+}
+
+// daemonEnvRuntimeDir は socket の置き場所を差し替える環境変数である。
 //
 // **`internal/daemon` の定数と同じ値でなければならない。**
 // doctor が daemon を import すると循環するので、ここに置く。
@@ -391,6 +440,78 @@ const daemonEnvRuntimeDir = "CONTINUO_RUNTIME_DIR"
 // **既に continuo が待ち受けているなら、繋がるのは同じマシンの unix socket なので即座である。**
 // 待つのは、相手が backlog を捌けずに詰まっている場合だけなので、短くてよい。
 const runtimeDirDialTimeout = 2 * time.Second
+
+// openDoctorInstance は、doctor が検査に使う continuo の ULID を決める（issue #369）。
+//
+// **`.continuo_state/` を作らない。**state.json があればその ULID を使う。
+// **無ければ「まだ起動していません」を1行添え、このプロセスだけの仮の ULID を作る**
+// （固定の値にすると、同時に走る2つの doctor が同じ socket の置き場所を取り合う）。
+// 設定を読めていなくても走る（起動したディレクトリは WORKFLOW.md のパスだけで決まる）。
+//
+// **常駐が起動を止める状態なら、3つ目の戻り値で返す**（issue #369 実装レビュー2周目）。常駐と同じ照合を、
+// 何も作らず何も書かずに通す: `.continuo_state/` が symlink やファイルでないか（Paths.CheckStateDir）、
+// 作れて中へ書けるか（Paths.CheckStateDirWritable。3周目）、state.json が壊れていたり読めなかったりしないか
+// （ErrNotStarted だけは「まだ起動していません」の注釈に残す。3周目）、
+// 別の場所から写したものでないか・移したのに worktree が残っていないか（instance.CheckStart。
+// worktree の検査は設定が読めたときだけ）。EnsureStateDir と LoadOrCreateState は作る・書くので呼ばない。
+//
+// configPath: WORKFLOW.md の絶対パス（空のこともある）。
+// cfg: 設定。読めていれば `continuo_local_name` を使う。
+// 戻り値の1つ目: 使う Instance。
+// 戻り値の2つ目: 記号の下に添える内訳。
+// 戻り値の3つ目: 常駐が起動を止める理由（常駐と同じ文面）。止めないなら nil。
+func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance, []string, error) {
+	localName := ""
+	if cfg.OK {
+		localName = cfg.Config.ContinuoLocalName
+	}
+	var notes []string
+	paths, err := instance.PathsForConfig(configPath)
+	if err == nil {
+		derr := paths.CheckStateDir()
+		if derr == nil {
+			derr = paths.CheckStateDirWritable()
+		}
+		if derr != nil {
+			inst, perr := instance.Provisional(paths, localName)
+			if perr != nil {
+				return nil, []string{perr.Error()}, derr
+			}
+			return inst, nil, derr
+		}
+		st, rerr := instance.ReadState(paths)
+		if rerr == nil {
+			if inst, nerr := instance.New(paths, st, localName); nerr == nil {
+				var blocked error
+				if cfg.OK {
+					blocked = instance.CheckStart(paths, st, cfg.Config.Workspace.Root, cfg.Config.Workspace.IdentityFile)
+				} else {
+					blocked = instance.CheckCopied(paths, st)
+				}
+				return inst, nil, blocked
+			}
+		}
+		if errors.Is(rerr, instance.ErrNotStarted) {
+			notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))
+		} else if rerr != nil {
+			// **壊れている・読めない state.json は、常駐が起動を止める**（LoadOrCreateState がそのまま返す）。
+			// 注釈に落として ✓ を出すと、起動だけが落ちる（issue #369 実装レビュー3周目）。
+			inst, perr := instance.Provisional(paths, localName)
+			if perr != nil {
+				return nil, []string{perr.Error()}, rerr
+			}
+			return inst, nil, rerr
+		}
+	} else {
+		notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))
+	}
+	inst, perr := instance.Provisional(paths, localName)
+	if perr != nil {
+		// **乱数を引けない機械では仮の ULID も作れない。**そのときは検査の側が誤りとして出す。
+		return nil, append(notes, perr.Error()), nil
+	}
+	return inst, notes, nil
+}
 
 // checkRuntimeDir は、hook を受ける socket を実際に置けるかを検査する。
 //
@@ -405,26 +526,38 @@ const runtimeDirDialTimeout = 2 * time.Second
 // `XDG_RUNTIME_DIR` が設定されているのにディレクトリが無い環境（systemd が
 // 動いていない WSL など）で起きる。**doctor は「起動できるか」を答えるべきである。**
 //
-// **設定が読めなくても走る**（issue #11）。`claude.hook_bridge.listen` が無指定の
-// ときと同じ探索順で置き場所が決まるので、既定値だけで「書けるか」は分かる。
+// **設定が読めなくても走る**（issue #11）。socket の置き場所は環境変数と ULID だけで決まる。
 //
-// cfg: 設定。読めていれば `claude.hook_bridge.listen` を使う。
-// configSymbol: 設定ファイルの検査の結果。`✓` でなければ既定値で確かめる。
+// **置き場所は `<socket の置き場所>/<ULID>/hooks.sock` である**（issue #369）。まだ起動していない
+// ディレクトリでは仮の ULID で確かめ、作った `<ULID>/` は検査のあとに空のときだけ消す
+// （同時に走る別の doctor の socket を消さない）。
+//
+// **常駐が起動を止める状態（blocked）なら、socket を確かめずに ✗ を出す**（issue #369 実装レビュー2周目）。
+// 写した `.continuo_state/` で ✓ を出すと、起動だけが落ちる（issue #9 と同じ形）。
+// 文面は常駐が出すものと同じ（instance のエラーそのもの）。
+//
+// inst: openDoctorInstance が決めた Instance（nil なら仮の ULID も作れなかった）。
+// notes: 記号の下に添える内訳（まだ起動していない、など）。
+// blocked: 常駐が起動を止める理由。止めないなら nil。
 // 戻り値: 検査の結果。
-func checkRuntimeDir(cfg loadedConfig, configSymbol Symbol) Result {
-	// **設定が読めなくても、既定値で成立するところまでは確かめる**（issue #11）。
-	// `claude.hook_bridge.listen` が無指定のときと同じ探索順で置き場所が決まるので、
-	// 設定を読めていなくても「書けるかどうか」は分かる。**設定が読めないという理由だけで
-	// すべての見出し語を `!` にしてしまうと、本当の原因を1つも指摘できない。**
-	var listen *string
-	var notes []string
-	if configSymbol == SymbolOK {
-		listen = cfg.Config.Claude.HookBridge.Listen
-	} else {
-		notes = []string{i18n.T(i18n.KeyDoctorDefaultUsed)}
+func checkRuntimeDir(inst *instance.Instance, notes []string, blocked error) Result {
+	if blocked != nil {
+		return Result{
+			Label:  LabelRuntimeDir,
+			Symbol: SymbolMissing,
+			Detail: i18n.T(i18n.KeyDoctorInstanceBlocked, blocked),
+			Notes:  notes,
+		}
 	}
-
-	sock, err := socketpath.Prepare(os.Getenv(daemonEnvRuntimeDir), listen)
+	if inst == nil {
+		return Result{
+			Label:    LabelRuntimeDir,
+			Symbol:   SymbolMissing,
+			Detail:   i18n.T(i18n.KeyDoctorRuntimeDirFailed, strings.Join(notes, " / ")),
+			Remedies: []string{i18n.T(i18n.KeyDoctorRuntimeDirRemedy)},
+		}
+	}
+	dir, sock, err := inst.PrepareSockets(os.Getenv(daemonEnvRuntimeDir))
 	if err != nil {
 		return Result{
 			Label:    LabelRuntimeDir,
@@ -433,6 +566,10 @@ func checkRuntimeDir(cfg loadedConfig, configSymbol Symbol) Result {
 			Notes:    runtimeDirNotes(notes, err),
 			Remedies: []string{i18n.T(i18n.KeyDoctorRuntimeDirRemedy)},
 		}
+	}
+	if inst.IsProvisional() {
+		// **仮の ULID の段のディレクトリは、検査のあとに空のときだけ消す**（os.Remove は空でなければ消さない）。
+		defer func() { _ = os.Remove(dir) }()
 	}
 
 	// **本当に listen できるかまで確かめる。**
@@ -1001,12 +1138,16 @@ func countDetail(symbol Symbol, ok, missing, unknown string, unknownCount int) s
 // **鍵にするのは `ghq list -p -e` が返した clone の絶対パスである**（設計 3-32）。
 // worktree のパスでは必ず「未承認」になる。**`~/.claude.json` は読むだけである。**
 //
+// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` を読む**（issue #369。
+// claudedir.ConfigFile。着手の検査と `continuo trust` と同じ場所）。
+//
 // opts: ホームディレクトリを含む入力。
+// cfg: 読めた場合の設定（`claude.config_dir` を見る。読めていなければカンバンも読めないので、ここまで来ない）。
 // repos: カンバンから集めた対象リポジトリ。
 // clonePaths: リポジトリごとの clone の絶対パス（checkClone の戻り値）。
 // boardSymbol: 上流（カンバン）の記号。
 // 戻り値: 検査結果。
-func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardSymbol Symbol) Result {
+func checkTrust(opts Options, cfg loadedConfig, repos []Repo, clonePaths map[string]string, boardSymbol Symbol) Result {
 	if boardSymbol != SymbolOK {
 		return Result{
 			Label:  LabelTrust,
@@ -1023,6 +1164,16 @@ func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardS
 	}
 
 	home, err := resolveHomeDir(opts.HomeDir)
+	if err != nil && cfg.Config.Claude.ConfigDir == "" {
+		return Result{
+			Label:  LabelTrust,
+			Symbol: SymbolUnknown,
+			Detail: i18n.T(i18n.KeyDoctorTrustHomeUnresolved,
+				workspace.ClaudeConfigFileName, err),
+		}
+	}
+	// **`claude.config_dir` を書いていればホームは引かない**（claudedir.ConfigFile がそのまま返す）。
+	claudeConfig, err := claudedir.ConfigFile(cfg.Config.Claude.ConfigDir, home)
 	if err != nil {
 		return Result{
 			Label:  LabelTrust,
@@ -1044,7 +1195,7 @@ func checkTrust(opts Options, repos []Repo, clonePaths map[string]string, boardS
 			notes = append(notes, i18n.T(i18n.KeyDoctorTrustNoteNoClone, repo))
 			continue
 		}
-		trusted, reason, err := workspace.CheckTrustForClonePath(path, home)
+		trusted, reason, err := workspace.CheckTrustForClonePath(path, claudeConfig)
 		switch {
 		case err != nil:
 			symbol = worse(symbol, SymbolUnknown)

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -106,6 +107,26 @@ func (r *recordingRunner) Calls() []runnerCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]runnerCall{}, r.calls...)
+}
+
+// assertCloneLockHeld は、clone のロックファイル（`<repo>/.git/continuo-workspace.lock`。issue #369）を
+// 誰かが持っていることを確かめる（テストから待たずに取ろうとして、断られること）。
+//
+// **同じプロセスの中でも、`worktree.open` の前は clone のロックを loop の外で待つ**ので、statusline取得の
+// workspace が開いている間の段7 と片付けは、loop に積まれる前に止まる。積まれたことではなく、
+// ロックが持たれていることを見る。
+func assertCloneLockHeld(t *testing.T, repoDir string) {
+	t.Helper()
+	path := filepath.Join(repoDir, ".git", workspace.CloneLockFileName)
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("clone のロックファイルを開けない（statusline取得が作っていない）: %v", err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		t.Fatalf("statusline取得の workspace が開いているのに、clone のロックが持たれていない: %s", path)
+	}
 }
 
 // waitKeyed は key を持つ仕事が積まれるまで待ち、その key を返す。
@@ -406,7 +427,7 @@ func TestStatusline_開いている間は同じcloneの段7がworktree_openを�
 		_, err := fx.Manager.Prepare(context.Background(), sampleIssue(188))
 		return err
 	})
-	fx.Runner.waitKeyed(t)
+	assertCloneLockHeld(t, fx.Repo.Dir)
 	time.Sleep(holdWait)
 
 	assertNotReturned(t, prepared, "Prepare")
@@ -476,7 +497,7 @@ func TestStatusline_開いている間も別のcloneの段7は待たない(t *te
 // `worktree.open` を呼ばずに待ち、閉じたあとに片付けを終えることを確かめる。
 // 与える情報: worktree を1つ用意して身元ファイルを書いたあと、statusline取得の workspace を
 // 同じ clone に開き、NoWait の無い Cleanup を呼ぶ。
-// 成功条件: 引き直しの仕事が loop に積まれてから holdWait 待っても Cleanup が返らず、
+// 成功条件: clone のロックが持たれていて、holdWait 待っても Cleanup が返らず、
 // `worktree.open` も `worktree.remove` も届かず、worktree が残っていること。閉じたあとに
 // Cleanup が Removed で返り、`worktree.open` が `workspace.close` より後に届くこと。
 func TestStatusline_開いている間は同じcloneの片付けが待ち閉じたあとに片付く(t *testing.T) {
@@ -497,7 +518,7 @@ func TestStatusline_開いている間は同じcloneの片付けが待ち閉じ�
 		}
 		return err
 	})
-	runner.waitKeyed(t)
+	assertCloneLockHeld(t, cf.Repo.Dir)
 	time.Sleep(holdWait)
 
 	assertNotReturned(t, cleaned, "Cleanup")
@@ -1035,7 +1056,7 @@ func TestStatusline_シンボリックリンクを挟んだパスでも同じclo
 		_, err := fx.Manager.Prepare(context.Background(), sampleIssue(188))
 		return err
 	})
-	fx.Runner.waitKeyed(t)
+	assertCloneLockHeld(t, repo.Dir)
 	time.Sleep(holdWait)
 	assertNotReturned(t, prepared, "リンクのパスの Prepare")
 	if got := methodsAfter(fx.Herdr, openedAt); slices.Contains(got, herdr.MethodWorktreeOpen) {

@@ -42,6 +42,15 @@ type Config struct {
 	// **設定が主、環境変数が従である。**ここに書いた値は環境変数より優先する。
 	// **どちらでも決まらなければ英語になる。**日本語で使うなら "ja" と書くこと。
 	Language string `yaml:"language"`
+	// ContinuoLocalName は、担当continuo の欄の表示名の頭に付ける呼び名である（issue #369）。
+	//
+	// **WORKFLOW.local.md に書く**（機械ごとに違う値だから）。表示名は、これがあれば
+	// `<呼び名>_<ULID>`、無ければ ULID そのものになる（internal/instance の DisplayName）。
+	// **`[a-z0-9][a-z0-9-]*`、32文字まで**（validateLocalName）。
+	//
+	// **公開のコメントとカンバンに出る。**人や機械の名前を書かない。
+	// **走っている途中で書き換えても読み直さない**（再起動まで効かない。読み直しの差分で WARN が出る）。
+	ContinuoLocalName string `yaml:"continuo_local_name"`
 }
 
 // TrackerProviderCommentsConfig は GitHub からコメントをどう取ってくるかを決める。
@@ -109,11 +118,11 @@ type TrackerProviderConfig struct {
 // TrackerProviderHandoffConfig は、同じカンバンを複数の機械が見張るときに
 // 「どの機械が1件を処理するか」を決めるための設定である（設計 3-77 / 3-77b / 3-77c）。
 //
-// **担当は issue の担当者（assignee）で持ち、期限は hold のコメントで持つ。**
-// カンバンに新しい欄は足さない。
+// **担当は担当continuo の欄（単一選択）の値で持ち、期限は hold のコメントで持つ**（issue #369）。
+// 欄が無ければ起動時に作る。
 //
-// **1台でしか動かしていなくても、この設定は効く。**担当者のいない issue には必ず入札の
-// コメントを1件書き、締め切りを待ってから自分を担当者に加える。
+// **1台でしか動かしていなくても、この設定は効く。**担当continuo が空の issue には必ず入札の
+// コメントを1件書き、締め切りを待ってから担当continuo に自分を書く。
 // **待ちたくない場合は BidWindowMs を 0 にする**（締め切りを待たずに勝者を決める）。
 type TrackerProviderHandoffConfig struct {
 	// BidWindowMs は入札を締め切るまでの待ち時間（ミリ秒）である。**既定は3分。**
@@ -125,11 +134,11 @@ type TrackerProviderHandoffConfig struct {
 	// **巡回の間隔（`polling.interval_ms`。既定30秒）より十分長く取ること。**
 	// 位相がずれている機械も、締め切りまでに6回は巡回できる。
 	BidWindowMs int `yaml:"bid_window_ms"`
-	// IdleTimeoutMs は、担当者の最後の進捗報告からこれだけ経つと担当を外す長さ（ミリ秒）である。
+	// IdleTimeoutMs は、担当の continuo の最後の進捗報告からこれだけ経つと担当を外す長さ（ミリ秒）である。
 	// **既定は18時間。**
 	//
 	// **数えるのは `ProgressMarker` の印が付いたコメントの最終更新日時である**（設計 5-3k）。
-	// **担当者が書いたコメント全部ではない。**エージェントも continuo も人間も同じ
+	// **担当の continuo が書いたコメント全部ではない。**エージェントも continuo も人間も同じ
 	// GitHub アカウントで投稿するので、全部を数えると**人間が無関係なコメントを1件書いただけで
 	// 時計が18時間先へ延び、黙り込んだエージェントを永久に見つけられなくなる。**
 	//
@@ -151,11 +160,6 @@ type TrackerProviderHandoffConfig struct {
 	// **0 以下にはできない。**0 にすると「間隔0分ごとに書け」という文面が送られる。
 	// 進捗報告そのものをやめさせたい利用者は、本文でそう書けばよい。
 	ProgressIntervalMs int `yaml:"progress_interval_ms"`
-	// RecheckIntervalMs は、走っている最中に担当を確かめ直す間隔（ミリ秒）である。**既定は1時間。**
-	//
-	// **担当が自分でなくなっていたら、その turn の終わりで止める。push しない**（設計 3-77c）。
-	// **0 以下なら確かめ直さない。**
-	RecheckIntervalMs int `yaml:"recheck_interval_ms"`
 	// FiveHourMarginPercent は5時間の枠のうち、人間が自分で使うぶんとして残しておく割合（%）である
 	// （continuo は使わない）。
 	//
@@ -195,30 +199,12 @@ type TrackerProviderHandoffConfig struct {
 	//
 	// **値の無い日の行（`1:` だけ）は起動しない**（`WeeklyMarginTable` の `UnmarshalYAML`）。
 	WeeklyMarginPercentByDaysUntilReset WeeklyMarginTable `yaml:"weekly_margin_percent_by_days_until_reset"`
-	// OnAssigneeGate は、担当者が付いていて着手できないとき（1人でも2人以上でも）の扱いである
-	// （issue #134 / #136 / #140）。想定する値は
-	// OnAssigneeGateWarnAndComment（既定）と OnAssigneeGateWarnOnly の2つだけである。
-	//
-	// **名前に `human` を入れていない。**この設定は案内を投稿する直前の1箇所で見るので、
-	// **人間が付けた担当（1人）と、担当者が2人以上の両方に効く。**
-	//
-	// **記録とダッシュボードには一切効かない。**`warn_only` にしても
-	// WARN の1行とダッシュボードの表はそのまま出る。止まるのは issue への書き込みだけである。
-	OnAssigneeGate string `yaml:"on_assignee_gate"`
 }
 
 // MaxWeeklyMarginDaysUntilReset は、`weekly_margin_percent_by_days_until_reset` のキー（リセットまでの残り日数）の
 // 最大である（issue #324）。1週間の枠の残りは7日を超えない。**この1か所が持つ。**`internal/handoff` の
 // `MaxDaysUntilReset` もこれを使う（config は handoff を読めないので、こちらに置く）。
 const MaxWeeklyMarginDaysUntilReset = 7
-
-// OnAssigneeGateWarnAndComment は、担当者が付いていて着手できないときに
-// WARN を出し、issue へも1回だけ書く値である（issue #134 / #136 / #140）。**既定である。**
-const OnAssigneeGateWarnAndComment = "warn_and_comment"
-
-// OnAssigneeGateWarnOnly は、WARN とダッシュボードには出すが、
-// issue へは1バイトも書かない値である（issue #134 / #136 / #140）。
-const OnAssigneeGateWarnOnly = "warn_only"
 
 // TrackerConfig は GitHub Projects v2 のカンバンをどう見るかを決める。
 type TrackerConfig struct {
@@ -527,17 +513,6 @@ type ClaudeToolGateConfig struct {
 	Tools []string `yaml:"tools"`
 }
 
-// ClaudeHookBridgeConfig は turn 終了検知の実体である hook の届け方を決める（3-12）。
-//
-// **届け方は `--settings` で外部の設定ファイルを指す経路に固定である**（設計 3-12）。
-// 届け方を選ぶ設定キーは持たない。"worktree_local"（worktree に
-// .claude/settings.local.json を置く）は、置き場所・.git/info/exclude への登録・
-// 片付けの仕様がどこにも無いので実装していない。
-type ClaudeHookBridgeConfig struct {
-	// Listen は hook を受ける socket の絶対パスである。null なら 3-23 の探索順で決める。
-	Listen *string `yaml:"listen"`
-}
-
 // ClaudeConfig は Claude Code の起動方法を決める。
 type ClaudeConfig struct {
 	// Kind は herdr に渡す agent の種別である。
@@ -586,8 +561,16 @@ type ClaudeConfig struct {
 	// **0 以下で打ち切りを行わない**（`SPEC.md` 8.4 の
 	// *"If stall_timeout_ms <= 0, skip stall detection entirely"* に合わせる）。
 	TurnTimeoutMs int `yaml:"turn_timeout_ms"`
-	// HookBridge は turn 終了検知の実体である hook の届け方を決める。
-	HookBridge ClaudeHookBridgeConfig `yaml:"hook_bridge"`
+	// ConfigDir は、この continuo が使う Claude Code の設定ディレクトリである（issue #369）。
+	//
+	// **書いたときだけ、pane のシェルへ `CLAUDE_CONFIG_DIR` を渡して、その Claude アカウントで起動する。**
+	// 書かなければ continuo は何も渡さず、いままでと同じに動く。**WORKFLOW.local.md に書く。**
+	//
+	// `~` を展開したあとの絶対パスで、在るディレクトリで、`'`・改行・NUL を含まないこと（validateClaudeConfigDir）。
+	// **`rate_limit.source: oauth_usage_api` とは組み合わせられない**（Keychain の項目が設定ディレクトリで
+	// どう変わるかを測っていないため。`statusline` か `none` にする）。
+	// **走っている途中で書き換えても読み直さない**（再起動まで効かない）。
+	ConfigDir string `yaml:"config_dir"`
 	// ToolGate は危ない道具の呼び出しを判定モデルに断らせる仕掛けの設定である（3-64）。
 	ToolGate ClaudeToolGateConfig `yaml:"tool_gate"`
 }
@@ -747,7 +730,7 @@ type RateLimitConfig struct {
 	//
 	// **0 なら上限を設けない**（負の値は起動時の検査が弾く）。**マージンを切って切り上げた run は、
 	// 担当を手放さずに `failure_state` へ戻す**（issue #262。設計 3-27a）。`claude.turn_timeout_ms` と
-	// `tracker.provider.handoff.recheck_interval_ms` と同じ向きである
+	// 同じ向きである
 	// （`idle_timeout_ms` の「0 なら既定へ倒す」とは逆なので、雛形のコメントで断っている）。
 	//
 	// **複数の機械で見張るなら `tracker.provider.handoff.idle_timeout_ms`（既定18時間）より

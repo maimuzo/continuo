@@ -40,12 +40,11 @@ func (o *Orchestrator) handleTurnEnd(ctx context.Context, rs *runState) bool {
 		return true
 	}
 
-	// **担当が自分でなくなっていないかを、turn の終わりで確かめる**（設計 3-77c）。
-	// **確かめるのは `recheck_interval_ms` に1回だけである**（既定1時間）。
-	// **移っていたらここで止める。push しない。**
-	if lost, newAccount := o.handoffLostOnTurnEnd(ctx, rs); lost {
-		o.stopBecauseHandoffLost(ctx, rs, newAccount)
-		return true
+	// **担当が自分でなくなっていないかを、turn の終わりごとに確かめる**（設計 3-77c。issue #369）。
+	// 移っていたら引き継ぎの印を付け、**この turn の表明は読まない**（Status を書かない）。
+	// push を頼むか手を離すかは `handoffAtTurnEnd` が決める。push を頼んだ turn の終わりなら、ここで手を離す。
+	if done, handled := o.handoffAtTurnEnd(ctx, rs); handled {
+		return done
 	}
 
 	signals := o.readSignals(ctx, rs)
@@ -97,7 +96,7 @@ func (o *Orchestrator) decideAfterTurn(
 		// **pane を閉じる。**カードを動かしてから話しかけた利用者が、そのまま踏む。
 		//
 		// **ここでは direct chat へ入れない**（設計 3-83b）。turn の後始末をせずに戻るだけで、
-		// **入れるのは次の巡回の段1 である。**担当者の判定（3-83h）を当てる場所を1つに保つためである。
+		// **入れるのは次の巡回の段1 である。**担当continuo の判定（3-83h）を当てる場所を1つに保つためである。
 		//
 		// **送る印は立てておく。**ここで turn ループは終わるので、次の巡回より先に人間が作業中の Status へ
 		// 戻すと、ループも送る印も無い run が残り、戻しても指示が1つも届かない。
@@ -473,6 +472,13 @@ func (o *Orchestrator) applySignals(ctx context.Context, rs *runState, signals m
 			nodeID = issueNodeID(found)
 		}
 
+		// **書く直前に、引き継ぎの印をもう1度見る**（issue #369）。表明を読んでいるあいだに巡回が印を付けたら、
+		// 担当でない continuo として Status を書いてしまう。
+		if rs.handoffMarked() {
+			o.logger.Info("引き継ぎの印が付いたので、表明どおりに Status を動かしません",
+				"identifier", rs.issue().Identifier, "対象", target, "遷移先", *next)
+			return
+		}
 		moved, err := o.tracker.UpdateStatus(ctx, itemID, *next, o.protectedStates())
 		if err != nil {
 			o.logger.Warn("表明どおりに Status を動かせません",
@@ -592,7 +598,7 @@ func lookupSignalTarget(m map[string]*string, value string) (*string, bool) {
 // 戻り値の2つ目: カンバンから見えていれば true。
 // 戻り値の3つ目: **本当に GitHub から取り直せたなら true。**
 //
-//	**偽のときの1つ目は、着手したときの写しである。**担当者もラベルも Status も、そのあと動いている見込みがある。
+//	**偽のときの1つ目は、着手したときの写しである。**担当continuo もラベルも Status も、そのあと動いている見込みがある。
 //	**見るのは `verifyHandoff` だけである。**あそこは「担当が自分から他人へ移ったか」を答えるので、
 //	古い写しから答えると、担当を外された run が push まで走り切る（設計 3-77c）。
 //	**`handleTurnEnd` と `finishRunClaimed` は、取り直せなくても古い写しで続ける。**
@@ -687,6 +693,10 @@ func (o *Orchestrator) finishRunAsync(ctx context.Context, rs *runState, failure
 // failureState: 落とす先の Status。空なら落とさない。
 // reason: 人間へ見せる理由。
 func (o *Orchestrator) finishRunClaimed(ctx context.Context, rs *runState, failureState, reason string) {
+	// **引き継ぎの印が付いた run は、Status を書かずに手を離す**（issue #369）。
+	if o.divertForHandoff(ctx, rs) {
+		return
+	}
 	// **人間が direct chat へ引き取っていたら、終わらせる処理をやめる**（設計 3-83f）。
 	// **入口の1回だけでは足りない。**長い待ち（バックグラウンド処理・`ensureAgentComment`・`after_run`）の
 	// あいだに人間がカードを動かすのが、この機能のいちばん普通の使い方である。
@@ -708,6 +718,11 @@ func (o *Orchestrator) finishRunClaimed(ctx context.Context, rs *runState, failu
 	o.waitForBackgroundTasks(ctx, rs)
 
 	if failureState != "" {
+		// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+		// 入口のあとの長い待ちのあいだに移っていたら、Status を書かずに手を離す。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, failureState, o.protectedStates())
 		if err != nil {
 			o.logger.Warn("Status を落とせません",
@@ -722,6 +737,12 @@ func (o *Orchestrator) finishRunClaimed(ctx context.Context, rs *runState, failu
 	}
 
 	if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
+		return
+	}
+	// **after_run の直前にも、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	// 移っていたら after_run（利用者の `git push`）を走らせずに手を離す。成果を書かせられなかった道で
+	// 担当が移っていたとき（foreignOwnedForFailure が印を付けた）も、ここで止まる。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	o.runAfterRun(ctx, rs)
@@ -794,9 +815,18 @@ func (o *Orchestrator) failRun(ctx context.Context, rs *runState, reason string)
 	if !rs.claimTerminal(ctx) {
 		return
 	}
+	// **引き継ぎの印が付いた run は、Status を書かずに手を離す**（issue #369）。
+	if o.divertForHandoff(ctx, rs) {
+		return
+	}
 	// **人間が direct chat へ引き取っていたら、失敗として扱うのをやめる**（設計 3-83f）。
 	// 入口・通知の直前・`ensureAgentComment` を抜けた直後・`release` の直前で見る（`finishRunClaimed` と同じ理由）。
 	if o.abortTerminalForHuman(ctx, rs, reason) {
+		return
+	}
+	// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	// 入口のあとの長い待ちのあいだに移っていたら、Status を書かずに手を離す。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
@@ -815,6 +845,10 @@ func (o *Orchestrator) failRun(ctx context.Context, rs *runState, reason string)
 	}
 	o.postHandoffComment(ctx, rs, reason, newStatusMove(moved, o.cfg.Tracker.FailureState))
 	if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
+		return
+	}
+	// **after_run の直前にも、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	o.runAfterRun(ctx, rs)
@@ -877,6 +911,10 @@ func (o *Orchestrator) abandonRunAsync(ctx context.Context, rs *runState, reason
 // rs: 対象の run。
 // reason: 人間へ見せる理由。
 func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reason string) {
+	// **引き継ぎの印が付いた run は、Status を書かず、リトライも積まずに手を離す**（issue #369）。
+	if o.divertForHandoff(ctx, rs) {
+		return
+	}
 	// **人間が direct chat へ引き取っていたら、打ち切るのをやめる**（設計 3-83f）。
 	if o.abortTerminalForHuman(ctx, rs, reason) {
 		return
@@ -890,6 +928,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		// 先に ensureAgentComment を呼ぶと、その中の failCommentRecovery が
 		// 「作業を終えたと表明したのに何も書き残さなかった」という別の文面で枠を使い切り、
 		// **stall で打ち切ったという本当の理由が issue に1文字も残らない。**
+		// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 		if err != nil {
 			o.logger.Warn("Status を落とせません", "identifier", snap.Identifier, "error", err)
@@ -905,6 +947,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
 			return
 		}
+		// **after_run の直前にも読み直す**（finishRunClaimed と同じ理由）。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		o.runAfterRun(ctx, rs)
 		o.stopWorker(ctx, rs, closedRecordWrite)
 		if o.abortTerminalForHuman(ctx, rs, reason) {
@@ -914,6 +960,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		return
 	}
 
+	// **after_run の直前に読み直す**（finishRunClaimed と同じ理由）。移っていれば、リトライも積まずに手を離す。
+	if o.divertIfHandedOff(ctx, rs) {
+		return
+	}
 	o.runAfterRun(ctx, rs)
 	// **リトライが残る枝は `ensureAgentComment` も `release` も通らない**（設計 3-83f）。
 	// **`after_run` のあと、`addRetry` の直前に見る。**当たったら、バックオフへ入れずに
@@ -975,6 +1025,11 @@ func (o *Orchestrator) stopAndReleaseAsync(ctx context.Context, rs *runState) {
 		// 終わるまで待たせてよい。
 		//
 		// **期限は付ける。**herdr が応答しないときに、停止が永久に返らなくなるのを防ぐ。
+		// **引き継ぎの印が付いた run は、after_run を走らせずに手を離す**（issue #369）。
+		// **印が無くても、after_run の直前に担当continuo を読み直す**（実装レビュー2周目。finishRunClaimed と同じ理由）。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		cleanupCtx, cancel := context.WithTimeout(
 			context.WithoutCancel(ctx), time.Duration(o.cfg.Herdr.ReadTimeoutMs)*time.Millisecond)
 		defer cancel()
@@ -1160,8 +1215,8 @@ func (o *Orchestrator) stopWorker(ctx context.Context, rs *runState, mode closed
 	// **14箇所・12関数**である（`git grep -n 'o\.stopWorker(' -- internal/` で実測）。
 	// `finishRunClaimed` / `failRun` / `abandonRunClaimed` / `stopAndReleaseAsync` /
 	// `ensureAgentComment` の段2 / `failCommentRecovery` / `failCommentRecoveryBusy` /
-	// コメントが書けたので閉じる道 / 知らない Status / 担当が移った（`stopBecauseHandoffLost`）/
-	// direct chat の担当者が替わった（`letGoOfDirectChatAsync`）/
+	// コメントが書けたので閉じる道 / 知らない Status / 担当が移った（`leaveForHandoffClaimed`）/
+	// direct chat の担当continuo が替わった（`letGoOfDirectChatAsync`）/
 	// 枠の上限で担当を手放した（`releaseBecauseQuotaWaitClaimed`。設計 3-27）/ 着手をやめた）。
 	// **direct chat の用意に失敗した道は、ここを通らない**（`closeDirectChatSetupPane` が
 	// pane ID を直接閉じる。設計 3-83）。

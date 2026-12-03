@@ -103,7 +103,7 @@ POSTCONDITION: issue の Status は dispatch_state の選択肢である。issue
 
 GLOBAL ALTERNATIVE FLOW 人間が引き取る:
 BRANCH FROM BASIC FLOW 5
-WHEN issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合
+WHEN issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合
 1. システムは run に direct chat の印を立てる。
 2. システムはエージェントへの turn の送信を止める。
 3. 利用者は herdr の pane でエージェントに直接指示する。
@@ -164,16 +164,16 @@ WHEN 走行中の run でレートリミットのマージンを切り、Claude 
 4. システムはマージンを切った期間とリセットの時刻を書いた理由を issue にコメントする。
 5. 利用者はリセットのあとにボードの issue の Status に dispatch_state の選択肢を書く。
 6. RESUME STEP 5
-POSTCONDITION: issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当者はこの機械の投稿者のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。
+POSTCONDITION: issue の Status は dispatch_state の選択肢である。issue に引き継ぎのコメントと理由のコメントがある。issue の担当continuo の欄はこの continuo の選択肢のままである。commit は remote に載っている。worktree と branch は残っている。前の run の herdr の pane は閉じている。
 
 SPECIFIC ALTERNATIVE FLOW 別の機械へ引き継ぐ:
 RFS マージンの切り上げ 2
 1. システムは run に行き先を待つ印を立てる。
 2. システムは workspace_hooks の after_run を実行する。
-3. システムは issue の担当者からこの機械の投稿者を外す。
+3. システムは issue の担当continuo の欄を空にする。
 4. システムは担当を外したことを issue にコメントする。
 5. ABORT
-POSTCONDITION: issue の担当者からこの機械の投稿者は外れている。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。
+POSTCONDITION: issue の担当continuo の欄は空である。issue に引き継ぎのコメントと released のコメントがある。issue の Status は running_state の選択肢のままである。worktree は残っている。余裕のある別の機械が入札して続きを拾える。
 ```
 
 ## この時系列で Status がどう動くか
@@ -283,7 +283,7 @@ flowchart TD
     A11S6["マージンの切り上げ 6 RESUME STEP 5"]
     A12S1["別の機械へ引き継ぐ 1 システムは run に行き先を待つ印を立てる"]
     A12S2["別の機械へ引き継ぐ 2 システムは workspace_hooks の after_run を実行する"]
-    A12S3["別の機械へ引き継ぐ 3 システムは issue の担当者からこの機械の投稿者を外す"]
+    A12S3["別の機械へ引き継ぐ 3 システムは issue の担当continuo の欄を空にする"]
     A12S4["別の機械へ引き継ぐ 4 システムは担当を外したことを issue にコメントする"]
     A12S5(["別の機械へ引き継ぐ 5 ABORT"])
     BS1 --> BS2
@@ -293,7 +293,7 @@ flowchart TD
     BS5 --> BS6
     BS5 -. "WHEN エージェントが応答の最後に判断を仰ぐ表明を書いた場合" .-> A2S1
     BS5 -. "WHEN システムが run を打ち切って issue の Status に failure_state の選択肢を書いた場合" .-> A4S1
-    BS5 -. "WHEN issue の担当者がこの機械の投稿者1人であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合" .-> A5S1
+    BS5 -. "WHEN issue の担当continuo の欄の値がこの continuo の選択肢であり、利用者が走行中の issue の Status に direct_chat_state の選択肢を書いた場合" .-> A5S1
     BS5 -. "WHEN 走行中の run が枠を使い切った場合" .-> A7S1
     BS5 -. "WHEN continuo のプロセスが落ちて利用者が continuo を起動し直す場合" .-> A9S1
     BS5 -. "WHEN 走行中の run でレートリミットのマージンを切り、Claude Code が動ける場合" .-> A11S1
@@ -412,7 +412,7 @@ sequenceDiagram
             Note over S: RESUME STEP 5 もう一度 issue を処理する
         else 行き先を待つ（1週間の期間で待つ上限を超える）
             S->>S: 行き先を待つ印を立てる
-            S->>GH: after_run を走らせ、担当者からの自分の削除と released の投稿を要求する
+            S->>GH: after_run を走らせ、担当continuo の欄を空にすることと released の投稿を要求する
             Note over S: ABORT 余裕のある別の機械が拾う
         end
     else システムが run を打ち切る

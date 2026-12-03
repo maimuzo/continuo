@@ -231,30 +231,35 @@ func (o *Orchestrator) noteUncleaned(
 	o.moveUncleanable(ctx, issue, path, blocked, summary)
 }
 
-// mayMoveForAssignees は、担当者から見て、この機械が Status を動かしてよいかを返す。
+// mayMoveForAssignees は、担当continuo の値から見て、この continuo が Status を動かしてよいかを返す（issue #369）。
 //
-// **別の機械が引き継いで終えた issue を、手放した機械が動かさない。**
-// 担当者が0人なら動かす。居るなら、自分を含むときだけ動かす。
+// **別の continuo が引き継いで終えた issue を、手放した continuo が動かさない。**
+// 値が自分の選択肢なら動かす。値が空なら、自分の hold が外れていないとき（emptyValueStateFrom が「自分のもの」。
+// verifyHandoff と同じ判定。hold の材料は holdStateCached の覚えを使う）だけ動かす。それ以外なら動かさない。
 //
-// ctx: 自分のログイン名を取りに行くときに使う。
+// ctx: 値を読みに行くときに使う。
 // issue: 取り直した issue。
 // 戻り値の1つ目: 動かしてよければ true。
-// 戻り値の2つ目: 自分のログイン名が要るのに取れなければ false（次の巡回で見直す）。
+// 戻り値の2つ目: 値・コメント・立場を読めなければ false（次の巡回で見直す）。
 func (o *Orchestrator) mayMoveForAssignees(ctx context.Context, issue tracker.Issue) (bool, bool) {
-	logins := assigneeLogins(issue)
-	if len(logins) == 0 {
-		return true, true
-	}
-	viewer, ok := o.viewerIdentity(ctx)
+	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
 		return false, false
 	}
-	for _, login := range logins {
-		if strings.EqualFold(strings.TrimSpace(login), strings.TrimSpace(viewer.Login)) {
-			return true, true
-		}
+	if o.isOwnValue(value) {
+		o.forgetHoldViews(issueNodeID(issue))
+		return true, true
 	}
-	return false, true
+	if !value.Empty() {
+		o.forgetHoldViews(issueNodeID(issue))
+		return false, true
+	}
+	// **巡回ごとに通るので、hold の材料は覚えを使う**（holdStateCached。issue #369 実装レビュー4周目 HIGH）。
+	hold, known := o.holdStateCached(ctx, issue)
+	if !known {
+		return false, false
+	}
+	return o.emptyValueStateFrom(hold) == emptyValueOwn, true
 }
 
 // postUncleanable は、動かす側のコメントを1回だけ試みる。**やり直さない**（設計 3-85）。

@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log/slog"
 	"net"
@@ -197,6 +198,9 @@ type fakeHerdr struct {
 	// slRequests は statusline取得の agent に対するリクエストである。
 	// **requests には積まない。**issue の run の呼び出しを数えるテストの数を変えないため。
 	slRequests []recordedRequest
+	// paneSent は `pane.send_text` で pane ごとに最後に送られた文字である（issue #369）。
+	// 既定の `pane.wait_for_output` は、ここから本物のシェルが出す印の行を組み立てて突き合わせる。
+	paneSent map[string]string
 }
 
 // statuslineAgentPrefix は statusline取得の agent の名前の接頭辞である（issue #284）。
@@ -440,6 +444,7 @@ func newFakeHerdr(t *testing.T) *fakeHerdr {
 		workspaces: map[string]fakeWorkspace{},
 		drops:      map[string]bool{},
 		slHandlers: map[string]herdrHandler{},
+		paneSent:   map[string]string{},
 	}
 	fh.installDefaults()
 
@@ -602,6 +607,57 @@ func (fh *fakeHerdr) installDefaults() {
 			"agent": map[string]any{"name": params["target"], "agent_status": "idle", "interactive_ready": true},
 		}, nil
 	})
+	// **pane へ CLAUDE_CONFIG_DIR を渡す3つ**（issue #369）。`claude.config_dir` を書いたときにしか呼ばれない。
+	// 既定は「シェルが前面に居て、送った1行をシェルが実行する」pane である（2026-12-03 の herdr 0.9.1 の実測の形）。
+	fh.Handle(herdr.MethodPaneProcessInfo, func(params map[string]any) (any, *rpcErr) {
+		return map[string]any{
+			"type": "pane_process_info",
+			"process_info": map[string]any{
+				"pane_id": fmt.Sprint(params["pane_id"]), "shell_pid": 100, "foreground_process_group_id": 100,
+				"foreground_processes": []any{map[string]any{"pid": 100, "name": "zsh", "cmdline": "-zsh"}},
+			},
+		}, nil
+	})
+	fh.Handle(herdr.MethodPaneSendText, func(params map[string]any) (any, *rpcErr) {
+		fh.mu.Lock()
+		fh.paneSent[fmt.Sprint(params["pane_id"])] = fmt.Sprint(params["text"])
+		fh.mu.Unlock()
+		return map[string]any{"type": "ok"}, nil
+	})
+	fh.Handle(herdr.MethodPaneWaitForOutput, func(params map[string]any) (any, *rpcErr) {
+		pane := fmt.Sprint(params["pane_id"])
+		match, _ := params["match"].(map[string]any)
+		want := fmt.Sprint(match["value"])
+		fh.mu.Lock()
+		sent := fh.paneSent[pane]
+		fh.mu.Unlock()
+		if line := shellEchoOfExportLine(sent); line != "" && strings.Contains(line, want) {
+			return map[string]any{"type": "output_matched", "pane_id": pane, "revision": 1, "matched_line": line,
+				"read": map[string]any{"pane_id": pane, "source": "recent_unwrapped", "text": line, "revision": 1}}, nil
+		}
+		return nil, &rpcErr{Code: "timeout", Message: "timed out waiting for output match"}
+	})
+}
+
+// shellEchoOfExportLine は、`herdr.PaneEnvExportLine` の1行を本物のシェルが実行したときに出る印の行を返す
+// （issue #369）。形が違えば空文字（シェルは何も出さない）。
+//
+// 送る1行は `export CLAUDE_CONFIG_DIR='<パス>'; printf 'continuo-env-%s:%s\n' '<一度きりの値>' "$CLAUDE_CONFIG_DIR"` である。
+func shellEchoOfExportLine(sent string) string {
+	const head = "export CLAUDE_CONFIG_DIR='"
+	rest, ok := strings.CutPrefix(sent, head)
+	if !ok {
+		return ""
+	}
+	dir, rest, ok := strings.Cut(rest, "'; printf 'continuo-env-%s:%s\\n' '")
+	if !ok {
+		return ""
+	}
+	nonce, _, ok := strings.Cut(rest, "'")
+	if !ok {
+		return ""
+	}
+	return herdr.PaneEnvMarker(dir, nonce)
 }
 
 // Handle はメソッドの台本を差し替える。
@@ -824,6 +880,15 @@ type fakeTracker struct {
 	// 先に書く入札のコメントは成功させたまま、hold のコメントだけを失敗させる必要がある。
 	postErrOnMarker    string
 	postErrOnMarkerErr error
+	// valueOnPostMarker・valueOnPostItem・valueOnPostName は、本文がその印で始まるコメントを書いた直後に
+	// 1回だけ item の担当continuo の値を替える仕掛けである（SetValueOnPost）。
+	valueOnPostMarker string
+	valueOnPostItem   string
+	valueOnPostName   string
+	// afterPostMarker・afterPostFn は、本文がその印で始まるコメントを書いた直後に、錠を放してから1回だけ
+	// afterPostFn を呼ぶ仕掛けである（SetAfterPost。呼ぶ側が orchestrator を呼び返せるように錠の外で呼ぶ）。
+	afterPostMarker string
+	afterPostFn     func()
 	// updateGate は UpdateStatus を待たせる関門である（nil なら待たせない。HoldUpdate が仕掛ける）。
 	updateGate chan struct{}
 	// updateEntered は UpdateStatus が関門に着いたことをテストへ知らせるチャネルである。
@@ -836,8 +901,10 @@ type fakeTracker struct {
 	viewer tracker.Assignee
 	// viewerErr は FetchViewer が返すエラーである。
 	viewerErr error
-	// assignErr は AddAssignees / RemoveAssignees が返すエラーである。
+	// assignErr は SetAssigneeValue / ClearAssigneeValue が返すエラーである（issue #369）。
 	assignErr error
+	// assignee は担当continuo の欄の状態である（issue #369。assignee_fake_test.go）。
+	assignee fakeAssigneeState
 	// extraCandidates は FetchIssuesByStates が「頼んだ Status に無いのに返してくる」
 	// item である（設計 3-34 の read-after-write の食い違いの再現）。
 	//
@@ -892,6 +959,15 @@ func newFakeTracker(now func() time.Time) *fakeTracker {
 		// **持ち主を最初から持たせる。**担当の持ち回りの判定（設計 3-77b）は
 		// 「自分が誰か」が分からないと、担当のある issue に一切触らない。
 		viewer: tracker.Assignee{ID: fakeViewerID, Login: fakeViewerLogin},
+		// **担当continuo の欄と自分の選択肢を最初から持たせる**（issue #369）。
+		// 本番では daemon が巡回より前に `PrepareAssigneeField` で用意する。巡回だけを回す検査で
+		// 欄が無いと、巡回ごとに「欄がありません」の WARN が出る。
+		assignee: fakeAssigneeState{
+			field: &tracker.AssigneeField{
+				ProjectID: "PVT_fake", FieldID: "PVTSSF_assignee",
+				Options: []tracker.AssigneeOption{{ID: "OPT_self", Name: testSelfOption, Color: "GRAY"}},
+			},
+		},
 	}
 }
 
@@ -1218,29 +1294,6 @@ func (ft *fakeTracker) StateOf(id string) string {
 	return ""
 }
 
-// SetAssignees はカンバンの issue の担当者を差し替える（設計 3-77b）。
-//
-// **人間や別の機械が担当を書き換えた状況の再現に使う。**
-//
-// id: project item の ID。
-// logins: 担当者のログイン名（ノード ID は `U_` + ログイン名にする）。
-func (ft *fakeTracker) SetAssignees(id string, logins ...string) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	for i := range ft.board {
-		if ft.board[i].ID != id {
-			continue
-		}
-		out := make([]tracker.Assignee, 0, len(logins))
-		for _, l := range logins {
-			out = append(out, tracker.Assignee{ID: "U_" + l, Login: l})
-		}
-		ft.board[i].Assignees = out
-		ft.board[i].AssigneeCount = len(out)
-		return
-	}
-}
-
 // IssueByID はカンバンの issue を1件返す（担当者の変化を確かめるために使う）。
 //
 // id: project item の ID。
@@ -1454,11 +1507,33 @@ func (ft *fakeTracker) fetchByIDs(call string, ids []string, withTimeline bool) 
 					issue.StatusChangedByAutomation = false
 					issue.StatusChangedBy = ""
 				}
-				out = append(out, issue)
+				out = append(out, ft.withCommentStampLocked(issue))
 			}
 		}
 	}
 	return out, nil
+}
+
+// withCommentStampLocked は、本物の GitHub と同じく、コメントが付く・変わると issue の更新時刻と
+// コメントの件数が変わるようにして返す（issue #369 実装レビュー4周目。orchestrator の holdStateCached が
+// この2つでコメントを読み直すかを決める）。**呼ぶ側が ft.mu を持っていること。**
+//
+// **更新時刻はコメントの中身から作る。**足す・消す・書き換えるのどれでも値が変わり、変わらなければ同じ値になる。
+// コメントが1件も無い issue は、渡された issue のまま返す。
+func (ft *fakeTracker) withCommentStampLocked(issue tracker.Issue) tracker.Issue {
+	nodeID, _ := issue.NativeRef["issue_node_id"].(string)
+	comments := ft.comments[nodeID]
+	if nodeID == "" || len(comments) == 0 {
+		return issue
+	}
+	h := fnv.New64a()
+	for _, c := range comments {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%d\x00", c.ID, c.Author, c.Body, c.CreatedAt.UnixNano(), c.UpdatedAt.UnixNano())
+	}
+	stamp := time.Unix(0, int64(h.Sum64()>>1)).UTC()
+	issue.UpdatedAt = &stamp
+	issue.CommentCount = len(comments)
+	return issue
 }
 
 // CountIDRefreshes は ID 指定の取り直しを呼んだ回数を、timeline の有無をまとめて数える。
@@ -1549,6 +1624,13 @@ func (ft *fakeTracker) FetchComments(_ context.Context, issueNodeID string, _ co
 
 // PostComment は continuo 自身のコメントを足す。
 func (ft *fakeTracker) PostComment(_ context.Context, issueNodeID, body, selfMarker string) (*tracker.Comment, error) {
+	// **錠を放したあとに呼ぶ**（defer は後入れ先出し。この defer は ft.mu.Unlock のあとに走る）。
+	var after func()
+	defer func() {
+		if after != nil {
+			after()
+		}
+	}()
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 	ft.record("PostComment")
@@ -1575,7 +1657,22 @@ func (ft *fakeTracker) PostComment(_ context.Context, issueNodeID, body, selfMar
 		AuthorAssociation: "OWNER",
 	}
 	ft.comments[issueNodeID] = append(ft.comments[issueNodeID], c)
+	if ft.valueOnPostMarker != "" && strings.HasPrefix(body, ft.valueOnPostMarker) {
+		ft.setValueLocked(ft.valueOnPostItem, ft.valueOnPostName)
+		ft.valueOnPostMarker = ""
+	}
+	if ft.afterPostMarker != "" && strings.HasPrefix(body, ft.afterPostMarker) {
+		after = ft.afterPostFn
+		ft.afterPostMarker, ft.afterPostFn = "", nil
+	}
 	return &c, nil
+}
+
+// SetAfterPost は、本文が marker で始まるコメントを書けた直後に、錠を放してから1回だけ fn を呼ぶ。
+func (ft *fakeTracker) SetAfterPost(marker string, fn func()) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.afterPostMarker, ft.afterPostFn = marker, fn
 }
 
 // FetchAllComments は issue のコメントを1件残らず返す（設計 3-77a）。
@@ -1720,84 +1817,6 @@ func (ft *fakeTracker) FetchViewer(_ context.Context) (tracker.Assignee, error) 
 	return ft.viewer, nil
 }
 
-// AddAssignees は issue に担当者を書き足す（設計 3-77b）。**置き換えではない。**
-func (ft *fakeTracker) AddAssignees(
-	_ context.Context, issueNodeID string, assigneeIDs []string,
-) ([]tracker.Assignee, error) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	ft.record("AddAssignees")
-	if ft.assignErr != nil {
-		return nil, ft.assignErr
-	}
-	for i := range ft.board {
-		if issueNodeID != nodeIDOfIssue(ft.board[i]) {
-			continue
-		}
-		for _, id := range assigneeIDs {
-			if id == "" || hasAssigneeID(ft.board[i].Assignees, id) {
-				continue
-			}
-			ft.board[i].Assignees = append(ft.board[i].Assignees,
-				tracker.Assignee{ID: id, Login: ft.loginOfAssigneeID(id)})
-		}
-		ft.board[i].AssigneeCount = len(ft.board[i].Assignees)
-		return append([]tracker.Assignee(nil), ft.board[i].Assignees...), nil
-	}
-	return nil, nil
-}
-
-// RemoveAssignees は issue から担当者を外す（設計 3-77c）。**名指しした1人だけを外す。**
-func (ft *fakeTracker) RemoveAssignees(
-	_ context.Context, issueNodeID string, assigneeIDs []string,
-) ([]tracker.Assignee, error) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	ft.record("RemoveAssignees")
-	if ft.assignErr != nil {
-		return nil, ft.assignErr
-	}
-	for i := range ft.board {
-		if issueNodeID != nodeIDOfIssue(ft.board[i]) {
-			continue
-		}
-		kept := make([]tracker.Assignee, 0, len(ft.board[i].Assignees))
-		for _, a := range ft.board[i].Assignees {
-			if containsString(assigneeIDs, a.ID) {
-				continue
-			}
-			kept = append(kept, a)
-		}
-		ft.board[i].Assignees = kept
-		ft.board[i].AssigneeCount = len(kept)
-		return append([]tracker.Assignee(nil), kept...), nil
-	}
-	return nil, nil
-}
-
-// loginOfAssigneeID は、そのノード ID に対応するログイン名を返す。
-//
-// **持ち主のノード ID なら持ち主のログイン名を返す。**それ以外は ID をそのまま名前にする
-// （テストでは名前の中身より「誰の担当か」が変わることのほうが大事である）。
-//
-// **呼び出し側が ft.mu を保持したまま呼ぶ。**
-func (ft *fakeTracker) loginOfAssigneeID(id string) string {
-	if id == ft.viewer.ID {
-		return ft.viewer.Login
-	}
-	return id
-}
-
-// hasAssigneeID は、一覧にそのノード ID の担当者がいるかを返す。
-func hasAssigneeID(list []tracker.Assignee, id string) bool {
-	for _, a := range list {
-		if a.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 // containsString は一覧に値があるかを返す。
 func containsString(list []string, v string) bool {
 	for _, s := range list {
@@ -1830,7 +1849,7 @@ func (ft *fakeTracker) SetViewerError(err error) {
 	ft.viewerErr = err
 }
 
-// SetAssignError は AddAssignees / RemoveAssignees が返すエラーを差し替える。
+// SetAssignError は SetAssigneeValue / ClearAssigneeValue が返すエラーを差し替える。
 func (ft *fakeTracker) SetAssignError(err error) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
@@ -2046,6 +2065,9 @@ func (fx *fixture) unexpectedLogLines() []string {
 type fixtureOptions struct {
 	// Mutate は設定を書き換える関数である。nil なら既定のまま。
 	Mutate func(cfg *config.Config)
+	// TrackBranches は、workspace の Manager に branch の控え（branches.json）を持たせるかである
+	// （issue #369 実装レビュー3周目）。偽なら控えを持たない（接頭辞だけで決める）。
+	TrackBranches bool
 	// RateLimit は usage API の読み取りである（issue #284）。nil なら usage API を読まない。
 	RateLimit *ratelimit.Reader
 	// Untrusted を真にすると、リポジトリを信頼登録しない
@@ -2217,6 +2239,7 @@ func newFixture(t *testing.T, opts fixtureOptions) *fixture {
 		},
 		SettingsRoot: settingsRoot,
 		RemoveAll:    opts.RemoveAll,
+		BranchesPath: branchesPathFor(t, opts.TrackBranches),
 	})
 	if err != nil {
 		t.Fatalf("workspace.New に失敗した: %v", err)
@@ -2696,4 +2719,13 @@ func tempRoot(t *testing.T) string {
 		t.Fatalf("一時ディレクトリの根を解決できません: %v", err)
 	}
 	return resolved
+}
+
+// branchesPathFor は、branch の控えを持たせるときだけ、検査ごとの branches.json のパスを返す（持たせないなら空文字）。
+func branchesPathFor(t *testing.T, track bool) string {
+	t.Helper()
+	if !track {
+		return ""
+	}
+	return filepath.Join(t.TempDir(), "branches.json")
 }

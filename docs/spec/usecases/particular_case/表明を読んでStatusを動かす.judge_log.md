@@ -20,3 +20,7 @@
 | 10 | 段10 と `Statusを書けない` | 書き込みを受け付けることを確かめる。失敗すれば WARN を出し、記録を書かない | 実装は書き込みの失敗で run を止めない。取り直しの失敗と、item が見えない場合も同じ状態で終わるので、検証を増やさずに表へ置いた | `internal/orchestrator/lifecycle.go` の `applySignals`、`internal/tracker/adapter.go` の `UpdateStatus` | 90% |
 | 11 | 段11 と段12 の順番 | 控えてから、記録をコメントする | `applySignals` は `setLastWrittenState` のあとに `postStatusMove` を呼ぶ | `internal/orchestrator/lifecycle.go` の `applySignals` | 95% |
 | 12 | 対象付きの表明（グループ）を書かなかったこと | rucm ブロックに書かない。表に1行置いた | 別の issue を指す行は `FetchIssueByIdentifier` で引き、別の run が担当中なら捨てる。設計 3-26 の独立した話題である | `docs/plans/continuo_design.md#3-26` | 75% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。

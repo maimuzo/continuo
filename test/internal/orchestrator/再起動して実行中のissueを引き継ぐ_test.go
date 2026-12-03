@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "e6ca3ca4089967fc927096e7f624b4dd90fadcb244cc907797a255e181a1dbf8", "SOURCE": "docs/spec/usecases/particular_case/再起動して実行中のissueを引き継ぐ.cfg.json"}
+// {"RUCM-CFG-SHA256": "f822a9151efd13ed244f216900ab420e49193cf1a8643f6cab841cbc06cef778", "SOURCE": "docs/spec/usecases/particular_case/再起動して実行中のissueを引き継ぐ.cfg.json"}
 //
 // **ユースケース記述「再起動して実行中のissueを引き継ぐ」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -746,8 +746,11 @@ func Test_再起動して実行中のissueを引き継ぐ_P003_逃がし先に�
 	logs := &syncLog{}
 	hs, err := hookserver.New(hookserver.Options{
 		SocketPath: fx.SocketPath,
-		Sink:       fx.Orc,
-		Logger:     slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		// **逃がし先の根は orchestrator と同じ場所にする**（issue #369。Options.StateDir を渡さない
+		// fixture では、orchestrator は socket のディレクトリを使う）。
+		StateDir: filepath.Dir(fx.SocketPath),
+		Sink:     fx.Orc,
+		Logger:   slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err != nil {
 		t.Fatalf("hookserver.New に失敗した: %v", err)
@@ -1124,7 +1127,7 @@ func Test_再起動して実行中のissueを引き継ぐ_P017_再起動でdirec
 	fx := newDirectChatFixture(t, nil)
 	issue := sampleIssue(330, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	installPanes(fx, livePane{
 		PaneID: "p-330", Cwd: wt.Path, AgentName: "continuo-hello-world-330",
@@ -1164,7 +1167,7 @@ func Test_再起動して実行中のissueを引き継ぐ_P017_再起動でdirec
 	fx.AllowLog("同じ worktree に pane が2つあります")
 	issue := sampleIssue(333, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	installPanes(fx,
 		livePane{PaneID: "p-333a", Cwd: wt.Path, NoAgentKind: true, AgentStatus: herdr.AgentStatusIdle},
@@ -1204,7 +1207,7 @@ func Test_再起動して実行中のissueを引き継ぐ_P019_再起動で確�
 		"着手に失敗しました")
 	issue := sampleIssue(331, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	wt := prepareWorktree(t, fx, issue, identityOverride{})
 	installPanes(fx, livePane{
 		PaneID: "p-331", Cwd: wt.Path, AgentName: "continuo-hello-world-331",
@@ -1289,7 +1292,7 @@ func Test_再起動して実行中のissueを引き継ぐ_P015_再起動で閉�
 			issue := sampleIssue(310, "In Progress")
 			fx.Tracker.AddIssue(issue)
 			if other {
-				fx.Tracker.SetAssignees(issue.ID, "someone-else")
+				fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 			}
 			wt := prepareWorktree(t, fx, issue, identityOverride{SocketPath: "/tmp/前回の場所/hooks.sock"})
 			installPanes(fx, livePane{

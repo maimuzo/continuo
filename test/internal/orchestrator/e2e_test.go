@@ -207,7 +207,7 @@ func TestTick_着手の13段が設計の順番どおりに進む(t *testing.T) {
 //
 // 与える情報: `Ready` の issue が1件。
 // 成功条件:
-//   - `<実行時ディレクトリ>/issues/<スラグ>/settings.json` に hook が8種書かれている
+//   - `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/settings.json` に hook が8種書かれている
 //   - `PreToolUse` / `PostToolUse` の matcher が `*` である
 //   - hook のコマンド行に socket と逃がし先の絶対パスが入っている
 //   - `env` に `CLAUDE_CODE_RETRY_WATCHDOG` が入っている

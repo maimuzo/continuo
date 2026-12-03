@@ -305,8 +305,8 @@ func TestFile_材料が欠けていれば使えない(t *testing.T) {
 // 目的: `--pending-dir` の親（issue ごとのディレクトリ）の直下を指すこと。
 // **本体が実際に `settings.json` へ書く `--pending-dir` と結ぶ検査は、ここではなく
 // `test/internal/orchestrator` の `TestDispatch_着手のとき取り得る値のファイルを書く` に在る。**
-// 与える情報: `<実行時ディレクトリ>/issues/<スラグ>/pending` と、末尾に `/` を付けた同じパス。
-// 成功条件: どちらも `<実行時ディレクトリ>/issues/<スラグ>/status-signal.json`。
+// 与える情報: `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/pending` と、末尾に `/` を付けた同じパス。
+// 成功条件: どちらも `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/status-signal.json`。
 func TestPathFromPendingDir_逃がし先の親に置く(t *testing.T) {
 	issueDir := filepath.Join(string(filepath.Separator), "run", "issues", "octocat-hello-world-274")
 	want := filepath.Join(issueDir, "status-signal.json")

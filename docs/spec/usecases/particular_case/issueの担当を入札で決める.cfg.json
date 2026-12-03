@@ -3,12 +3,12 @@
   "usecase_name": "issueの担当を入札で決める",
   "source": {
     "file": "docs/spec/usecases/particular_case/issueの担当を入札で決める.rucm.md",
-    "rucm_block_sha256": "6007884cf2a1bd4780265e0a498052bc990faca4c93d979571f7967e4458017a"
+    "rucm_block_sha256": "d62cbd047d3718b032b579b3ba3389071d57faffd759aca857bcadfea1a209de"
   },
   "root": "BASIC FLOW-1",
   "flows": {
     "BASIC FLOW": {
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。"
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。"
     },
     "マージンを切った担当が自分のissue": {
       "rfs": {
@@ -17,16 +17,16 @@
           27
         ]
       },
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。"
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。"
     },
-    "担当者が2人以上": {
+    "branchが別のworktreeに出ている": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
           3
         ]
       },
-      "postcondition": "担当者は1人も増えず、1人も減っていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。"
+      "postcondition": "担当continuo の欄は変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。見送りは失敗に数えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。"
     },
     "投稿者を取れない": {
       "rfs": {
@@ -35,7 +35,7 @@
           6
         ]
       },
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
     },
     "コメントの読み取りの上限": {
       "rfs": {
@@ -44,7 +44,7 @@
           7
         ]
       },
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が候補の先頭から見直す。"
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が候補の先頭から見直す。"
     },
     "コメントを読めない": {
       "rfs": {
@@ -53,7 +53,7 @@
           9
         ]
       },
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
     },
     "他人の担当": {
       "rfs": {
@@ -62,16 +62,16 @@
           10
         ]
       },
-      "postcondition": "先頭の issue に担当者は1人もいない。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。GitHub Projects v2 が released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、released のコメントは1件も増えていない。担当を外されたアカウントは、released のコメントがある issue の上から、この branch へ push してはならないことを読める。issue の Status は変わっていない。branch は残っている。"
+      "postcondition": "先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。GitHub Projects v2 が released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、released のコメントは1件も増えていない。担当を外された continuo は、自分の ULID を from に持つ released のコメントがある issue の上から、この branch へ push してはならないことを読める。issue の Status は変わっていない。branch は残っている。"
     },
-    "人間が付けた担当": {
+    "人間が選び直した担当": {
       "rfs": {
         "flow": "他人の担当",
         "steps": [
           1
         ]
       },
-      "postcondition": "担当者は人間が付けたまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。issue の Status は変わっていない。"
+      "postcondition": "担当continuo の欄は人間が選んだまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。"
     },
     "期限内の担当": {
       "rfs": {
@@ -80,7 +80,7 @@
           2
         ]
       },
-      "postcondition": "担当者はほかの機械の投稿者のまま変わっていない。issue にコメントは1件も増えていない。ボードへは1バイトも書いていない。issue の Status は変わっていない。"
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。ボードへは1バイトも書いていない。issue の Status は変わっていない。"
     },
     "担当を外せない": {
       "rfs": {
@@ -90,7 +90,7 @@
           5
         ]
       },
-      "postcondition": "担当者はほかの機械の投稿者のまま変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
+      "postcondition": "担当continuo の欄はこの continuo が空にしていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
     },
     "外したあと入札できない": {
       "rfs": {
@@ -99,7 +99,7 @@
           8
         ]
       },
-      "postcondition": "先頭の issue に担当者は1人もいない。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。この機械は入札のコメントを1件も書いていない。issue の Status は変わっていない。入札できる機械が次の巡回で先頭の issue を拾う。"
+      "postcondition": "先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。この continuo は入札のコメントを1件も書いていない。issue の Status は変わっていない。入札できる continuo が次の巡回で先頭の issue を拾う。"
     },
     "入札を書けない": {
       "rfs": {
@@ -108,7 +108,7 @@
           14
         ]
       },
-      "postcondition": "先頭の issue に担当者は1人もいない。この機械は入札のコメントを1件も書いていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。"
+      "postcondition": "先頭の issue の担当continuo の欄は空である。この continuo は入札のコメントを1件も書いていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。"
     },
     "締め切り前": {
       "rfs": {
@@ -117,7 +117,7 @@
           16
         ]
       },
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。"
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。"
     },
     "入札に負けた": {
       "rfs": {
@@ -126,16 +126,16 @@
           18
         ]
       },
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者ではない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。"
+      "postcondition": "先頭の issue の担当continuo の欄はこの continuo の選択肢ではない。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。"
     },
-    "担当者を書けない": {
+    "担当continuoを書けない": {
       "rfs": {
         "flow": "BASIC FLOW",
         "steps": [
           20
         ]
       },
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。"
     },
     "holdを書けない": {
       "rfs": {
@@ -144,16 +144,16 @@
           22
         ]
       },
-      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue に担当者は1人もいない。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。"
+      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。"
     },
-    "担当者を消し戻せない": {
+    "担当continuoを消し戻せない": {
       "rfs": {
         "flow": "holdを書けない",
         "steps": [
           3
         ]
       },
-      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当者はこの機械の投稿者のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当者がこの機械の投稿者である issue として、入札せずに着手へ進む。"
+      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当continuo の欄はこの continuo の表示名のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当continuo の欄の値がこの continuo の選択肢である issue として、入札せずに着手へ進む。"
     }
   },
   "nodes": [
@@ -169,14 +169,14 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 2,
-      "statement": "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。"
+      "statement": "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。"
     },
     {
       "id": "BASIC FLOW-3",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 3,
-      "statement": "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。"
+      "statement": "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。"
     },
     {
       "id": "BASIC FLOW-4",
@@ -190,14 +190,14 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 5,
-      "statement": "システムは gh からこの機械の投稿者のアカウント名を取る。"
+      "statement": "システムは gh から自分のログイン名を取る。"
     },
     {
       "id": "BASIC FLOW-6",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 6,
-      "statement": "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。"
+      "statement": "システムは VALIDATES THAT システムが自分のログイン名を持っている。"
     },
     {
       "id": "BASIC FLOW-7",
@@ -225,21 +225,21 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 10,
-      "statement": "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。"
+      "statement": "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。"
     },
     {
       "id": "BASIC FLOW-11",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 11,
-      "statement": "IF 先頭の issue に担当者が1人もいない THEN"
+      "statement": "IF 先頭の issue の担当continuo の欄が空である THEN"
     },
     {
       "id": "BASIC FLOW-12",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 12,
-      "statement": "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN"
+      "statement": "IF 今の回の入札にこの continuo の入札が1件も無い THEN"
     },
     {
       "id": "BASIC FLOW-13",
@@ -274,28 +274,28 @@
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 18,
-      "statement": "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。"
+      "statement": "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。"
     },
     {
       "id": "BASIC FLOW-19",
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 19,
-      "statement": "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。"
+      "statement": "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。"
     },
     {
       "id": "BASIC FLOW-20",
       "type": "condition",
       "flow": "BASIC FLOW",
       "step": 20,
-      "statement": "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。"
+      "statement": "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。"
     },
     {
       "id": "BASIC FLOW-21",
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 21,
-      "statement": "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。"
+      "statement": "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。"
     },
     {
       "id": "BASIC FLOW-22",
@@ -337,7 +337,7 @@
       "type": "action",
       "flow": "BASIC FLOW",
       "step": 29,
-      "statement": "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。"
+      "statement": "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。"
     },
     {
       "id": "BASIC FLOW-30",
@@ -372,7 +372,7 @@
       "type": "condition",
       "flow": "マージンを切った担当が自分のissue",
       "step": 5,
-      "statement": "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない THEN"
+      "statement": "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない THEN"
     },
     {
       "id": "マージンを切った担当が自分のissue-6",
@@ -393,14 +393,14 @@
       "type": "action",
       "flow": "マージンを切った担当が自分のissue",
       "step": 8,
-      "statement": "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。"
+      "statement": "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。"
     },
     {
       "id": "マージンを切った担当が自分のissue-9",
       "type": "action",
       "flow": "マージンを切った担当が自分のissue",
       "step": 9,
-      "statement": "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻と理由の値 weekly_wait_limit_not_started を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
+      "statement": "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻と理由の値 weekly_wait_limit_not_started を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
     },
     {
       "id": "マージンを切った担当が自分のissue-11",
@@ -438,37 +438,37 @@
       "statement": "ABORT"
     },
     {
-      "id": "担当者が2人以上-1",
+      "id": "branchが別のworktreeに出ている-1",
       "type": "action",
-      "flow": "担当者が2人以上",
+      "flow": "branchが別のworktreeに出ている",
       "step": 1,
-      "statement": "システムは担当者が2人以上いることを WARN で記録に残す。"
+      "statement": "システムは先頭の issue の branch が別の worktree に出ているので、この巡回では着手も direct chat の用意も見送ることを記録に残す。"
     },
     {
-      "id": "担当者が2人以上-2",
+      "id": "branchが別のworktreeに出ている-2",
       "type": "condition",
-      "flow": "担当者が2人以上",
+      "flow": "branchが別のworktreeに出ている",
       "step": 2,
-      "statement": "IF 案内のコメントを書く条件が揃っている THEN"
+      "statement": "IF 同じ issue でこの1時間に WARN を書いていない THEN"
     },
     {
-      "id": "担当者が2人以上-3",
+      "id": "branchが別のworktreeに出ている-3",
       "type": "action",
-      "flow": "担当者が2人以上",
+      "flow": "branchが別のworktreeに出ている",
       "step": 3,
-      "statement": "システムは担当者を1人も付いていない状態にする案内のコメントを issue に1件書く。"
+      "statement": "システムはその worktree のパスと、前の担当のディレクトリで continuo abandon を叩く片付け方を WARN で記録に残す。"
     },
     {
-      "id": "担当者が2人以上-5",
+      "id": "branchが別のworktreeに出ている-5",
       "type": "action",
-      "flow": "担当者が2人以上",
+      "flow": "branchが別のworktreeに出ている",
       "step": 5,
       "statement": "システムは先頭の issue を着手の対象から外す。"
     },
     {
-      "id": "担当者が2人以上-6",
+      "id": "branchが別のworktreeに出ている-6",
       "type": "abort",
-      "flow": "担当者が2人以上",
+      "flow": "branchが別のworktreeに出ている",
       "step": 6,
       "statement": "ABORT"
     },
@@ -540,49 +540,49 @@
       "type": "condition",
       "flow": "他人の担当",
       "step": 1,
-      "statement": "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。"
+      "statement": "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。"
     },
     {
       "id": "他人の担当-2",
       "type": "condition",
       "flow": "他人の担当",
       "step": 2,
-      "statement": "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。"
+      "statement": "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。"
     },
     {
       "id": "他人の担当-3",
       "type": "condition",
       "flow": "他人の担当",
       "step": 3,
-      "statement": "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。"
+      "statement": "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。"
     },
     {
       "id": "他人の担当-4",
       "type": "action",
       "flow": "他人の担当",
       "step": 4,
-      "statement": "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。"
+      "statement": "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。"
     },
     {
       "id": "他人の担当-5",
       "type": "condition",
       "flow": "他人の担当",
       "step": 5,
-      "statement": "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。"
+      "statement": "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。"
     },
     {
       "id": "他人の担当-6",
       "type": "action",
       "flow": "他人の担当",
       "step": 6,
-      "statement": "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。"
+      "statement": "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。"
     },
     {
       "id": "他人の担当-7",
       "type": "action",
       "flow": "他人の担当",
       "step": 7,
-      "statement": "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
+      "statement": "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
     },
     {
       "id": "他人の担当-8",
@@ -599,37 +599,37 @@
       "statement": "RESUME STEP 12"
     },
     {
-      "id": "人間が付けた担当-1",
+      "id": "人間が選び直した担当-1",
       "type": "action",
-      "flow": "人間が付けた担当",
+      "flow": "人間が選び直した担当",
       "step": 1,
-      "statement": "システムは担当者を名指しする hold のコメントが1件も無いことと、担当者を外せば着手することを WARN で記録に残す。"
+      "statement": "システムは担当continuo の欄の値が、いちばん新しい hold の持ち主と違う continuo であるか、hold が1件も無いので、欄に触らないことを DEBUG で記録に残す。"
     },
     {
-      "id": "人間が付けた担当-2",
+      "id": "人間が選び直した担当-2",
       "type": "condition",
-      "flow": "人間が付けた担当",
+      "flow": "人間が選び直した担当",
       "step": 2,
-      "statement": "IF 案内のコメントを書く条件が揃っている THEN"
+      "statement": "IF 担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである THEN"
     },
     {
-      "id": "人間が付けた担当-3",
+      "id": "人間が選び直した担当-3",
       "type": "action",
-      "flow": "人間が付けた担当",
+      "flow": "人間が選び直した担当",
       "step": 3,
-      "statement": "システムは担当者を外す案内のコメントを issue に1件書く。"
+      "statement": "システムは前の担当の released を待つことを INFO で記録に残す。"
     },
     {
-      "id": "人間が付けた担当-5",
+      "id": "人間が選び直した担当-5",
       "type": "action",
-      "flow": "人間が付けた担当",
+      "flow": "人間が選び直した担当",
       "step": 5,
       "statement": "システムは先頭の issue を着手の対象から外す。"
     },
     {
-      "id": "人間が付けた担当-6",
+      "id": "人間が選び直した担当-6",
       "type": "abort",
-      "flow": "人間が付けた担当",
+      "flow": "人間が選び直した担当",
       "step": 6,
       "statement": "ABORT"
     },
@@ -638,7 +638,7 @@
       "type": "action",
       "flow": "期限内の担当",
       "step": 1,
-      "statement": "システムはほかの機械が期限内で担当していることを DEBUG で記録に残す。"
+      "statement": "システムはほかの continuo が期限内で担当していることを DEBUG で記録に残す。"
     },
     {
       "id": "期限内の担当-2",
@@ -666,7 +666,7 @@
       "type": "action",
       "flow": "担当を外せない",
       "step": 1,
-      "statement": "システムは期限の切れた担当を外せないことを WARN で記録に残す。"
+      "statement": "システムは期限の切れた担当の欄を空にできないか、読み直した値が変わっていたことを WARN で記録に残す。"
     },
     {
       "id": "担当を外せない-2",
@@ -750,7 +750,7 @@
       "type": "action",
       "flow": "締め切り前",
       "step": 2,
-      "statement": "システムはこの機械の投稿者を担当者に加えない。"
+      "statement": "システムは担当continuo の欄をこの continuo の表示名にしない。"
     },
     {
       "id": "締め切り前-3",
@@ -771,14 +771,14 @@
       "type": "action",
       "flow": "入札に負けた",
       "step": 1,
-      "statement": "システムは判定スコアがいちばん大きい入札を書いたアカウント名を記録に残す。"
+      "statement": "システムは判定スコアがいちばん大きい入札を書いた continuo の表示名を記録に残す。"
     },
     {
       "id": "入札に負けた-2",
       "type": "action",
       "flow": "入札に負けた",
       "step": 2,
-      "statement": "システムはこの機械の投稿者を担当者に加えない。"
+      "statement": "システムは担当continuo の欄をこの continuo の表示名にしない。"
     },
     {
       "id": "入札に負けた-3",
@@ -795,30 +795,30 @@
       "statement": "ABORT"
     },
     {
-      "id": "担当者を書けない-1",
+      "id": "担当continuoを書けない-1",
       "type": "action",
-      "flow": "担当者を書けない",
+      "flow": "担当continuoを書けない",
       "step": 1,
-      "statement": "システムは入札に勝ったが担当者を書けないことを WARN で記録に残す。"
+      "statement": "システムは入札に勝ったが担当continuo の欄を書けないことを WARN で記録に残す。"
     },
     {
-      "id": "担当者を書けない-2",
+      "id": "担当continuoを書けない-2",
       "type": "action",
-      "flow": "担当者を書けない",
+      "flow": "担当continuoを書けない",
       "step": 2,
       "statement": "システムは hold のコメントを1件も書かない。"
     },
     {
-      "id": "担当者を書けない-3",
+      "id": "担当continuoを書けない-3",
       "type": "action",
-      "flow": "担当者を書けない",
+      "flow": "担当continuoを書けない",
       "step": 3,
       "statement": "システムは先頭の issue を着手の対象から外す。"
     },
     {
-      "id": "担当者を書けない-4",
+      "id": "担当continuoを書けない-4",
       "type": "abort",
-      "flow": "担当者を書けない",
+      "flow": "担当continuoを書けない",
       "step": 4,
       "statement": "ABORT"
     },
@@ -834,21 +834,21 @@
       "type": "action",
       "flow": "holdを書けない",
       "step": 2,
-      "statement": "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。"
+      "statement": "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。"
     },
     {
       "id": "holdを書けない-3",
       "type": "condition",
       "flow": "holdを書けない",
       "step": 3,
-      "statement": "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。"
+      "statement": "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。"
     },
     {
       "id": "holdを書けない-4",
       "type": "action",
       "flow": "holdを書けない",
       "step": 4,
-      "statement": "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
+      "statement": "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。"
     },
     {
       "id": "holdを書けない-5",
@@ -865,30 +865,30 @@
       "statement": "ABORT"
     },
     {
-      "id": "担当者を消し戻せない-1",
+      "id": "担当continuoを消し戻せない-1",
       "type": "action",
-      "flow": "担当者を消し戻せない",
+      "flow": "担当continuoを消し戻せない",
       "step": 1,
-      "statement": "システムは書いた担当者を消し戻せないことを WARN で記録に残す。"
+      "statement": "システムは書いた担当continuo の欄を消し戻せないことを WARN で記録に残す。"
     },
     {
-      "id": "担当者を消し戻せない-2",
+      "id": "担当continuoを消し戻せない-2",
       "type": "action",
-      "flow": "担当者を消し戻せない",
+      "flow": "担当continuoを消し戻せない",
       "step": 2,
       "statement": "システムは released のコメントを1件も書かない。"
     },
     {
-      "id": "担当者を消し戻せない-3",
+      "id": "担当continuoを消し戻せない-3",
       "type": "action",
-      "flow": "担当者を消し戻せない",
+      "flow": "担当continuoを消し戻せない",
       "step": 3,
       "statement": "システムは先頭の issue を着手の対象から外す。"
     },
     {
-      "id": "担当者を消し戻せない-4",
+      "id": "担当continuoを消し戻せない-4",
       "type": "abort",
-      "flow": "担当者を消し戻せない",
+      "flow": "担当continuoを消し戻せない",
       "step": 4,
       "statement": "ABORT"
     }
@@ -908,13 +908,13 @@
       "from": "BASIC FLOW-3",
       "to": "BASIC FLOW-4",
       "kind": "true",
-      "condition": "先頭の issue の担当者が1人以下である"
+      "condition": "先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない"
     },
     {
       "from": "BASIC FLOW-3",
-      "to": "担当者が2人以上-1",
+      "to": "branchが別のworktreeに出ている-1",
       "kind": "false",
-      "condition": "NOT 先頭の issue の担当者が1人以下である"
+      "condition": "NOT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない"
     },
     {
       "from": "BASIC FLOW-4",
@@ -930,13 +930,13 @@
       "from": "BASIC FLOW-6",
       "to": "BASIC FLOW-7",
       "kind": "true",
-      "condition": "システムがこの機械の投稿者のアカウント名を持っている"
+      "condition": "システムが自分のログイン名を持っている"
     },
     {
       "from": "BASIC FLOW-6",
       "to": "投稿者を取れない-1",
       "kind": "false",
-      "condition": "NOT システムがこの機械の投稿者のアカウント名を持っている"
+      "condition": "NOT システムが自分のログイン名を持っている"
     },
     {
       "from": "BASIC FLOW-7",
@@ -971,37 +971,37 @@
       "from": "BASIC FLOW-10",
       "to": "BASIC FLOW-11",
       "kind": "true",
-      "condition": "先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である"
+      "condition": "先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである"
     },
     {
       "from": "BASIC FLOW-10",
       "to": "他人の担当-1",
       "kind": "false",
-      "condition": "NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である"
+      "condition": "NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである"
     },
     {
       "from": "BASIC FLOW-11",
       "to": "BASIC FLOW-12",
       "kind": "true",
-      "condition": "先頭の issue に担当者が1人もいない"
+      "condition": "先頭の issue の担当continuo の欄が空である"
     },
     {
       "from": "BASIC FLOW-11",
       "to": "BASIC FLOW-24",
       "kind": "false",
-      "condition": "NOT 先頭の issue に担当者が1人もいない"
+      "condition": "NOT 先頭の issue の担当continuo の欄が空である"
     },
     {
       "from": "BASIC FLOW-12",
       "to": "BASIC FLOW-13",
       "kind": "true",
-      "condition": "今の回の入札にこの機械の投稿者の入札が1件も無い"
+      "condition": "今の回の入札にこの continuo の入札が1件も無い"
     },
     {
       "from": "BASIC FLOW-12",
       "to": "BASIC FLOW-16",
       "kind": "false",
-      "condition": "NOT 今の回の入札にこの機械の投稿者の入札が1件も無い"
+      "condition": "NOT 今の回の入札にこの continuo の入札が1件も無い"
     },
     {
       "from": "BASIC FLOW-13",
@@ -1041,13 +1041,13 @@
       "from": "BASIC FLOW-18",
       "to": "BASIC FLOW-19",
       "kind": "true",
-      "condition": "締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である"
+      "condition": "締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である"
     },
     {
       "from": "BASIC FLOW-18",
       "to": "入札に負けた-1",
       "kind": "false",
-      "condition": "NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である"
+      "condition": "NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である"
     },
     {
       "from": "BASIC FLOW-19",
@@ -1058,13 +1058,13 @@
       "from": "BASIC FLOW-20",
       "to": "BASIC FLOW-21",
       "kind": "true",
-      "condition": "GitHub Projects v2 がこの機械の投稿者を担当者に加える"
+      "condition": "GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする"
     },
     {
       "from": "BASIC FLOW-20",
-      "to": "担当者を書けない-1",
+      "to": "担当continuoを書けない-1",
       "kind": "false",
-      "condition": "NOT GitHub Projects v2 がこの機械の投稿者を担当者に加える"
+      "condition": "NOT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする"
     },
     {
       "from": "BASIC FLOW-21",
@@ -1141,13 +1141,13 @@
       "from": "マージンを切った担当が自分のissue-5",
       "to": "マージンを切った担当が自分のissue-6",
       "kind": "true",
-      "condition": "先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない"
+      "condition": "先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない"
     },
     {
       "from": "マージンを切った担当が自分のissue-5",
       "to": "マージンを切った担当が自分のissue-7",
       "kind": "false",
-      "condition": "NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない"
+      "condition": "NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない"
     },
     {
       "from": "マージンを切った担当が自分のissue-6",
@@ -1204,30 +1204,30 @@
       "kind": "seq"
     },
     {
-      "from": "担当者が2人以上-1",
-      "to": "担当者が2人以上-2",
+      "from": "branchが別のworktreeに出ている-1",
+      "to": "branchが別のworktreeに出ている-2",
       "kind": "seq"
     },
     {
-      "from": "担当者が2人以上-2",
-      "to": "担当者が2人以上-3",
+      "from": "branchが別のworktreeに出ている-2",
+      "to": "branchが別のworktreeに出ている-3",
       "kind": "true",
-      "condition": "案内のコメントを書く条件が揃っている"
+      "condition": "同じ issue でこの1時間に WARN を書いていない"
     },
     {
-      "from": "担当者が2人以上-2",
-      "to": "担当者が2人以上-5",
+      "from": "branchが別のworktreeに出ている-2",
+      "to": "branchが別のworktreeに出ている-5",
       "kind": "false",
-      "condition": "NOT 案内のコメントを書く条件が揃っている"
+      "condition": "NOT 同じ issue でこの1時間に WARN を書いていない"
     },
     {
-      "from": "担当者が2人以上-3",
-      "to": "担当者が2人以上-5",
+      "from": "branchが別のworktreeに出ている-3",
+      "to": "branchが別のworktreeに出ている-5",
       "kind": "seq"
     },
     {
-      "from": "担当者が2人以上-5",
-      "to": "担当者が2人以上-6",
+      "from": "branchが別のworktreeに出ている-5",
+      "to": "branchが別のworktreeに出ている-6",
       "kind": "seq"
     },
     {
@@ -1264,37 +1264,37 @@
       "from": "他人の担当-1",
       "to": "他人の担当-2",
       "kind": "true",
-      "condition": "先頭の issue に、担当者を名指しする hold のコメントが1件以上ある"
+      "condition": "先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である"
     },
     {
       "from": "他人の担当-1",
-      "to": "人間が付けた担当-1",
+      "to": "人間が選び直した担当-1",
       "kind": "false",
-      "condition": "NOT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある"
+      "condition": "NOT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である"
     },
     {
       "from": "他人の担当-2",
       "to": "他人の担当-3",
       "kind": "true",
-      "condition": "担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている"
+      "condition": "その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている"
     },
     {
       "from": "他人の担当-2",
       "to": "期限内の担当-1",
       "kind": "false",
-      "condition": "NOT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている"
+      "condition": "NOT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている"
     },
     {
       "from": "他人の担当-3",
       "to": "他人の担当-4",
       "kind": "true",
-      "condition": "候補の一覧が担当者のノード ID を持っている"
+      "condition": "消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである"
     },
     {
       "from": "他人の担当-3",
       "to": "担当を外せない-1",
       "kind": "false",
-      "condition": "NOT 候補の一覧が担当者のノード ID を持っている"
+      "condition": "NOT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである"
     },
     {
       "from": "他人の担当-4",
@@ -1305,13 +1305,13 @@
       "from": "他人の担当-5",
       "to": "他人の担当-6",
       "kind": "true",
-      "condition": "GitHub Projects v2 が担当者を先頭の issue から外す"
+      "condition": "GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする"
     },
     {
       "from": "他人の担当-5",
       "to": "担当を外せない-1",
       "kind": "false",
-      "condition": "NOT GitHub Projects v2 が担当者を先頭の issue から外す"
+      "condition": "NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする"
     },
     {
       "from": "他人の担当-6",
@@ -1341,30 +1341,30 @@
       "kind": "resume"
     },
     {
-      "from": "人間が付けた担当-1",
-      "to": "人間が付けた担当-2",
+      "from": "人間が選び直した担当-1",
+      "to": "人間が選び直した担当-2",
       "kind": "seq"
     },
     {
-      "from": "人間が付けた担当-2",
-      "to": "人間が付けた担当-3",
+      "from": "人間が選び直した担当-2",
+      "to": "人間が選び直した担当-3",
       "kind": "true",
-      "condition": "案内のコメントを書く条件が揃っている"
+      "condition": "担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである"
     },
     {
-      "from": "人間が付けた担当-2",
-      "to": "人間が付けた担当-5",
+      "from": "人間が選び直した担当-2",
+      "to": "人間が選び直した担当-5",
       "kind": "false",
-      "condition": "NOT 案内のコメントを書く条件が揃っている"
+      "condition": "NOT 担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである"
     },
     {
-      "from": "人間が付けた担当-3",
-      "to": "人間が付けた担当-5",
+      "from": "人間が選び直した担当-3",
+      "to": "人間が選び直した担当-5",
       "kind": "seq"
     },
     {
-      "from": "人間が付けた担当-5",
-      "to": "人間が付けた担当-6",
+      "from": "人間が選び直した担当-5",
+      "to": "人間が選び直した担当-6",
       "kind": "seq"
     },
     {
@@ -1453,18 +1453,18 @@
       "kind": "seq"
     },
     {
-      "from": "担当者を書けない-1",
-      "to": "担当者を書けない-2",
+      "from": "担当continuoを書けない-1",
+      "to": "担当continuoを書けない-2",
       "kind": "seq"
     },
     {
-      "from": "担当者を書けない-2",
-      "to": "担当者を書けない-3",
+      "from": "担当continuoを書けない-2",
+      "to": "担当continuoを書けない-3",
       "kind": "seq"
     },
     {
-      "from": "担当者を書けない-3",
-      "to": "担当者を書けない-4",
+      "from": "担当continuoを書けない-3",
+      "to": "担当continuoを書けない-4",
       "kind": "seq"
     },
     {
@@ -1481,13 +1481,13 @@
       "from": "holdを書けない-3",
       "to": "holdを書けない-4",
       "kind": "true",
-      "condition": "GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す"
+      "condition": "GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする"
     },
     {
       "from": "holdを書けない-3",
-      "to": "担当者を消し戻せない-1",
+      "to": "担当continuoを消し戻せない-1",
       "kind": "false",
-      "condition": "NOT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す"
+      "condition": "NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする"
     },
     {
       "from": "holdを書けない-4",
@@ -1500,18 +1500,18 @@
       "kind": "seq"
     },
     {
-      "from": "担当者を消し戻せない-1",
-      "to": "担当者を消し戻せない-2",
+      "from": "担当continuoを消し戻せない-1",
+      "to": "担当continuoを消し戻せない-2",
       "kind": "seq"
     },
     {
-      "from": "担当者を消し戻せない-2",
-      "to": "担当者を消し戻せない-3",
+      "from": "担当continuoを消し戻せない-2",
+      "to": "担当continuoを消し戻せない-3",
       "kind": "seq"
     },
     {
-      "from": "担当者を消し戻せない-3",
-      "to": "担当者を消し戻せない-4",
+      "from": "担当continuoを消し戻せない-3",
+      "to": "担当continuoを消し戻せない-4",
       "kind": "seq"
     }
   ],
@@ -1520,7 +1520,7 @@
       "id": "P001",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1548,27 +1548,27 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
-        "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。",
+        "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。",
         "システムはエージェントへ渡すコメントから、入札の印と hold の印と released の印が先頭に付いたコメントを外す。"
       ]
     },
@@ -1576,7 +1576,7 @@
       "id": "P002",
       "terminal": "abort",
       "terminal_flow": "holdを書けない",
-      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue に担当者は1人もいない。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1608,31 +1608,31 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -1640,8 +1640,8 @@
     {
       "id": "P003",
       "terminal": "abort",
-      "terminal_flow": "担当者を消し戻せない",
-      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当者はこの機械の投稿者のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当者がこの機械の投稿者である issue として、入札せずに着手へ進む。",
+      "terminal_flow": "担当continuoを消し戻せない",
+      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当continuo の欄はこの continuo の表示名のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当continuo の欄の値がこの continuo の選択肢である issue として、入札せずに着手へ進む。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1667,39 +1667,39 @@
         "holdを書けない-1",
         "holdを書けない-2",
         "holdを書けない-3",
-        "担当者を消し戻せない-1",
-        "担当者を消し戻せない-2",
-        "担当者を消し戻せない-3",
-        "担当者を消し戻せない-4"
+        "担当continuoを消し戻せない-1",
+        "担当continuoを消し戻せない-2",
+        "担当continuoを消し戻せない-3",
+        "担当continuoを消し戻せない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す",
-        "システムは書いた担当者を消し戻せないことを WARN で記録に残す。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "CONDITION: NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする",
+        "システムは書いた担当continuo の欄を消し戻せないことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -1708,8 +1708,8 @@
     {
       "id": "P004",
       "terminal": "abort",
-      "terminal_flow": "担当者を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "terminal_flow": "担当continuoを書けない",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1730,33 +1730,33 @@
         "BASIC FLOW-18",
         "BASIC FLOW-19",
         "BASIC FLOW-20",
-        "担当者を書けない-1",
-        "担当者を書けない-2",
-        "担当者を書けない-3",
-        "担当者を書けない-4"
+        "担当continuoを書けない-1",
+        "担当continuoを書けない-2",
+        "担当continuoを書けない-3",
+        "担当continuoを書けない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を担当者に加える",
-        "システムは入札に勝ったが担当者を書けないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "CONDITION: NOT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする",
+        "システムは入札に勝ったが担当continuo の欄を書けないことを WARN で記録に残す。",
         "システムは hold のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -1766,7 +1766,7 @@
       "id": "P005",
       "terminal": "abort",
       "terminal_flow": "入札に負けた",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者ではない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
+      "postcondition": "先頭の issue の担当continuo の欄はこの continuo の選択肢ではない。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1792,25 +1792,25 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である",
-        "システムは判定スコアがいちばん大きい入札を書いたアカウント名を記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である",
+        "システムは判定スコアがいちばん大きい入札を書いた continuo の表示名を記録に残す。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -1819,7 +1819,7 @@
       "id": "P006",
       "terminal": "abort",
       "terminal_flow": "締め切り前",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1843,23 +1843,23 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "CONDITION: NOT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている",
         "システムは締め切りを待つことを DEBUG で記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -1868,7 +1868,7 @@
       "id": "P007",
       "terminal": "abort",
       "terminal_flow": "入札を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。この機械は入札のコメントを1件も書いていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。この continuo は入札のコメントを1件も書いていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1890,17 +1890,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が入札のコメントを受け付ける",
@@ -1913,7 +1913,7 @@
       "id": "P008",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1939,26 +1939,26 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
-        "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。",
+        "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。",
         "システムはエージェントへ渡すコメントから、入札の印と hold の印と released の印が先頭に付いたコメントを外す。"
       ]
     },
@@ -1966,7 +1966,7 @@
       "id": "P009",
       "terminal": "abort",
       "terminal_flow": "holdを書けない",
-      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue に担当者は1人もいない。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -1996,30 +1996,30 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2027,8 +2027,8 @@
     {
       "id": "P010",
       "terminal": "abort",
-      "terminal_flow": "担当者を消し戻せない",
-      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当者はこの機械の投稿者のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当者がこの機械の投稿者である issue として、入札せずに着手へ進む。",
+      "terminal_flow": "担当continuoを消し戻せない",
+      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当continuo の欄はこの continuo の表示名のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当continuo の欄の値がこの continuo の選択肢である issue として、入札せずに着手へ進む。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2052,38 +2052,38 @@
         "holdを書けない-1",
         "holdを書けない-2",
         "holdを書けない-3",
-        "担当者を消し戻せない-1",
-        "担当者を消し戻せない-2",
-        "担当者を消し戻せない-3",
-        "担当者を消し戻せない-4"
+        "担当continuoを消し戻せない-1",
+        "担当continuoを消し戻せない-2",
+        "担当continuoを消し戻せない-3",
+        "担当continuoを消し戻せない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す",
-        "システムは書いた担当者を消し戻せないことを WARN で記録に残す。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "CONDITION: NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする",
+        "システムは書いた担当continuo の欄を消し戻せないことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -2092,8 +2092,8 @@
     {
       "id": "P011",
       "terminal": "abort",
-      "terminal_flow": "担当者を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "terminal_flow": "担当continuoを書けない",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2112,32 +2112,32 @@
         "BASIC FLOW-18",
         "BASIC FLOW-19",
         "BASIC FLOW-20",
-        "担当者を書けない-1",
-        "担当者を書けない-2",
-        "担当者を書けない-3",
-        "担当者を書けない-4"
+        "担当continuoを書けない-1",
+        "担当continuoを書けない-2",
+        "担当continuoを書けない-3",
+        "担当continuoを書けない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を担当者に加える",
-        "システムは入札に勝ったが担当者を書けないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "CONDITION: NOT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする",
+        "システムは入札に勝ったが担当continuo の欄を書けないことを WARN で記録に残す。",
         "システムは hold のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -2147,7 +2147,7 @@
       "id": "P012",
       "terminal": "abort",
       "terminal_flow": "入札に負けた",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者ではない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
+      "postcondition": "先頭の issue の担当continuo の欄はこの continuo の選択肢ではない。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2171,24 +2171,24 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である",
-        "システムは判定スコアがいちばん大きい入札を書いたアカウント名を記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である",
+        "システムは判定スコアがいちばん大きい入札を書いた continuo の表示名を記録に残す。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2197,7 +2197,7 @@
       "id": "P013",
       "terminal": "abort",
       "terminal_flow": "締め切り前",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2219,22 +2219,22 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "CONDITION: NOT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている",
         "システムは締め切りを待つことを DEBUG で記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2243,7 +2243,7 @@
       "id": "P014",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2265,22 +2265,22 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
         "システムは VALIDATES THAT 行き先が無いか、行き先が担当を外すで、新しい値でも担当を外すと決まり、Claude Code が動ける。",
-        "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。",
+        "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。",
         "システムはエージェントへ渡すコメントから、入札の印と hold の印と released の印が先頭に付いたコメントを外す。"
       ]
     },
@@ -2288,7 +2288,7 @@
       "id": "P015",
       "terminal": "abort",
       "terminal_flow": "マージンを切った担当が自分のissue",
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。",
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2312,17 +2312,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
@@ -2338,7 +2338,7 @@
       "id": "P016",
       "terminal": "abort",
       "terminal_flow": "マージンを切った担当が自分のissue",
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。",
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2364,17 +2364,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
@@ -2383,7 +2383,7 @@
         "IF 行き先が担当を外すで、新しい値では担当を外すと決まらない THEN",
         "CONDITION: NOT 行き先が担当を外すで、新しい値では担当を外すと決まらない",
         "システムは GitHub Projects v2 に先頭の issue を ID で取り直すことを要求する。",
-        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない THEN",
+        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない THEN",
         "システムは何もしないことを INFO で記録に残す。",
         "システムは Claude Code を起動せずに、先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -2393,7 +2393,7 @@
       "id": "P017",
       "terminal": "abort",
       "terminal_flow": "マージンを切った担当が自分のissue",
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。",
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2421,17 +2421,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
@@ -2440,11 +2440,11 @@
         "IF 行き先が担当を外すで、新しい値では担当を外すと決まらない THEN",
         "CONDITION: NOT 行き先が担当を外すで、新しい値では担当を外すと決まらない",
         "システムは GitHub Projects v2 に先頭の issue を ID で取り直すことを要求する。",
-        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない THEN",
-        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない",
+        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない THEN",
+        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない",
         "ELSEIF 行き先が担当を外す THEN",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻と理由の値 weekly_wait_limit_not_started を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻と理由の値 weekly_wait_limit_not_started を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは Claude Code を起動せずに、先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2453,7 +2453,7 @@
       "id": "P018",
       "terminal": "abort",
       "terminal_flow": "マージンを切った担当が自分のissue",
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。",
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2482,17 +2482,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
@@ -2501,8 +2501,8 @@
         "IF 行き先が担当を外すで、新しい値では担当を外すと決まらない THEN",
         "CONDITION: NOT 行き先が担当を外すで、新しい値では担当を外すと決まらない",
         "システムは GitHub Projects v2 に先頭の issue を ID で取り直すことを要求する。",
-        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない THEN",
-        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない",
+        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない THEN",
+        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない",
         "ELSEIF 行き先が担当を外す THEN",
         "CONDITION: NOT 行き先が担当を外す",
         "システムは GitHub Projects v2 に、先頭の issue の Status を failure_state へ動かすことを要求する。",
@@ -2516,7 +2516,7 @@
       "id": "P019",
       "terminal": "abort",
       "terminal_flow": "マージンを切った担当が自分のissue",
-      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当者も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当者からこの機械の投稿者が外れ、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当者はこの機械の投稿者のままである。Status を書かなかったときはコメントは増えていない。",
+      "postcondition": "システムは Claude Code を起動していない。workspace_hooks.after_run は走っていない。新しい値で担当を外すと決まらなかったときと、取り直した issue が変わっていたときは、担当continuo の欄も Status も変わっておらず、次の巡回が同じ判定をやり直す。行き先が担当を外すだったときは、GitHub Projects v2 が受け付けた場合に担当continuo の欄が空になり、理由の値 weekly_wait_limit_not_started の released のコメントが1件増えていて、Status は着手する Status のままである。行き先が Blocked だったときは、GitHub Projects v2 が Status を書いた場合に Status が failure_state へ動き、理由のコメントが1件増えていて、担当continuo の欄はこの continuo の選択肢のままである。Status を書かなかったときはコメントは増えていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2544,17 +2544,17 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "IF 先頭の issue に担当者が1人もいない THEN",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいない",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "IF 先頭の issue の担当continuo の欄が空である THEN",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空である",
         "システムは入札のコメントを1件も書かない。",
         "システムは hold のコメントを1件も書かない。",
         "システムは使える値から、マージンを切った期間と Claude Code が動けない期間を選び、行き先の表で行き先を決める。",
@@ -2563,8 +2563,8 @@
         "IF 行き先が担当を外すで、新しい値では担当を外すと決まらない THEN",
         "CONDITION: NOT 行き先が担当を外すで、新しい値では担当を外すと決まらない",
         "システムは GitHub Projects v2 に先頭の issue を ID で取り直すことを要求する。",
-        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない THEN",
-        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当者がこの機械の投稿者1人ではない",
+        "IF 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない THEN",
+        "CONDITION: NOT 先頭の issue を取り直せないか、取り直した issue の Status が着手する Status ではないか、担当continuo の欄の値がこの continuo の選択肢ではない",
         "ELSEIF 行き先が担当を外す THEN",
         "CONDITION: NOT 行き先が担当を外す",
         "システムは GitHub Projects v2 に、先頭の issue の Status を failure_state へ動かすことを要求する。",
@@ -2578,7 +2578,7 @@
       "id": "P020",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2614,36 +2614,36 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
-        "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。",
+        "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。",
         "システムはエージェントへ渡すコメントから、入札の印と hold の印と released の印が先頭に付いたコメントを外す。"
       ]
     },
@@ -2651,7 +2651,7 @@
       "id": "P021",
       "terminal": "abort",
       "terminal_flow": "holdを書けない",
-      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue に担当者は1人もいない。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2691,40 +2691,40 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2732,8 +2732,8 @@
     {
       "id": "P022",
       "terminal": "abort",
-      "terminal_flow": "担当者を消し戻せない",
-      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当者はこの機械の投稿者のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当者がこの機械の投稿者である issue として、入札せずに着手へ進む。",
+      "terminal_flow": "担当continuoを消し戻せない",
+      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当continuo の欄はこの continuo の表示名のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当continuo の欄の値がこの continuo の選択肢である issue として、入札せずに着手へ進む。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2767,48 +2767,48 @@
         "holdを書けない-1",
         "holdを書けない-2",
         "holdを書けない-3",
-        "担当者を消し戻せない-1",
-        "担当者を消し戻せない-2",
-        "担当者を消し戻せない-3",
-        "担当者を消し戻せない-4"
+        "担当continuoを消し戻せない-1",
+        "担当continuoを消し戻せない-2",
+        "担当continuoを消し戻せない-3",
+        "担当continuoを消し戻せない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す",
-        "システムは書いた担当者を消し戻せないことを WARN で記録に残す。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "CONDITION: NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする",
+        "システムは書いた担当continuo の欄を消し戻せないことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -2817,8 +2817,8 @@
     {
       "id": "P023",
       "terminal": "abort",
-      "terminal_flow": "担当者を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "terminal_flow": "担当continuoを書けない",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2847,42 +2847,42 @@
         "BASIC FLOW-18",
         "BASIC FLOW-19",
         "BASIC FLOW-20",
-        "担当者を書けない-1",
-        "担当者を書けない-2",
-        "担当者を書けない-3",
-        "担当者を書けない-4"
+        "担当continuoを書けない-1",
+        "担当continuoを書けない-2",
+        "担当continuoを書けない-3",
+        "担当continuoを書けない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を担当者に加える",
-        "システムは入札に勝ったが担当者を書けないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "CONDITION: NOT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする",
+        "システムは入札に勝ったが担当continuo の欄を書けないことを WARN で記録に残す。",
         "システムは hold のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -2892,7 +2892,7 @@
       "id": "P024",
       "terminal": "abort",
       "terminal_flow": "入札に負けた",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者ではない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
+      "postcondition": "先頭の issue の担当continuo の欄はこの continuo の選択肢ではない。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2926,34 +2926,34 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である",
-        "システムは判定スコアがいちばん大きい入札を書いたアカウント名を記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である",
+        "システムは判定スコアがいちばん大きい入札を書いた continuo の表示名を記録に残す。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -2962,7 +2962,7 @@
       "id": "P025",
       "terminal": "abort",
       "terminal_flow": "締め切り前",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -2994,32 +2994,32 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "CONDITION: NOT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている",
         "システムは締め切りを待つことを DEBUG で記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3028,7 +3028,7 @@
       "id": "P026",
       "terminal": "abort",
       "terminal_flow": "入札を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。この機械は入札のコメントを1件も書いていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。この continuo は入札のコメントを1件も書いていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3058,26 +3058,26 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
         "システムは5時間余裕値と1週間余裕値と判定スコアと投稿の時刻を書いた入札のコメントを、入札の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が入札のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が入札のコメントを受け付ける",
@@ -3090,7 +3090,7 @@
       "id": "P027",
       "terminal": "end",
       "terminal_flow": "BASIC FLOW",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者1人である。担当者がこの機械の投稿者だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当者が1人もいなかった issue には、今の回にこの機械の投稿者の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当を外してから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当者がこの機械の投稿者だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
+      "postcondition": "先頭の issue の担当continuo の欄の値はこの continuo の選択肢である。担当continuo の欄の値がこの continuo の選択肢だった issue で行き先が担当を外すだったときは、最初の turn で Claude Code に切り上げさせる。担当continuo の欄が空だった issue には、今の回にこの continuo の入札のコメントが1件と hold のコメントが1件ある。期限の切れた担当の欄を空にしてから入札した issue には、GitHub Projects v2 が受け付けた released のコメントが1件増えている。担当continuo の欄の値がこの continuo の選択肢だった issue には、コメントが1件も増えていない。issue の Status は変わっていない。エージェントへ渡す入力に入札の印と hold の印と released の印のコメントは1件も入っていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3124,35 +3124,35 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
-        "システムは先頭の issue を、この機械が着手または引き継ぎを行う相手として次の段へ渡す。",
+        "システムは先頭の issue を、この continuo が着手または引き継ぎを行う相手として次の段へ渡す。",
         "システムはエージェントへ渡すコメントから、入札の印と hold の印と released の印が先頭に付いたコメントを外す。"
       ]
     },
@@ -3160,7 +3160,7 @@
       "id": "P028",
       "terminal": "abort",
       "terminal_flow": "holdを書けない",
-      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue に担当者は1人もいない。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
+      "postcondition": "システムは先頭の issue に着手していない。hold のコメントは1件も増えていない。先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が消し戻しの released のコメントを受け付けた場合、消し戻しの released のコメントが1件増えている。GitHub Projects v2 が消し戻しの released のコメントを受け付けなかった場合、システムは WARN を記録に残していて、消し戻しの released のコメントは増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントも1件増えている。issue の Status は変わっていない。次の巡回が入札をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3198,39 +3198,39 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは GitHub Projects v2 に、この continuo の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3238,8 +3238,8 @@
     {
       "id": "P029",
       "terminal": "abort",
-      "terminal_flow": "担当者を消し戻せない",
-      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当者はこの機械の投稿者のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当者がこの機械の投稿者である issue として、入札せずに着手へ進む。",
+      "terminal_flow": "担当continuoを消し戻せない",
+      "postcondition": "システムは先頭の issue に着手していない。先頭の issue の担当continuo の欄はこの continuo の表示名のまま残っている。hold のコメントと消し戻しの released のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、担当を外したときに GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回は担当continuo の欄の値がこの continuo の選択肢である issue として、入札せずに着手へ進む。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3271,47 +3271,47 @@
         "holdを書けない-1",
         "holdを書けない-2",
         "holdを書けない-3",
-        "担当者を消し戻せない-1",
-        "担当者を消し戻せない-2",
-        "担当者を消し戻せない-3",
-        "担当者を消し戻せない-4"
+        "担当continuoを消し戻せない-1",
+        "担当continuoを消し戻せない-2",
+        "担当continuoを消し戻せない-3",
+        "担当continuoを消し戻せない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "システムは担当者と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "システムはこの continuo の ULID と表示名と branch の名前と時刻を書いた hold のコメントを、hold の印を先頭に置いて issue に1件書く。",
         "システムは VALIDATES THAT GitHub Projects v2 が hold のコメントを受け付ける。",
         "CONDITION: NOT GitHub Projects v2 が hold のコメントを受け付ける",
         "システムは hold のコメントを書けないので着手を見送ることを WARN で記録に残す。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を先頭の issue の担当者から外す",
-        "システムは書いた担当者を消し戻せないことを WARN で記録に残す。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "CONDITION: NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする",
+        "システムは書いた担当continuo の欄を消し戻せないことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -3320,8 +3320,8 @@
     {
       "id": "P030",
       "terminal": "abort",
-      "terminal_flow": "担当者を書けない",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "terminal_flow": "担当continuoを書けない",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3348,41 +3348,41 @@
         "BASIC FLOW-18",
         "BASIC FLOW-19",
         "BASIC FLOW-20",
-        "担当者を書けない-1",
-        "担当者を書けない-2",
-        "担当者を書けない-3",
-        "担当者を書けない-4"
+        "担当continuoを書けない-1",
+        "担当continuoを書けない-2",
+        "担当continuoを書けない-3",
+        "担当continuoを書けない-4"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "システムは GitHub Projects v2 に、この機械の投稿者を先頭の issue の担当者に加えることを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 がこの機械の投稿者を担当者に加える。",
-        "CONDITION: NOT GitHub Projects v2 がこの機械の投稿者を担当者に加える",
-        "システムは入札に勝ったが担当者を書けないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "システムは GitHub Projects v2 に、先頭の issue の担当continuo の欄をこの continuo の表示名にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする。",
+        "CONDITION: NOT GitHub Projects v2 が担当continuo の欄をこの continuo の表示名にする",
+        "システムは入札に勝ったが担当continuo の欄を書けないことを WARN で記録に残す。",
         "システムは hold のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -3392,7 +3392,7 @@
       "id": "P031",
       "terminal": "abort",
       "terminal_flow": "入札に負けた",
-      "postcondition": "先頭の issue の担当者はこの機械の投稿者ではない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
+      "postcondition": "先頭の issue の担当continuo の欄はこの continuo の選択肢ではない。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3424,33 +3424,33 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "システムは今の回の入札のうち、締め切りまでに届いた入札を比べる。",
-        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である。",
-        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この機械の投稿者の入札である",
-        "システムは判定スコアがいちばん大きい入札を書いたアカウント名を記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは VALIDATES THAT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である。",
+        "CONDITION: NOT 締め切りまでに届いた入札のうち、判定スコアがいちばん大きく、同点の中でいちばん先に投稿された入札が、この continuo の入札である",
+        "システムは判定スコアがいちばん大きい入札を書いた continuo の表示名を記録に残す。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3459,7 +3459,7 @@
       "id": "P032",
       "terminal": "abort",
       "terminal_flow": "締め切り前",
-      "postcondition": "先頭の issue に担当者は1人もいない。今の回にこの機械の投稿者の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当を外してから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。今の回にこの continuo の入札のコメントが1件ある。hold のコメントは1件も増えていない。期限の切れた担当の欄を空にしてから来た経路では、GitHub Projects v2 が受け付けた released のコメントが1件増えている。巡回は締め切りを待たずに次の候補へ進んでいる。締め切りを過ぎた後の巡回が勝敗を決める。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3489,31 +3489,31 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "RESUME STEP 12",
-        "IF 今の回の入札にこの機械の投稿者の入札が1件も無い THEN",
-        "CONDITION: NOT 今の回の入札にこの機械の投稿者の入札が1件も無い",
+        "IF 今の回の入札にこの continuo の入札が1件も無い THEN",
+        "CONDITION: NOT 今の回の入札にこの continuo の入札が1件も無い",
         "システムは VALIDATES THAT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている。",
         "CONDITION: NOT 今の回でいちばん古い入札の投稿の時刻から bid_window_ms 以上たっている",
         "システムは締め切りを待つことを DEBUG で記録に残す。",
-        "システムはこの機械の投稿者を担当者に加えない。",
+        "システムは担当continuo の欄をこの continuo の表示名にしない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3522,7 +3522,7 @@
       "id": "P033",
       "terminal": "abort",
       "terminal_flow": "外したあと入札できない",
-      "postcondition": "先頭の issue に担当者は1人もいない。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。この機械は入札のコメントを1件も書いていない。issue の Status は変わっていない。入札できる機械が次の巡回で先頭の issue を拾う。",
+      "postcondition": "先頭の issue の担当continuo の欄は空である。GitHub Projects v2 が released のコメントを受け付けた場合、issue に released の印が先頭に付いたコメントが1件増えている。この continuo は入札のコメントを1件も書いていない。issue の Status は変わっていない。入札できる continuo が次の巡回で先頭の issue を拾う。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3549,23 +3549,23 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "システムは外した担当者の名前と、担当者の最後の進捗報告の時刻を記録に残す。",
-        "システムは GitHub Projects v2 に、外した担当者のアカウント名と branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "システムは外された側の表示名と、その hold の最後の進捗報告の時刻を記録に残す。",
+        "システムは GitHub Projects v2 に、外された側の ULID を from に書き、branch の名前と時刻を書いた released のコメントを、released の印を先頭に置いて issue に1件書くことを要求する。",
         "システムは VALIDATES THAT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい。",
         "CONDITION: NOT システムが入札に使ってよい使用率を持っていて、5時間余裕値と1週間余裕値がどちらも 0 より大きい",
         "システムは入札しない理由を INFO で記録に残す。",
@@ -3578,7 +3578,7 @@
       "id": "P034",
       "terminal": "abort",
       "terminal_flow": "担当を外せない",
-      "postcondition": "担当者はほかの機械の投稿者のまま変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "postcondition": "担当continuo の欄はこの continuo が空にしていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3602,23 +3602,23 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "システムは GitHub Projects v2 に担当者を先頭の issue から外すことを要求する。",
-        "システムは VALIDATES THAT GitHub Projects v2 が担当者を先頭の issue から外す。",
-        "CONDITION: NOT GitHub Projects v2 が担当者を先頭の issue から外す",
-        "システムは期限の切れた担当を外せないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "システムは GitHub Projects v2 に先頭の issue の担当continuo の欄を空にすることを要求する。",
+        "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする。",
+        "CONDITION: NOT GitHub Projects v2 が先頭の issue の担当continuo の欄を空にする",
+        "システムは期限の切れた担当の欄を空にできないか、読み直した値が変わっていたことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -3628,7 +3628,7 @@
       "id": "P035",
       "terminal": "abort",
       "terminal_flow": "担当を外せない",
-      "postcondition": "担当者はほかの機械の投稿者のまま変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "postcondition": "担当continuo の欄はこの continuo が空にしていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3650,21 +3650,21 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "システムは VALIDATES THAT 候補の一覧が担当者のノード ID を持っている。",
-        "CONDITION: NOT 候補の一覧が担当者のノード ID を持っている",
-        "システムは期限の切れた担当を外せないことを WARN で記録に残す。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "システムは VALIDATES THAT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである。",
+        "CONDITION: NOT 消す直前にもう一度読んだ担当continuo の欄の値が、前に読んだ値と同じである",
+        "システムは期限の切れた担当の欄を空にできないか、読み直した値が変わっていたことを WARN で記録に残す。",
         "システムは released のコメントを1件も書かない。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -3674,7 +3674,7 @@
       "id": "P036",
       "terminal": "abort",
       "terminal_flow": "期限内の担当",
-      "postcondition": "担当者はほかの機械の投稿者のまま変わっていない。issue にコメントは1件も増えていない。ボードへは1バイトも書いていない。issue の Status は変わっていない。",
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。ボードへは1バイトも書いていない。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3695,20 +3695,20 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "システムは VALIDATES THAT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている。",
-        "CONDITION: NOT 担当者が最後に書いた進捗報告の時刻から idle_timeout_ms を過ぎている",
-        "システムはほかの機械が期限内で担当していることを DEBUG で記録に残す。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "システムは VALIDATES THAT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている。",
+        "CONDITION: NOT その hold の持ち主を from に持つ released が無く、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから idle_timeout_ms を過ぎている",
+        "システムはほかの continuo が期限内で担当していることを DEBUG で記録に残す。",
         "システムは先頭の issue を着手の対象から外す。",
         "システムは入札のコメントを1件も書かない。",
         "ABORT"
@@ -3717,8 +3717,8 @@
     {
       "id": "P037",
       "terminal": "abort",
-      "terminal_flow": "人間が付けた担当",
-      "postcondition": "担当者は人間が付けたまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。issue の Status は変わっていない。",
+      "terminal_flow": "人間が選び直した担当",
+      "postcondition": "担当continuo の欄は人間が選んだまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3731,29 +3731,29 @@
         "BASIC FLOW-9",
         "BASIC FLOW-10",
         "他人の担当-1",
-        "人間が付けた担当-1",
-        "人間が付けた担当-2",
-        "人間が付けた担当-3",
-        "人間が付けた担当-5",
-        "人間が付けた担当-6"
+        "人間が選び直した担当-1",
+        "人間が選び直した担当-2",
+        "人間が選び直した担当-3",
+        "人間が選び直した担当-5",
+        "人間が選び直した担当-6"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "CONDITION: NOT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある",
-        "システムは担当者を名指しする hold のコメントが1件も無いことと、担当者を外せば着手することを WARN で記録に残す。",
-        "IF 案内のコメントを書く条件が揃っている THEN",
-        "システムは担当者を外す案内のコメントを issue に1件書く。",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "CONDITION: NOT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である",
+        "システムは担当continuo の欄の値が、いちばん新しい hold の持ち主と違う continuo であるか、hold が1件も無いので、欄に触らないことを DEBUG で記録に残す。",
+        "IF 担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである THEN",
+        "システムは前の担当の released を待つことを INFO で記録に残す。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3761,8 +3761,8 @@
     {
       "id": "P038",
       "terminal": "abort",
-      "terminal_flow": "人間が付けた担当",
-      "postcondition": "担当者は人間が付けたまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。issue の Status は変わっていない。",
+      "terminal_flow": "人間が選び直した担当",
+      "postcondition": "担当continuo の欄は人間が選んだまま変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3775,28 +3775,28 @@
         "BASIC FLOW-9",
         "BASIC FLOW-10",
         "他人の担当-1",
-        "人間が付けた担当-1",
-        "人間が付けた担当-2",
-        "人間が付けた担当-5",
-        "人間が付けた担当-6"
+        "人間が選び直した担当-1",
+        "人間が選び直した担当-2",
+        "人間が選び直した担当-5",
+        "人間が選び直した担当-6"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
-        "システムは VALIDATES THAT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である。",
-        "CONDITION: NOT 先頭の issue に担当者が1人もいないか、担当者がこの機械の投稿者である",
-        "システムは VALIDATES THAT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある。",
-        "CONDITION: NOT 先頭の issue に、担当者を名指しする hold のコメントが1件以上ある",
-        "システムは担当者を名指しする hold のコメントが1件も無いことと、担当者を外せば着手することを WARN で記録に残す。",
-        "IF 案内のコメントを書く条件が揃っている THEN",
-        "CONDITION: NOT 案内のコメントを書く条件が揃っている",
+        "システムは VALIDATES THAT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである。",
+        "CONDITION: NOT 先頭の issue の担当continuo の欄が空で生きた hold も無いか、欄の値がこの continuo の選択肢で、生きた hold が無いかこの continuo のものである",
+        "システムは VALIDATES THAT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である。",
+        "CONDITION: NOT 先頭の issue にいちばん新しい hold のコメントがあり、担当continuo の欄が空か、その hold の持ち主の選択肢である",
+        "システムは担当continuo の欄の値が、いちばん新しい hold の持ち主と違う continuo であるか、hold が1件も無いので、欄に触らないことを DEBUG で記録に残す。",
+        "IF 担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである THEN",
+        "CONDITION: NOT 担当continuo の欄の値がこの continuo の選択肢で、生きた hold がほかの continuo のものである",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3805,7 +3805,7 @@
       "id": "P039",
       "terminal": "abort",
       "terminal_flow": "コメントを読めない",
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3822,11 +3822,11 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "システムは GitHub Projects v2 に先頭の issue のコメントの全件を要求する。",
         "システムは VALIDATES THAT GitHub Projects v2 が先頭の issue のコメントを応答する。",
@@ -3840,7 +3840,7 @@
       "id": "P040",
       "terminal": "abort",
       "terminal_flow": "コメントの読み取りの上限",
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が候補の先頭から見直す。",
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が候補の先頭から見直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3855,11 +3855,11 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
         "システムは VALIDATES THAT この巡回でコメントを読んだ issue の数が10件より少ない。",
         "CONDITION: NOT この巡回でコメントを読んだ issue の数が10件より少ない",
         "システムはコメントの読み取りが巡回の上限に達したことを INFO で記録に残す。",
@@ -3871,7 +3871,7 @@
       "id": "P041",
       "terminal": "abort",
       "terminal_flow": "投稿者を取れない",
-      "postcondition": "担当者は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
+      "postcondition": "担当continuo の欄は変わっていない。issue にコメントは1件も増えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。次の巡回が同じ判定をやり直す。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
@@ -3885,12 +3885,12 @@
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
         "システムは保管している使用率とマージンから、入札できるかを判定する。",
-        "システムは gh からこの機械の投稿者のアカウント名を取る。",
-        "システムは VALIDATES THAT システムがこの機械の投稿者のアカウント名を持っている。",
-        "CONDITION: NOT システムがこの機械の投稿者のアカウント名を持っている",
+        "システムは gh から自分のログイン名を取る。",
+        "システムは VALIDATES THAT システムが自分のログイン名を持っている。",
+        "CONDITION: NOT システムが自分のログイン名を持っている",
         "システムは gh の持ち主を取れないので着手しないことを WARN で記録に残す。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
@@ -3899,26 +3899,26 @@
     {
       "id": "P042",
       "terminal": "abort",
-      "terminal_flow": "担当者が2人以上",
-      "postcondition": "担当者は1人も増えず、1人も減っていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。",
+      "terminal_flow": "branchが別のworktreeに出ている",
+      "postcondition": "担当continuo の欄は変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。見送りは失敗に数えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
-        "担当者が2人以上-1",
-        "担当者が2人以上-2",
-        "担当者が2人以上-3",
-        "担当者が2人以上-5",
-        "担当者が2人以上-6"
+        "branchが別のworktreeに出ている-1",
+        "branchが別のworktreeに出ている-2",
+        "branchが別のworktreeに出ている-3",
+        "branchが別のworktreeに出ている-5",
+        "branchが別のworktreeに出ている-6"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
-        "CONDITION: NOT 先頭の issue の担当者が1人以下である",
-        "システムは担当者が2人以上いることを WARN で記録に残す。",
-        "IF 案内のコメントを書く条件が揃っている THEN",
-        "システムは担当者を1人も付いていない状態にする案内のコメントを issue に1件書く。",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
+        "CONDITION: NOT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない",
+        "システムは先頭の issue の branch が別の worktree に出ているので、この巡回では着手も direct chat の用意も見送ることを記録に残す。",
+        "IF 同じ issue でこの1時間に WARN を書いていない THEN",
+        "システムはその worktree のパスと、前の担当のディレクトリで continuo abandon を叩く片付け方を WARN で記録に残す。",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]
@@ -3926,25 +3926,25 @@
     {
       "id": "P043",
       "terminal": "abort",
-      "terminal_flow": "担当者が2人以上",
-      "postcondition": "担当者は1人も増えず、1人も減っていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。案内のコメントは、書く条件が揃った巡回で1件だけ増えている。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。",
+      "terminal_flow": "branchが別のworktreeに出ている",
+      "postcondition": "担当continuo の欄は変わっていない。入札のコメントと hold のコメントと released のコメントは1件も増えていない。issue にコメントは1件も増えていない。見送りは失敗に数えていない。システムは先頭の issue のコメントを読んでいない。issue の Status は変わっていない。",
       "node_ids": [
         "BASIC FLOW-1",
         "BASIC FLOW-2",
         "BASIC FLOW-3",
-        "担当者が2人以上-1",
-        "担当者が2人以上-2",
-        "担当者が2人以上-5",
-        "担当者が2人以上-6"
+        "branchが別のworktreeに出ている-1",
+        "branchが別のworktreeに出ている-2",
+        "branchが別のworktreeに出ている-5",
+        "branchが別のworktreeに出ている-6"
       ],
       "steps": [
         "巡回タイマーはシステムに巡回の開始を要求する。",
-        "システムはボードから active_states の issue の一覧を、各 issue の担当者と一緒に取る。",
-        "システムは VALIDATES THAT 先頭の issue の担当者が1人以下である。",
-        "CONDITION: NOT 先頭の issue の担当者が1人以下である",
-        "システムは担当者が2人以上いることを WARN で記録に残す。",
-        "IF 案内のコメントを書く条件が揃っている THEN",
-        "CONDITION: NOT 案内のコメントを書く条件が揃っている",
+        "システムはボードから active_states の issue の一覧を、各 issue の担当continuo の欄の値と一緒に取る。",
+        "システムは VALIDATES THAT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない。",
+        "CONDITION: NOT 先頭の issue の branch が、この continuo の ULID の下のその issue のパス以外の worktree に出ていない",
+        "システムは先頭の issue の branch が別の worktree に出ているので、この巡回では着手も direct chat の用意も見送ることを記録に残す。",
+        "IF 同じ issue でこの1時間に WARN を書いていない THEN",
+        "CONDITION: NOT 同じ issue でこの1時間に WARN を書いていない",
         "システムは先頭の issue を着手の対象から外す。",
         "ABORT"
       ]

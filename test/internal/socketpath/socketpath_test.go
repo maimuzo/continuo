@@ -2,6 +2,7 @@
 package socketpath_test
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -108,7 +109,7 @@ func TestRuntimeDir_XDG_RUNTIME_DIRを使う(t *testing.T) {
 //
 // 目的: XDG_RUNTIME_DIR が実在しなければ、次の候補へ落ちること。
 // 与える情報: 実在しないパスを指す XDG_RUNTIME_DIR。
-// 成功条件: そのパスを使わず、ホームの下へ落ちること。
+// 成功条件: そのパスを使わず、次の候補（macOS は $TMPDIR の下、それ以外は /tmp/continuo-<uid>）へ落ちること。
 func TestRuntimeDir_XDG_RUNTIME_DIRが実在しなければ使わない(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "無い", "1000")
 	t.Setenv("XDG_RUNTIME_DIR", missing)
@@ -120,16 +121,12 @@ func TestRuntimeDir_XDG_RUNTIME_DIRが実在しなければ使わない(t *testi
 	if strings.HasPrefix(got, missing) {
 		t.Errorf("実在しない XDG_RUNTIME_DIR を使っている: %q", got)
 	}
-	// **落ち先は OS で変わる**（macOS は $TMPDIR、それ以外はホームの下）。
+	// **落ち先は OS で変わる**（macOS は $TMPDIR、それ以外は /tmp/continuo-<uid>。issue #369 で ~/.continuo/run から替えた）。
 	want := ""
 	if runtime.GOOS == "darwin" && os.Getenv("TMPDIR") != "" {
 		want = filepath.Join(os.Getenv("TMPDIR"), "continuo")
 	} else {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Skip("ホームディレクトリを引けないので、落ち先を確かめられません")
-		}
-		want = filepath.Join(home, ".continuo", "run")
+		want = socketpath.TmpFallbackDir()
 	}
 	if got != want {
 		t.Errorf("次の候補へ落ちていない: got %q, want %q", got, want)
@@ -154,22 +151,6 @@ func TestRuntimeDir_XDG_RUNTIME_DIRがファイルなら使わない(t *testing.
 	}
 	if strings.HasPrefix(got, f) {
 		t.Errorf("ディレクトリではないのに使っている: %q", got)
-	}
-}
-
-// 目的: ResolveHookSocketPath が、front matter の claude.hook_bridge.listen が明示されている
-// 場合にそれをそのまま使うことを確認する。
-// 与える情報: 空でない explicitListen。
-// 成功条件: 戻り値が explicitListen と一致すること。
-func TestResolveHookSocketPath_明示されたlistenを使う(t *testing.T) {
-	listen := "/tmp/continuo/hooks.sock"
-
-	got, err := socketpath.ResolveHookSocketPath(&listen, "")
-	if err != nil {
-		t.Fatalf("ResolveHookSocketPath に失敗した: %v", err)
-	}
-	if got != listen {
-		t.Fatalf("明示された listen が使われていない: got %q, want %q", got, listen)
 	}
 }
 
@@ -213,26 +194,9 @@ func TestRuntimeDir_相対パスの明示指定はエラーになる(t *testing.
 	}
 }
 
-// 目的: claude.hook_bridge.listen に相対パスが入っていたら、socket のパスとして
-// 採用せずにエラーにすることを確認する（設定の読み込み時にも検査しているが、
-// この関数を直接使う経路のための検査である）。
-// 与える情報: 相対パス "run/hooks.sock" を explicitListen として渡す。
-// 成功条件: ResolveHookSocketPath がエラーを返し、エラーメッセージに設定キー名が含まれること。
-func TestResolveHookSocketPath_相対パスのlistenはエラーになる(t *testing.T) {
-	listen := "run/hooks.sock"
-	_, err := socketpath.ResolveHookSocketPath(&listen, "")
-	if err == nil {
-		t.Fatal("相対パスの listen を渡したのにエラーが返らなかった")
-	}
-	if !strings.Contains(err.Error(), "claude.hook_bridge.listen") {
-		t.Errorf("エラーメッセージに設定キー名が含まれていない: %q", err.Error())
-	}
-}
-
 // 目的: EnsureDir が「自分で作っていない既存ディレクトリ」の権限を書き換えないことを
-// 確認する（設計 3-23）。claude.hook_bridge.listen に "~/hooks.sock" と書くと、
-// ここへ渡るのは利用者のホームディレクトリそのものになる。無条件に 0700 へ落とすと、
-// 誰の許可も取らずにホームの権限を壊してしまう。
+// 確認する（設計 3-23）。CONTINUO_RUNTIME_DIR に利用者が既に持っているディレクトリを向けたとき、
+// 無条件に 0700 へ落とすと、誰の許可も取らずにその権限を壊してしまう。
 // 与える情報: あらかじめ 0755 で作っておいたディレクトリ。
 // 成功条件: EnsureDir がエラーを返し（人間に直させる）、権限が 0755 のまま変わらないこと。
 func TestEnsureDir_既存ディレクトリの権限を書き換えない(t *testing.T) {
@@ -310,7 +274,7 @@ func TestEnsureDir_symlinkはエラーになる(t *testing.T) {
 }
 
 // 目的: 設計 3-23 の探索順のうち、テストが無かった3番目（macOS の $TMPDIR/continuo）と
-// 4番目（~/.continuo/run）が効くこと、および上位が設定されている間は下位へ落ちないことを
+// 4番目（/tmp/continuo-<uid>。issue #369 で ~/.continuo/run から替えた）が効くこと、および上位が設定されている間は下位へ落ちないことを
 // 確認する。このマシンは macOS なので、本番で実際に使われるのは3番目である。
 // 与える情報: XDG_RUNTIME_DIR と TMPDIR を段ごとに設定・解除した環境。
 // 成功条件: それぞれの段で、設計 3-23 が定める置き場所が返ること。
@@ -350,11 +314,7 @@ func TestRuntimeDir_探索順が設計3_23のとおりである(t *testing.T) {
 		}
 	})
 
-	t.Run("どれも無ければホーム配下へ落ちる", func(t *testing.T) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Skipf("ホームディレクトリを取得できないためスキップする: %v", err)
-		}
+	t.Run("どれも無ければtmpのuidごとの置き場所へ落ちる", func(t *testing.T) {
 		t.Setenv("XDG_RUNTIME_DIR", "")
 		t.Setenv("TMPDIR", "")
 
@@ -362,8 +322,12 @@ func TestRuntimeDir_探索順が設計3_23のとおりである(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RuntimeDir に失敗した: %v", err)
 		}
-		if want := filepath.Join(home, ".continuo", "run"); got != want {
+		want := filepath.Join("/tmp", fmt.Sprintf("continuo-%d", os.Getuid()))
+		if got != want || socketpath.TmpFallbackDir() != want {
 			t.Fatalf("既定の置き場所になっていない: got %q, want %q", got, want)
+		}
+		if strings.Contains(got, ".continuo") {
+			t.Fatalf("~/.continuo を使っている: %q", got)
 		}
 	})
 }
@@ -378,7 +342,9 @@ func TestRuntimeDir_探索順が設計3_23のとおりである(t *testing.T) {
 // 戻り値: 短い絶対パス。
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "s")
+	// **`/tmp` の下に作る。**ULID の段（27バイト）が入ったので、macOS の既定の TMPDIR
+	// （`/var/folders/…`）の下では上限を超える（issue #369）。
+	dir, err := os.MkdirTemp("/tmp", "s")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
@@ -404,6 +370,7 @@ func shortTempDir(t *testing.T) string {
 // 目的: 探索順のどの段に落ちても、実際に unix socket を listen できること。
 // 与える情報: 段ごとに環境変数を差し替える。
 // 成功条件: `Prepare` が返したパスで `net.Listen("unix", …)` が成功すること。
+// パスが `<置き場所>/<ULID>/hooks.sock` の形であること（issue #369）。
 func TestPrepare_探索順の各段で実際にlistenできる(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -429,18 +396,17 @@ func TestPrepare_探索順の各段で実際にlistenできる(t *testing.T) {
 			setup: func(t *testing.T) string {
 				// **issue #9 の状況そのものである。**
 				t.Setenv("XDG_RUNTIME_DIR", filepath.Join(shortTempDir(t), "無い", "1000"))
-				home := shortTempDir(t)
-				t.Setenv("HOME", home)
 				t.Setenv("TMPDIR", "")
+				keepTmpFallbackClean(t)
 				return ""
 			},
 		},
 		{
-			name: "ホームの下",
+			name: "tmpのuidごとの置き場所",
 			setup: func(t *testing.T) string {
 				t.Setenv("XDG_RUNTIME_DIR", "")
 				t.Setenv("TMPDIR", "")
-				t.Setenv("HOME", shortTempDir(t))
+				keepTmpFallbackClean(t)
 				return ""
 			},
 		},
@@ -448,12 +414,16 @@ func TestPrepare_探索順の各段で実際にlistenできる(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env := tc.setup(t)
 
-			sock, err := socketpath.Prepare(env, nil)
+			dir, sock, err := socketpath.Prepare(env, testULID)
 			if err != nil {
 				t.Fatalf("用意できません: %v", err)
 			}
+			t.Cleanup(func() { _ = os.Remove(dir) })
 			if !filepath.IsAbs(sock) {
 				t.Fatalf("絶対パスではありません: %q", sock)
+			}
+			if filepath.Base(dir) != testULID || sock != filepath.Join(dir, socketpath.HookSocketFileName) {
+				t.Fatalf("<置き場所>/<ULID>/hooks.sock の形ではありません: dir=%q sock=%q", dir, sock)
 			}
 
 			// **ここが本題。**決めた場所に、本当に socket を作れるか。
@@ -483,15 +453,15 @@ func TestPrepare_実在しないTMPDIRからも落ちる(t *testing.T) {
 	// **一時ディレクトリを先に全部作る。**
 	// `os.MkdirTemp` は `TMPDIR` を見るので、先に実在しない値を入れると作れなくなる。
 	missing := filepath.Join(shortTempDir(t), "無い")
-	home := shortTempDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("TMPDIR", missing)
-	t.Setenv("HOME", home)
+	keepTmpFallbackClean(t)
 
-	sock, err := socketpath.Prepare("", nil)
+	dir, sock, err := socketpath.Prepare("", testULID)
 	if err != nil {
 		t.Fatalf("用意できません: %v", err)
 	}
+	t.Cleanup(func() { _ = os.Remove(dir) })
 	if strings.HasPrefix(sock, missing) {
 		t.Errorf("実在しない TMPDIR を使っている: %q", sock)
 	}
@@ -632,5 +602,144 @@ func TestResolveStatusline_103バイトまで通り104バイトでエラーに�
 	tooLong := "/" + strings.Repeat("a", 95)
 	if _, err := socketpath.ResolveStatusline(tooLong); err == nil {
 		t.Fatalf("パス長が103バイトを超えているのにエラーが返らなかった（dir長=%d）", len(tooLong))
+	}
+}
+
+// testULID はテストが使う ULID である（形は本物と同じ26文字）。
+const testULID = "01JF3Z8Q4W5N6P7R8S9T0V1X2Y"
+
+// keepTmpFallbackClean は、テストの前に `/tmp/continuo-<uid>` が無かったなら、テストのあとに消す。
+//
+// **探索順の最後の候補は、テストでも本物の `/tmp` を使う**（場所を差し替える口を作らない）。
+// 前から在ったもの（この機械で動いている continuo のもの）には手を触れない。
+func keepTmpFallbackClean(t *testing.T) {
+	t.Helper()
+	base := socketpath.TmpFallbackDir()
+	if _, err := os.Lstat(base); err == nil {
+		return
+	}
+	t.Cleanup(func() { _ = os.Remove(base) })
+}
+
+// withFreshTmpFallback は `/tmp/continuo-<uid>` がまだ無いときだけ fn を走らせ、あとで消す。
+// 在れば、この機械の continuo のものかもしれないので skip する。
+func withFreshTmpFallback(t *testing.T, fn func(base string)) {
+	t.Helper()
+	base := socketpath.TmpFallbackDir()
+	if _, err := os.Lstat(base); err == nil {
+		t.Skipf("%s が既にあるので試さない（この機械の continuo のものかもしれない）", base)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", "")
+	fn(base)
+}
+
+// 目的: 最後の候補 `/tmp/continuo-<uid>` が無ければ 0700 で作ることを確かめる（issue #369）。
+//
+// 与える情報: XDG_RUNTIME_DIR と TMPDIR を外した環境。
+// 成功条件: Prepare が通り、`/tmp/continuo-<uid>` の権限が 0700 であること。
+func TestPrepare_tmpの置き場所を0700で作る(t *testing.T) {
+	withFreshTmpFallback(t, func(base string) {
+		dir, _, err := socketpath.Prepare("", testULID)
+		if err != nil {
+			t.Fatalf("用意できません: %v", err)
+		}
+		if filepath.Dir(dir) != base {
+			t.Fatalf("置き場所が %q の下ではない: %q", base, dir)
+		}
+		fi, err := os.Lstat(base)
+		if err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("権限が 0700 でない: %v %v", fi, err)
+		}
+	})
+}
+
+// 目的: 既にある `/tmp/continuo-<uid>` の権限が 0700 でなければ止め、権限を書き換えないことを確かめる（issue #369）。
+//
+// 与える情報: 0755 で先に作っておいた `/tmp/continuo-<uid>`。
+// 成功条件: Prepare がエラーを返し、権限が 0755 のまま残ること。
+func TestPrepare_tmpの置き場所が0700でなければ止める(t *testing.T) {
+	withFreshTmpFallback(t, func(base string) {
+		if err := os.Mkdir(base, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.Chmod(base, 0o755); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		if _, _, err := socketpath.Prepare("", testULID); err == nil {
+			t.Fatal("0755 の置き場所を受け付けた")
+		}
+		fi, _ := os.Lstat(base)
+		if fi.Mode().Perm() != 0o755 {
+			t.Fatalf("権限を書き換えた: %v", fi.Mode().Perm())
+		}
+	})
+}
+
+// 目的: `/tmp/continuo-<uid>` が symlink なら止めることを確かめる（辿った先へ socket を作らない。issue #369）。
+//
+// 与える情報: 別のディレクトリ（0700）を指す symlink の `/tmp/continuo-<uid>`。
+// 成功条件: Prepare がエラーを返し、リンク先に何も作られないこと。
+func TestPrepare_tmpの置き場所がsymlinkなら止める(t *testing.T) {
+	withFreshTmpFallback(t, func(base string) {
+		target := shortTempDir(t)
+		if err := os.Chmod(target, 0o700); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		if err := os.Symlink(target, base); err != nil {
+			t.Fatalf("symlink: %v", err)
+		}
+		if _, _, err := socketpath.Prepare("", testULID); err == nil {
+			t.Fatal("symlink の置き場所を受け付けた")
+		}
+		if _, err := os.Lstat(filepath.Join(target, testULID)); err == nil {
+			t.Fatal("リンク先に ULID の段を作った")
+		}
+	})
+}
+
+// 目的: ULID が空や `/` を含むときは置き場所を作らずに止めることを確かめる（issue #369）。
+//
+// 与える情報: 空・`..`・`/` を含む ULID と、一時ディレクトリへ向けた CONTINUO_RUNTIME_DIR。
+// 成功条件: どれもエラーになること。
+func TestPrepare_不正なULIDは止める(t *testing.T) {
+	rt := shortTempDir(t)
+	for _, u := range []string{"", "..", ".", "a/b"} {
+		if _, _, err := socketpath.Prepare(rt, u); err == nil {
+			t.Fatalf("ULID %q を受け付けた", u)
+		}
+	}
+}
+
+// 目的: 置き場所そのもの（CONTINUO_RUNTIME_DIR など）が group / other に開いていれば止めることを確かめる
+// （issue #369 実装レビュー3周目）。
+//
+// **止めないと、誰でも書ける置き場所で、別の利用者が `<ULID>/` を先に作って hooks.sock を listen できる。**
+// 前の版は socket をこの置き場所の直下に置き、EnsureDir で同じ確かめをしていた。`<ULID>/` の段を足しても強さを保つ。
+//
+// 与える情報: 0777 にした CONTINUO_RUNTIME_DIR と、0700 にした CONTINUO_RUNTIME_DIR。
+// 成功条件: 0777 ではエラーになり `<ULID>/` を作らず、権限も書き換えないこと。0700 では通ること。
+func TestPrepare_置き場所がgroupやotherに開いていれば止める(t *testing.T) {
+	open := shortTempDir(t)
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, _, err := socketpath.Prepare(open, testULID); err == nil {
+		t.Fatal("0777 の置き場所を受け付けた")
+	}
+	if _, err := os.Lstat(filepath.Join(open, testULID)); err == nil {
+		t.Fatal("0777 の置き場所に ULID の段を作った")
+	}
+	if fi, _ := os.Lstat(open); fi.Mode().Perm() != 0o777 {
+		t.Fatalf("置き場所の権限を書き換えた: %v", fi.Mode().Perm())
+	}
+
+	own := shortTempDir(t)
+	if err := os.Chmod(own, 0o700); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, _, err := socketpath.Prepare(own, testULID); err != nil {
+		t.Fatalf("0700 の置き場所で止めた: %v", err)
 	}
 }

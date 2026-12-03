@@ -30,6 +30,10 @@ type StatuslineWorkspace struct {
 	ClonePath string
 	// key は押さえた名前である（cloneKey）。
 	key string
+	// lock は clone のロックである（clonelock.go。issue #369）。**閉じるまで持つ。**
+	// 同じ機械の別の continuo が、この clone で `worktree.open` を叩かないようにする。
+	// ロックファイルを開けなかったときは nil（ロック無しで進めている）。
+	lock *cloneLock
 }
 
 // StatuslineCreateError は、statusline取得の workspace を作れなかったことを表す。
@@ -39,10 +43,9 @@ type StatuslineWorkspace struct {
 // 誰も閉じない。そこで、作る前と後の一覧の差から、増えた statusline取得の label の workspace を
 // Orphans に載せて返す。**呼び出し側は Orphans を閉じ残しの一覧へ足す。**
 //
-// herdr の一覧は workspace の cwd を返さないので、label と差で見分ける。同じ機械の別の continuo
-// （`--id` を分けたもの）が同じ瞬間に statusline取得の workspace を作ったときだけ、それを取り違えうる。
-// 取り違えても、その workspace は次の閉じ残しの片付けで閉じられ、向こうの試行が1回失敗して
-// やり直すだけである。
+// herdr の一覧は workspace の cwd を返さないので、label と差で見分ける。**label には自分の ULID が入る**
+// （herdr.StatuslineFetchLabelFor。issue #369）ので、同じ機械の別の continuo が同じ瞬間に作った
+// statusline取得の workspace を取り違えない。
 type StatuslineCreateError struct {
 	// Err は作れなかった理由である。
 	Err error
@@ -106,14 +109,27 @@ func withoutDeadline(parent context.Context) (context.Context, context.CancelFun
 // label の workspace を StatuslineCreateError の Orphans に載せて返す（herdr が作ったのに
 // 応答が届かなかったものを、閉じ残しの一覧へ載せるため）。前の一覧を引けなければ差は取らない。
 //
+// **作る前に、clone のロック（clonelock.go）を待たずに取る**（issue #369）。同じ機械の別の continuo が
+// その clone で `worktree.open` を叩いている・叩こうとしているなら、待たずに ErrStatuslineCloneBusy を返し、
+// workspace は作らない（その回は見送る）。取れたら CloseStatuslineWorkspace まで持つ。
+//
+// **`claude.config_dir` を書いた continuo では、root の pane のシェルへ `CLAUDE_CONFIG_DIR` を渡す**
+// （`workspace.create` の `env`。issue #369）。statusline取得の Claude Code も、その Claude アカウントで起動する。
+//
 // ctx: 取り消しに使う（期限は外す。withoutDeadline）。
 // clonePath: cwd に渡す clone のパス。
 // 戻り値の1つ目: 作った workspace。
-// 戻り値の2つ目: 作れなかった理由。herdr が無い・作れなかった・ID が返らなかった・取り消した・
-// loop が閉じた。作れなかった・ID が返らなかったときは *StatuslineCreateError である。
+// 戻り値の2つ目: 作れなかった理由。herdr が無い・clone のロックが持たれていた（ErrStatuslineCloneBusy）・
+// 作れなかった・ID が返らなかった・取り消した・loop が閉じた。作れなかった・ID が返らなかったときは
+// *StatuslineCreateError である。
 func (m *Manager) OpenStatuslineWorkspace(ctx context.Context, clonePath string) (StatuslineWorkspace, error) {
 	if m.herdr == nil || m.loop == nil {
 		return StatuslineWorkspace{}, i18n.Errorf(i18n.KeyWorkspaceStatuslineHerdrMissing)
+	}
+	// **loop の外で、待たずに取る。**持たれていれば見送る（待つと、その間 statusline取得の全体の上限を食う）。
+	lock, lockErr := m.tryCloneLock(ctx, clonePath)
+	if errors.Is(lockErr, errCloneLocked) {
+		return StatuslineWorkspace{}, i18n.Errorf(i18n.KeyWorkspaceStatuslineCloneBusy, ErrStatuslineCloneBusy, clonePath)
 	}
 	jobCtx, cancel := withoutDeadline(ctx)
 	defer cancel()
@@ -124,8 +140,9 @@ func (m *Manager) OpenStatuslineWorkspace(ctx context.Context, clonePath string)
 		focus := false
 		created, err := m.herdr.WorkspaceCreate(ctx, herdr.WorkspaceCreateParams{
 			Cwd:   clonePath,
-			Label: herdr.StatuslineFetchLabel,
+			Label: m.statuslineLabel,
 			Focus: &focus,
+			Env:   m.statuslineEnv(),
 		})
 		if err == nil && created.Workspace.WorkspaceID == "" {
 			err = i18n.Errorf(i18n.KeyWorkspaceStatuslineCreateNoID, clonePath)
@@ -144,15 +161,30 @@ func (m *Manager) OpenStatuslineWorkspace(ctx context.Context, clonePath string)
 			PaneID:      created.RootPane.PaneID,
 			ClonePath:   clonePath,
 			key:         key,
+			lock:        lock,
 		}
 		// **最後の一手。**ここから先で失敗する処理を置かない。
 		j.Hold(key)
 		return nil
 	})
 	if err != nil {
+		// **作れなかったら clone のロックをすぐ放す。**閉じる仕事が来ないので、持ち続けると
+		// 同じ機械の別の continuo の着手が、このプロセスが終わるまで止まる。
+		lock.release()
 		return StatuslineWorkspace{}, err
 	}
 	return ws, nil
+}
+
+// statuslineEnv は statusline取得の root の pane のシェルへ渡す環境変数を返す（issue #369）。
+//
+// **`claude.config_dir` を書いたときだけ `CLAUDE_CONFIG_DIR` を載せる。**書かなければ nil（いまと同じ引数）。
+// 値は起動時に読んだ設定のもので、走っている途中に書き換えても読み直さない（再起動のあとに効く）。
+func (m *Manager) statuslineEnv() map[string]string {
+	if m.cfg.Claude.ConfigDir == "" {
+		return nil
+	}
+	return map[string]string{herdr.ClaudeConfigDirEnv: m.cfg.Claude.ConfigDir}
 }
 
 // statuslineLabelIDs は、いま herdr にある statusline取得の label の workspace の ID を集める。
@@ -164,7 +196,7 @@ func (m *Manager) statuslineLabelIDs(ctx context.Context) (map[string]struct{}, 
 	}
 	ids := map[string]struct{}{}
 	for _, ws := range list.Workspaces {
-		if ws.Label == herdr.StatuslineFetchLabel {
+		if ws.Label == m.statuslineLabel {
 			ids[ws.WorkspaceID] = struct{}{}
 		}
 	}
@@ -205,7 +237,8 @@ func (m *Manager) statuslineOrphans(ctx context.Context, before map[string]struc
 //	それ以外                                → 閉じる（断られたら StatuslineCloseFailed）
 //
 // **どの場合も、同じ仕事の中で ws の key を放す。**押さえ続けても守れるものが無いためである
-// （herdr が応答しないなら、後に回した `worktree.open` も失敗する）。
+// （herdr が応答しないなら、後に回した `worktree.open` も失敗する）。**clone のロック（clonelock.go）も
+// 同じ仕事の中で放す**（loop が閉じていて仕事が走らなかったときは、戻る前に放す）。
 //
 // ctx: 呼び出し側の ctx（取り消しも期限も外す）。
 // ws: OpenStatuslineWorkspace が返したもの。
@@ -221,9 +254,12 @@ func (m *Manager) CloseStatuslineWorkspace(
 	var closeErr error
 	err := m.loop.Do(context.WithoutCancel(ctx), "", func(ctx context.Context, j *loop.Job) error {
 		defer j.Release(ws.key)
+		defer ws.lock.release()
 		outcome, closeErr = m.closeStatuslineWorkspace(ctx, ws.WorkspaceID)
 		return nil
 	})
+	// 仕事が走らなかったとき（loop が閉じていた）にも放す。release は2度呼んでも害が無い。
+	ws.lock.release()
 	if err != nil {
 		return StatuslineCloseFailed, err
 	}
@@ -258,7 +294,9 @@ func (m *Manager) closeStatuslineWorkspace(
 
 // CloseLeftoverStatuslineWorkspaces は、閉じ残しの statusline取得の workspace を片付ける。
 //
-// **閉じ残しの一覧（`実行時ディレクトリ/statusline-fetch/workspaces.json`）の ID だけを見る。**
+// **閉じ残しの一覧（`.continuo_state/statusline-fetch/workspaces.json`）の ID だけを見る。**
+// label も自分のもの（herdr.StatuslineFetchLabelFor の自分の ULID。issue #369）だけを閉じる。
+// 同じ機械の別の continuo の閉じ残しは、その continuo が閉じる。
 // 一覧の読み書きは呼び出し側（orchestrator）が行う。押さえは使わない（閉じ残しは誰も押さえていない）。
 //
 //	一覧が引けない                           → 全部残す
@@ -295,7 +333,7 @@ func (m *Manager) CloseLeftoverStatuslineWorkspaces(ctx context.Context, ids []s
 			if !ok {
 				continue
 			}
-			if ws.Label != herdr.StatuslineFetchLabel {
+			if ws.Label != m.statuslineLabel {
 				m.logger.Info("閉じ残しの一覧の ID が statusline取得の workspace ではなくなっているので、閉じずに一覧から外します",
 					"workspace_id", id, "label", ws.Label)
 				continue

@@ -37,11 +37,19 @@ func statuslineForwardSources(worktree, configDir string) []string {
 
 // userClaudeConfigDir は利用者の設定ディレクトリを返す（設計 3-84a）。
 //
-// **continuo のプロセスの環境変数 `CLAUDE_CONFIG_DIR` を採る。**`claude.env` からは採らない
+// **`claude.config_dir` を書いていれば、その値を採る**（issue #369）。pane の Claude Code はその設定ディレクトリの
+// `settings.json` を読むので、転送先もそこから選ぶ。
+// **書いていなければいまどおり、continuo のプロセスの環境変数 `CLAUDE_CONFIG_DIR` を採る。**`claude.env` からは採らない
 // （`--settings` の `env` が効くのは設定ファイルを読んだあとである）。無ければ `~/.claude`。
+// **internal/claudedir の Dir へ寄せない。**あちらはプロセスの `CLAUDE_CONFIG_DIR` を見ないので、寄せると
+// 書かない利用者の転送先が変わる（計画 15版の「continuo が読む場所」）。
 //
+// configured: `claude.config_dir` の値。空なら書いていない。
 // 戻り値: 設定ディレクトリ。ホームディレクトリが分からなければ空。
-func userClaudeConfigDir() string {
+func userClaudeConfigDir(configured string) string {
+	if configured != "" {
+		return configured
+	}
 	if dir := os.Getenv(claudeConfigDirEnv); dir != "" {
 		return dir
 	}
@@ -103,7 +111,7 @@ func resolveStatuslineForward(paths []string, skipped func(path string, err erro
 // worktree: issue の worktree の絶対パス。
 // 戻り値: 転送先のコマンド。見つからなければ空。
 func (o *Orchestrator) statuslineForwardCommand(worktree string) string {
-	return resolveStatuslineForward(statuslineForwardSources(worktree, userClaudeConfigDir()),
+	return resolveStatuslineForward(statuslineForwardSources(worktree, userClaudeConfigDir(o.cfg.Claude.ConfigDir)),
 		func(path string, err error) {
 			o.logger.Debug("ステータスラインの転送先を探す設定ファイルを読めないので飛ばします",
 				"path", path, "error", err)

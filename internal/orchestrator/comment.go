@@ -290,6 +290,23 @@ func (o *Orchestrator) ensureAgentComment(ctx context.Context, rs *runState) boo
 				"**エージェントには何も送っていない。**理由は continuo のログに出ている。")
 		return false
 	}
+	// **`claude.config_dir` を書いた continuo だけ、`agent.start` の前に pane のシェルへ `CLAUDE_CONFIG_DIR` を渡す**
+	// （issue #369。着手の段9 と同じ passClaudeConfigDir）。渡せなければ起動せず、復元を失敗にする。
+	if err := o.passClaudeConfigDir(ctx, paneID); err != nil {
+		if o.stoppedWhileRecovering(ctx) {
+			return false
+		}
+		o.logger.Warn("復元のための CLAUDE_CONFIG_DIR を pane のシェルへ渡せません",
+			"identifier", snap.Identifier, "error", err)
+		if o.abortTerminalForHuman(ctx, rs, why) {
+			return true
+		}
+		o.failCommentRecovery(ctx, rs,
+			"pane のシェルへ CLAUDE_CONFIG_DIR（claude.config_dir）を渡せなかったので、セッションを復元できなかった。"+
+				"**エージェントには何も送っていない。**理由は continuo のログに出ている"+
+				"（pane の前面がシェルに戻らない、pane のシェルが POSIX の export を受け付けない、など）。")
+		return false
+	}
 	if _, err := o.herdr.AgentStartWithRetry(ctx, herdr.AgentStartParams{
 		Name:   name,
 		Kind:   o.cfg.Claude.Kind,
@@ -588,6 +605,9 @@ func (o *Orchestrator) hasRunComment(ctx context.Context, nodeID string, snap ru
 // cause: 【よくある原因】の行に載せる文。
 func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, cause string) {
 	o.stopWorker(ctx, rs, closedRecordWrite)
+	if o.foreignOwnedForFailure(ctx, rs) {
+		return
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 	if err != nil {
 		if o.stoppedWhileRecovering(ctx) {
@@ -601,6 +621,31 @@ func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, ca
 		"\n【よくある原因】"+cause+
 		"\n【対処】成果を確かめたうえで、この issue を完了にするか着手待ちへ戻すかを決めてください。",
 		newStatusMove(moved, o.cfg.Tracker.FailureState))
+}
+
+// foreignOwnedForFailure は、成果を書かせられなかった run の Status を failure_state へ落とす直前に、
+// 担当continuo を読み直す（issue #369 実装レビュー1周目 MEDIUM。restore の writeFailureStateAndNotify と同じ判定）。
+//
+// **他の continuo の選択肢なら、Status も通知も書かない。**終わらせている最中に担当が移ったとき、
+// 前の担当が failure_state を書くと、新しい担当が着手しようとしているカンバンを横から書き換える。
+// worktree は、呼び出し元の終わり処理が after_run の直前に手を離す道（divertIfHandedOff → leaveForHandoffClaimed）で手放し、released を1度だけ書く。
+// **読めないときは偽を返す**（いまの振る舞いを変えない。foreignOwnedNow）。
+//
+// **移っていたら run に引き継ぎの印を付ける**（issue #369 実装レビュー2周目）。呼び出し元の終わり処理は
+// このあと after_run の直前で divertIfHandedOff を通るので、印を見て after_run を走らせずに手を離す道へ入る
+// （読み直しをもう1度しない）。
+//
+// 戻り値: 書かずに戻るなら true。
+func (o *Orchestrator) foreignOwnedForFailure(ctx context.Context, rs *runState) bool {
+	issue := rs.issue()
+	value, foreign := o.foreignValueNow(ctx, issue)
+	if !foreign {
+		return false
+	}
+	rs.markHandoffMoved(describeValue(value))
+	o.logger.Info("担当continuo が別の continuo なので、成果を書かせられなかった run の Status を failure_state へ落とさず、通知も書きません"+
+		"（after_run を走らせずに手放します）", "identifier", issue.Identifier)
+	return true
 }
 
 // failCommentRecoveryBusy は、**復元した Claude Code がまだ走っていて**成果を書かせられなかった
@@ -619,6 +664,9 @@ func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, ca
 // rs: 対象の run。
 func (o *Orchestrator) failCommentRecoveryBusy(ctx context.Context, rs *runState) {
 	o.stopWorker(ctx, rs, closedRecordWrite)
+	if o.foreignOwnedForFailure(ctx, rs) {
+		return
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 	if err != nil {
 		if o.stoppedWhileRecovering(ctx) {
@@ -721,5 +769,8 @@ func (o *Orchestrator) postCommentWithMarker(ctx context.Context, nodeID, body, 
 		)
 	}
 	_, err := o.tracker.PostComment(ctx, nodeID, safe, marker)
+	// **書いたら（書けなくても）hold の材料の覚えを捨てる**（holdStateCached。issue #369 実装レビュー4周目）。
+	// 書く前に取った issue の更新時刻のまま、書いたコメントを含まない覚えを使わない。
+	o.forgetHoldViews(nodeID)
 	return err
 }

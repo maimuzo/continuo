@@ -166,15 +166,13 @@ func TestClosedRecord_閉じ損ねたpaneをやり直しで閉じたら記録を
 //
 // **担当を外された機械は issue へ書かない**（設計 3-77c・3-83h）。書くと、新しい担当の機械が
 // 着手している issue の境目を、外された機械が後ろへずらす。
-// **担当者は2人にする。**1人だと、記録を書く側（`recordWorkerClosed`）が「担当者が他人」で別に止めるので、
-// 止める道の `closedRecordSkip` が効いているかを見分けられない。
 //
-// 与える情報: 1回目の turn の最中に、担当者を別のアカウント2人へ書き換えた run（確かめ直す間隔は 1ms）。
+// 与える情報: 1回目の turn の最中に、担当continuo を別の continuo の選択肢へ書き換え、巡回を1回回した run。
 // 成功条件: run が印から外れ、pane を閉じたうえで、閉じた記録が1件も無いこと。
 func TestClosedRecord_担当が移って止めたときは書かない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 1
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは、turn の終わりごとに担当continuo の欄を読み直して行う（verifyHandoff）。
 		},
 	})
 	fx.AllowLog("担当が移ったので")
@@ -186,13 +184,19 @@ func TestClosedRecord_担当が移って止めたときは書かない(t *testin
 		assistantLine("req1", "続けます。\nCONTINUO-STATUS: working", false),
 	})
 	fx.Herdr.Handle(herdr.MethodAgentPrompt, func(params map[string]any) (any, *rpcErr) {
-		// **turn が終わる前に、別の機械が担当を取り上げた状態にする。**
-		fx.Tracker.SetAssignees("PVTI_item352", rivalLogin, "octocat-bot-c")
-		fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
 		return promptedReply(params), nil
 	})
 
 	fx.Orc.Tick(context.Background())
+	waitFor(t, 10*time.Second, "1回目の turn が送られる", func() bool {
+		return fx.Herdr.CountMethod(herdr.MethodAgentPrompt) >= 1
+	})
+	// **turn が終わる前に、別の continuo が担当を取り上げた状態にする。**
+	// **巡回を1回回して、巡回の段でも担当continuo の値を読ませる**（実際には、移ったことに巡回と turn の終わりの
+	// どちらが先に気づくかは決まっていない）。turn の終わりの確かめ（verifyHandoff）は巡回の写しを使わずに読み直す。
+	fx.Tracker.SetAssigneeValueByName("PVTI_item352", testOtherOption)
+	fx.Orc.Tick(context.Background())
+	fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
 	waitFor(t, 10*time.Second, "担当が移った run が止まる", func() bool {
 		return len(fx.Orc.RunningIdentifiers()) == 0
 	})
@@ -219,7 +223,7 @@ func TestClosedRecord_書かせ直しの途中で人間が引き取ったら保�
 	fx := newDirectChatFixture(t, nil)
 	issue := sampleIssue(353, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	transcriptDir := t.TempDir()
 	path := writeTranscript(t, transcriptDir, "session-1.jsonl", []any{
@@ -451,7 +455,7 @@ func TestClosedRecord_directChatの用意中に担当者が替わったら書か
 
 	fx.Orc.Tick(context.Background())
 	<-entered
-	fx.Tracker.SetAssignees(id, "someone-else")
+	fx.Tracker.SetAssigneeValueByName(id, testOtherOption)
 	release()
 
 	waitFor(t, 10*time.Second, "自分で開いた pane を閉じる", func() bool {

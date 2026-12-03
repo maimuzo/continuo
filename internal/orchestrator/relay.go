@@ -609,9 +609,11 @@ func (o *Orchestrator) closeFailedPanes(ctx context.Context, rs *runState) bool 
 // recordWorkerClosed は、issue へ閉じた記録を1件書く（設計 3-85。issue #246）。
 //
 // **書くのは relay が有効なときだけである。**draft issue にはコメントできないので書かない。
-// **担当者が他人のアカウント1人のときは書かない**（担当が別の機械へ移ったあと。設計 3-77c・3-83h）。
-// 判定は `judgeDirectChatAssignees` を使い、担当者が0人・2人以上・自分のログイン名が取れないときは書く
-// （書かないと境目が前の run に残り、次の run が渡らなくなる）。
+// **担当continuo が別の continuo のときは書かない**（担当が別の continuo へ移ったあと。設計 3-77c・3-83h）。
+// 値が空・自分・読めないときは書く（書かないと境目が前の run に残り、次の run が渡らなくなる）。
+// **direct chat の空の数え（`noteDirectChatEmpty`）は進めない**（issue #369 実装レビュー4周目）。数えるのは
+// direct chat の判定の道（`judgeDirectChatAssignees`）だけである。ここで数えると、復元で1と数えた直後の巡回が
+// 2回目と読み、猶予無しで `failure_state` へ落とす。
 //
 // **`self_marker` は付けない**（`postOwnMarkedComment`）。1行目が `<!-- continuo:closed -->` そのものでないと、
 // 別の機械が境目として読めない。2行目の文は利用者の言語で引く。
@@ -631,9 +633,10 @@ func (o *Orchestrator) recordWorkerClosed(ctx context.Context, issue tracker.Iss
 	}
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closedRecordWriteTimeout)
 	defer cancel()
-	if o.judgeDirectChatAssignees(writeCtx, issue) == assigneeOther {
-		o.logger.Info("担当者が別のアカウントなので、Claude Code を閉じた記録は書きません",
-			"identifier", issue.Identifier, "担当者", strings.Join(assigneeLogins(issue), ", "))
+	if value, ok := o.assigneeValueOf(writeCtx, issue.ID); ok && !value.Empty() &&
+		classifyDirectChatValue(o.selfID(), value) != assigneeSelf {
+		o.logger.Info("担当continuo が別の continuo なので、Claude Code を閉じた記録は書きません",
+			"identifier", issue.Identifier)
 		return
 	}
 	body := config.ClosedMarker + "\n" + i18n.T(i18n.KeyOrchestratorRelayClosedRecord)

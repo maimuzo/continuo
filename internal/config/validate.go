@@ -58,6 +58,9 @@ func validate(cfg *Config) error {
 	if err := validateHost(cfg); err != nil {
 		return err
 	}
+	if err := validateInstanceKeys(cfg); err != nil {
+		return err
+	}
 	switch cfg.Tracker.Provider.TokenSource {
 	case "gh_auth":
 		// gh のログイン情報を使う。token_env は参照しない。
@@ -388,8 +391,7 @@ func validate(cfg *Config) error {
 	// 上限なしを得る。**黙って逆の意味になるので、起動を止めて知らせる**
 	// （実装レビュー4周目の LOW で、この説明を実装に合わせた。以前は「即座に手放す」と書いていた）。
 	//
-	// **上限を切りたい人は 0 を書く**（`claude.turn_timeout_ms` と
-	// `tracker.provider.handoff.recheck_interval_ms` と同じ向き）。
+	// **上限を切りたい人は 0 を書く**（`claude.turn_timeout_ms` と同じ向き）。
 	//
 	// **`tracker.provider.handoff.idle_timeout_ms` との大小は検査しない。**
 	// 1台で動かしている人には他の機械がいないので、18時間より長くても正しく効く。
@@ -545,9 +547,8 @@ func validateLanguage(value string) error {
 // 検査するもの:
 //   - workspace.root が絶対パスであること。相対パスは Load が WORKFLOW.md の置き場所を
 //     基準に解決済みなので（5-1）、ここに相対パスが残るのは基準が決められなかった場合だけである
-//   - claude.hook_bridge.listen が非 null なら絶対パスであること。相対パスだと
-//     continuo をどのディレクトリから起動したかで socket の場所が変わり、身元ファイルに
-//     書いたパスとの一致検査（3-23 / 3-18）が成立しない
+//   - claude.config_dir が空でなければ、絶対パスで、在るディレクトリで、`'`・改行・NUL を含まないこと
+//     （validateClaudeConfigDir。issue #369）
 //
 // cfg: expandConfig を通したあとの Config。
 // 戻り値: 最初に見つかった不正な値についてのエラー。エラーメッセージには設定キーの名前と
@@ -560,17 +561,8 @@ func validateExpanded(cfg *Config) error {
 			"絶対パスにすること（相対パスは WORKFLOW.md が置かれているディレクトリを基準に解決する。5-1）",
 		)
 	}
-	if cfg.Claude.HookBridge.Listen != nil && *cfg.Claude.HookBridge.Listen != "" {
-		if !filepath.IsAbs(*cfg.Claude.HookBridge.Listen) {
-			return invalidValueError(
-				keyClaudeHookListen,
-				*cfg.Claude.HookBridge.Listen,
-				"絶対パスにすること（相対パスだと continuo を起動したディレクトリによって socket の場所が変わる。"+
-					"null にすれば 3-23 の探索順で決まる）。**既にある共用のディレクトリ（ホーム直下など）の直下を"+
-					"指さないこと。**その親ディレクトリは socket・ロックファイル・issue ごとの逃がし先を置く"+
-					"実行時ディレクトリとして使われ、権限が 0700 でなければ起動を止める（3-23）",
-			)
-		}
+	if err := validateClaudeConfigDir(cfg); err != nil {
+		return err
 	}
 	return nil
 }
@@ -762,10 +754,6 @@ func validateHandoff(h TrackerProviderHandoffConfig) error {
 		return invalidValueError("tracker.provider.handoff.progress_interval_ms", h.ProgressIntervalMs,
 			i18n.T(i18n.KeyConfigValidateHandoffProgressIntervalTooLong, idle))
 	}
-	if h.RecheckIntervalMs < 0 {
-		return invalidValueError("tracker.provider.handoff.recheck_interval_ms", h.RecheckIntervalMs,
-			i18n.T(i18n.KeyConfigValidateHandoffRecheckIntervalRange))
-	}
 	// **100 を弾く**（issue #173 / #197）。
 	// **余裕値は `100 − 使用率 − マージン` で、0以下なら「余裕が無い」である。**
 	// **マージン100 だと、使用率0でも余裕値0になり、その機械は永久に入札しない。**
@@ -795,16 +783,6 @@ func validateHandoff(h TrackerProviderHandoffConfig) error {
 		if v := h.WeeklyMarginPercentByDaysUntilReset[d]; v < 0 || v >= 100 {
 			return invalidValueError(key, v, i18n.T(i18n.KeyConfigValidateHandoffMarginRange))
 		}
-	}
-	// **決められた値だけを通す**（issue #134 / #136 / #140）。
-	// **知らない値を黙って既定へ倒さない。**`warn_only` のつもりで打ち間違えた設定が
-	// 通ってしまうと、切ったはずの案内が issue へ書かれる。**書いたものは消せない。**
-	// **空文字はここへ来ない。**`DefaultConfig` が `warn_and_comment` を入れている。
-	switch h.OnAssigneeGate {
-	case OnAssigneeGateWarnAndComment, OnAssigneeGateWarnOnly:
-	default:
-		return invalidValueError("tracker.provider.handoff.on_assignee_gate", h.OnAssigneeGate,
-			i18n.T(i18n.KeyConfigValidateHandoffOnAssigneeGate))
 	}
 	return nil
 }

@@ -92,7 +92,7 @@ func assertPristine(t *testing.T, dir string) {
 // 目的: 書き出した plugin が、中身・権限・置き場所とも期待どおりであることを固定する。
 //
 // 与える情報: 空の実行時ディレクトリ。
-// 成功条件: `<実行時ディレクトリ>/plugins/<12桁>/continuo-agent-procedures` に書き出され、
+// 成功条件: `<起動したディレクトリ>/.continuo_state/plugins/<12桁>/continuo-agent-procedures` に書き出され、
 // SKILL.md と plugin.json が 0444、scripts が 0555、ディレクトリが 0755 で、置き換える語が1つも残っていないこと。
 func TestInstall_書き出したpluginは期待値どおりである(t *testing.T) {
 	runtimeDir, dir := install(t)

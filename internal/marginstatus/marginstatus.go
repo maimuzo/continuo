@@ -20,25 +20,25 @@ import (
 	"github.com/maimuzo/continuo/internal/ratelimit"
 )
 
-// FileName は、実行時ディレクトリの下に置くファイルの名前である。
+// FileName は、`.continuo_state/` の下に置くファイルの名前である
+// （internal/instance の MarginStatusFileName と同じ値）。
 const FileName = "margin-status"
 
 // Path は、`margin-status` を書くかどうかと、そのパスを返す。
 //
-// **書くのは、`quota.json` と同じく、`rate_limit.source` が `none` 以外で、hook を受ける socket の
+// **書くのは、`quota.json` と同じく、`rate_limit.source` が `none` 以外で、`.continuo_state/` の
 // パスが空でないときだけである**（`internal/orchestrator` の `quotaPath` と同じ条件）。
-// **パスは、その socket と同じディレクトリ（実行時ディレクトリ）の `margin-status` である。**
-// 同じ機械で continuo を2つ動かすときは、socket と同じ規則で実行時ディレクトリが分かれるので、
-// 互いのファイルを上書きしない。
+// **パスは `.continuo_state/margin-status` である**（issue #369）。`.continuo_state/` は起動した
+// ディレクトリごとに分かれるので、同じ機械で continuo を2つ動かしても互いのファイルを上書きしない。
 //
 // rateLimit: 設定の `rate_limit`。
-// hookSocketPath: hook を受ける socket の絶対パス。空なら書かない。
+// stateDir: `.continuo_state/` の絶対パス（internal/instance の Paths.StateDir）。空なら書かない。
 // 戻り値: 書くならそのパス。書かないなら空文字。
-func Path(rateLimit config.RateLimitConfig, hookSocketPath string) string {
-	if rateLimit.Source == ratelimit.SourceNone || hookSocketPath == "" {
+func Path(rateLimit config.RateLimitConfig, stateDir string) string {
+	if rateLimit.Source == ratelimit.SourceNone || stateDir == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(hookSocketPath), FileName)
+	return filepath.Join(stateDir, FileName)
 }
 
 // ShellQuote は、パスを単引用符で囲んだシェルの1語にするときの中身を返す（囲みの引用符は含めない）。

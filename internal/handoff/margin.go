@@ -60,7 +60,7 @@ type Destination int
 const (
 	// DestNone は、行き先の表に当たらないことを表す（マージンを切った期間も、動けない期間も無い）。
 	DestNone Destination = iota
-	// DestBlocked は、Status を `failure_state` へ動かすことを表す（担当者は残す）。
+	// DestBlocked は、Status を `failure_state` へ動かすことを表す（担当continuo の値は残す）。
 	DestBlocked
 	// DestAwait は、走っている run に「行き先を待つ」印を立て、担当を外すかを巡回の手放しに任せることを表す。
 	//

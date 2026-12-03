@@ -22,7 +22,7 @@ import (
 const (
 	// TempKeep は、書きかけの一時のファイルとディレクトリを消さずに残す時間である。
 	//
-	// **別の continuo（`--id` の違うもの）が同じ実行時ディレクトリへ書いている最中のものを消さない。**
+	// **同じ `.continuo_state/` へ別のプロセス（同じ版の別の起動の残り）が書いている最中のものを消さない。**
 	// 書き出しは数ミリ秒で終わるので、1時間より古いものは途中で落ちた残りである。
 	TempKeep = time.Hour
 	// OrphanKeep は、古い版を `.orphaned_at` から消さずに残す時間である。
@@ -41,7 +41,7 @@ var installMu sync.Mutex
 // hashName は、版のディレクトリの名前（16進の小文字12桁）に当たる。
 var hashName = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
-// Install は、plugin を `<runtimeDir>/plugins/<12桁>/continuo-agent-procedures/` へ書き出す。
+// Install は、plugin を `<stateDir>/plugins/<12桁>/continuo-agent-procedures/` へ書き出す。
 //
 // **Claude Code を起動する前に毎回呼ぶ。**次の順に行う。
 //
@@ -56,22 +56,22 @@ var hashName = regexp.MustCompile(`^[0-9a-f]{12}$`)
 // **ディレクトリごとの差し替えはしない。**中身のあるディレクトリへの rename は macOS で
 // `Directory not empty` で失敗し、消してから置くと、走っている run から見てディレクトリが消える瞬間ができる。
 //
-// runtimeDir: 実行時ディレクトリの絶対パス。
+// stateDir: `.continuo_state/` の絶対パス。
 // now: いまの時刻（一時ファイルの新しさを判定する）。
 // 戻り値の1つ目: `--plugin-dir` に渡す plugin のディレクトリ。
 // 戻り値の2つ目: 書き出せなかった理由。
-func Install(runtimeDir string, now time.Time) (string, error) {
+func Install(stateDir string, now time.Time) (string, error) {
 	installMu.Lock()
 	defer installMu.Unlock()
-	if !filepath.IsAbs(runtimeDir) {
-		return "", i18n.Errorf(i18n.KeyAgentPluginNotAbs, runtimeDir)
+	if !filepath.IsAbs(stateDir) {
+		return "", i18n.Errorf(i18n.KeyAgentPluginNotAbs, stateDir)
 	}
-	root := filepath.Join(runtimeDir, PluginsDirName)
+	root := filepath.Join(stateDir, PluginsDirName)
 	if err := os.MkdirAll(root, dirPerm); err != nil {
 		return "", i18n.Errorf(i18n.KeyAgentPluginMkdirFailed, root, err)
 	}
-	vdir := VersionDir(runtimeDir, hash)
-	pdir := PluginDir(runtimeDir)
+	vdir := VersionDir(stateDir, hash)
+	pdir := PluginDir(stateDir)
 
 	info, err := os.Lstat(vdir)
 	switch {
@@ -104,7 +104,7 @@ func Install(runtimeDir string, now time.Time) (string, error) {
 
 // installFresh は、初めての版を一時の場所へ書き切ってから rename で置く。
 //
-// root: `<runtimeDir>/plugins`。
+// root: `<stateDir>/plugins`。
 // vdir: 版のディレクトリ。
 // pdir: plugin のディレクトリ（中身の置き換える語に埋めるパス）。
 // 戻り値: 置けなかった理由。**別の書き手が先に置いていたときは nil である。**
@@ -350,13 +350,13 @@ func sameContent(p string, want []byte) bool {
 //
 // **12桁の16進でない名前のものには触らない。**continuo が作ったと言い切れないためである。
 //
-// runtimeDir: 実行時ディレクトリの絶対パス。
+// stateDir: `.continuo_state/` の絶対パス。
 // now: いまの時刻。
 // 戻り値: 片付けられなかったものの理由（まとめたもの）。**片付けは run を止めない**ので、呼び出し側は警告に出す。
-func Cleanup(runtimeDir string, now time.Time) error {
+func Cleanup(stateDir string, now time.Time) error {
 	installMu.Lock()
 	defer installMu.Unlock()
-	root := filepath.Join(runtimeDir, PluginsDirName)
+	root := filepath.Join(stateDir, PluginsDirName)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -404,7 +404,7 @@ func Cleanup(runtimeDir string, now time.Time) error {
 			continue
 		}
 		if !promptsRead {
-			prompts, err = systemPrompts(runtimeDir)
+			prompts, err = systemPrompts(stateDir)
 			if err != nil {
 				// **どの版が使われているかを確かめられない。**消さない。
 				errs = append(errs, err)
@@ -456,13 +456,13 @@ func readOrphanedAt(p string) (time.Time, bool, error) {
 // **system-prompt.md は worktree の片付けで消える**ので、direct chat のように14日より長く生きる
 // pane の版も、その issue の system-prompt.md が残っているあいだは消さない。
 //
-// runtimeDir: 実行時ディレクトリ。
+// stateDir: `.continuo_state/`。
 // 戻り値の1つ目: 中身の並び。
 // 戻り値の2つ目: 読めないファイルがあった理由（そのときは何も消さない）。
-func systemPrompts(runtimeDir string) ([]string, error) {
-	paths, err := filepath.Glob(filepath.Join(runtimeDir, hookserver.IssuesDirName, "*", SystemPromptFileName))
+func systemPrompts(stateDir string) ([]string, error) {
+	paths, err := filepath.Glob(filepath.Join(stateDir, hookserver.IssuesDirName, "*", SystemPromptFileName))
 	if err != nil {
-		return nil, i18n.Errorf(i18n.KeyAgentPluginSystemPromptReadFailed, filepath.Join(runtimeDir, hookserver.IssuesDirName), err)
+		return nil, i18n.Errorf(i18n.KeyAgentPluginSystemPromptReadFailed, filepath.Join(stateDir, hookserver.IssuesDirName), err)
 	}
 	sort.Strings(paths)
 	out := make([]string, 0, len(paths))

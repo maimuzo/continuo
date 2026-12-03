@@ -1,12 +1,12 @@
 // Package agentplugin は、continuo が起動した Claude Code に渡す plugin
-// `continuo-agent-procedures` を実行時ディレクトリへ書き出し、古い版を片付ける（issue #288）。
+// `continuo-agent-procedures` を `.continuo_state/` へ書き出し、古い版を片付ける（issue #288）。
 //
 // **置き場所は次のとおりである。**
 //
-//	<実行時ディレクトリ>/plugins/<12桁>/continuo-agent-procedures/   ← --plugin-dir に渡す
-//	<実行時ディレクトリ>/plugins/<12桁>/.orphaned_at                  ← 古い版になった時刻（現役の版には無い）
-//	<実行時ディレクトリ>/plugins/.tmp-<乱数>/                          ← 初めて書き出すときの一時の場所
-//	<実行時ディレクトリ>/issues/<issue>/system-prompt.md              ← その issue のシステムプロンプト
+//	.continuo_state/plugins/<12桁>/continuo-agent-procedures/   ← --plugin-dir に渡す
+//	.continuo_state/plugins/<12桁>/.orphaned_at                  ← 古い版になった時刻（現役の版には無い）
+//	.continuo_state/plugins/.tmp-<乱数>/                          ← 初めて書き出すときの一時の場所
+//	.continuo_state/issues/<issue>/system-prompt.md              ← その issue のシステムプロンプト
 //
 // **12桁は plugin の中身のハッシュである。**中身が変われば置き場所も変わるので、
 // continuo を上げたあとも、前の版で起動した pane の Claude Code は前の版のディレクトリを読み続けられる。
@@ -39,7 +39,7 @@ const (
 
 // 置き場所の名前である。
 const (
-	// PluginsDirName は実行時ディレクトリの下の、plugin の版を並べるディレクトリの名前である。
+	// PluginsDirName は `.continuo_state/` の下の、plugin の版を並べるディレクトリの名前である。
 	PluginsDirName = "plugins"
 	// OrphanedAtName は、古い版になった時刻を書くファイルの名前である。
 	OrphanedAtName = ".orphaned_at"
@@ -159,19 +159,19 @@ func Hash() string { return hash }
 //
 // **ディレクトリを作らない。**作るのは Install である。
 //
-// runtimeDir: 実行時ディレクトリの絶対パス。
-// 戻り値: `<runtimeDir>/plugins/<12桁>/continuo-agent-procedures`。
-func PluginDir(runtimeDir string) string {
-	return filepath.Join(VersionDir(runtimeDir, hash), plugins.AgentProceduresName)
+// stateDir: `.continuo_state/` の絶対パス。
+// 戻り値: `<stateDir>/plugins/<12桁>/continuo-agent-procedures`。
+func PluginDir(stateDir string) string {
+	return filepath.Join(VersionDir(stateDir, hash), plugins.AgentProceduresName)
 }
 
 // VersionDir は、ある版の置き場所を返す。
 //
-// runtimeDir: 実行時ディレクトリの絶対パス。
+// stateDir: `.continuo_state/` の絶対パス。
 // h: 版のハッシュ12桁。
-// 戻り値: `<runtimeDir>/plugins/<h>`。
-func VersionDir(runtimeDir, h string) string {
-	return filepath.Join(runtimeDir, PluginsDirName, h)
+// 戻り値: `<stateDir>/plugins/<h>`。
+func VersionDir(stateDir, h string) string {
+	return filepath.Join(stateDir, PluginsDirName, h)
 }
 
 // SkillPath は、書き出した plugin の中のスキルの SKILL.md のパスを返す。
@@ -202,7 +202,7 @@ func SkillNames() []string {
 // **SKILL.md を `prompt.Build` に通さない。**HTML のコメントを取り除く処理に、終わりの印を消されないためである。
 //
 // **plugin のディレクトリは、中の単引用符を `'\”` に置き換えて埋める。**スキルはこの語を
-// `sh 'CONTINUO_PLUGIN_DIR/…'` の形で単引用符の中にだけ書くので、実行時ディレクトリに単引用符が入っていると、
+// `sh 'CONTINUO_PLUGIN_DIR/…'` の形で単引用符の中にだけ書くので、`.continuo_state/` のパスに単引用符が入っていると、
 // そこで引用が切れて scripts を叩けない（マージンのパスの `marginstatus.ShellQuote` と同じ形。
 // あちらは config を import するので、ここでは同じ1行を書く）。
 //

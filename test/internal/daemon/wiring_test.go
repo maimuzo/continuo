@@ -88,7 +88,9 @@ func wiringHome(t *testing.T) string {
 // 戻り値: 実体のパス（symlink を解決済み）。
 func wiringRoot(t *testing.T) string {
 	t.Helper()
-	root, err := os.MkdirTemp("", "cw")
+	// **`/tmp` の下に作る。**socket は `<置き場所>/<ULID>/hooks.sock` になり27バイト伸びたので（issue #369）、
+	// macOS の既定の TMPDIR（`/var/folders/…`）の下では上限を超える。
+	root, err := os.MkdirTemp("/tmp", "cw")
 	if err != nil {
 		t.Fatalf("一時ディレクトリを作れません: %v", err)
 	}
@@ -165,7 +167,7 @@ func TestWaitWithTimeout_期限内に終わらなければ待つのをやめる(
 //
 // 目的: 設計 3-17。`~/.continuo` を作れない環境の運用者に「二重起動」と報告すると、
 // 動いてもいない2つ目の continuo を探しに行かせることになる。
-// 与える情報: ホームディレクトリの実体がファイルである環境。
+// 与える情報: `.continuo_state/continuo.lock` の場所にディレクトリがある環境。
 // 成功条件: 起動の段のエラー（daemon.ErrStartup）で、文言が「ロックファイルを用意できません」
 // であり、**「二重起動」を含まないこと。**
 func TestRun_ロックファイルを開けないときは二重起動と報告しない(t *testing.T) {
@@ -176,18 +178,23 @@ func TestRun_ロックファイルを開けないときは二重起動と報告�
 	}
 	path := writeWiringWorkflow(t, root, "", "")
 
-	// **ホームディレクトリの実体をファイルにする。**`~/.continuo` を作れないので、
-	// 二重起動ではなく「ロックファイルを用意できません」で止まらなければならない。
-	notADir := filepath.Join(root, "home-is-a-file")
-	if err := os.WriteFile(notADir, []byte("not a directory"), 0o600); err != nil {
-		t.Fatalf("ホームディレクトリの代わりのファイルを作れません: %v", err)
+	// **ロックファイルの場所にディレクトリを置く**（issue #369 でロックは `.continuo_state/continuo.lock`）。
+	// 開けないので、二重起動ではなく「ロックファイルを用意できません」で止まらなければならない。
+	paths, err := instance.PathsForConfig(path)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
 	}
-	t.Setenv("HOME", notADir)
+	if err := paths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	if err := os.Mkdir(paths.LockPath(), 0o700); err != nil {
+		t.Fatalf("ロックファイルの場所にディレクトリを置けません: %v", err)
+	}
 
 	t.Setenv(daemon.EnvRuntimeDir, runtimeDir)
 	t.Setenv(daemon.EnvGraphQLEndpoint, "")
 
-	err := daemon.Run(context.Background(), daemon.Options{
+	err = daemon.Run(context.Background(), daemon.Options{
 		ClaudeLookPath: fakeClaudeLookPath,
 		ClaudeVersion:  fakeClaudeVersion,
 		ConfigPath:     path,
@@ -693,28 +700,20 @@ func lineContaining(t *testing.T, logged, want string) string {
 	return ""
 }
 
-// TestRun_ロックはsocketの置き場所ではなくhomeに固定される は、
-// **ロックの置き場所を設定からも環境変数からも切り離した**ことを固定する（設計 3-17）。
+// TestRun_ロックはWORKFLOW_mdの隣のcontinuo_stateに置く は、ロックの置き場所を固定する（issue #369）。
 //
-// 目的: **socket の場所から導いてはならない。**socket の場所は
-// `CONTINUO_RUNTIME_DIR` / `XDG_RUNTIME_DIR` / `TMPDIR` で動くので、そこから導くと、
-// **同じ機械の同じ利用者が、誰も頼んでいないのに別のロックを握る。**
-// 食い違えば `continuo abandon` が「動いていない」と判定し、生きた worktree を消す（3-17c）。
-//
-// 与える情報: `CONTINUO_RUNTIME_DIR` を home の外へ向けた起動（runForStartupLog が設定する）。
-// 成功条件: 獲得したロックが `<HOME>/.continuo/continuo.lock` であり、
-// **socket の実行時ディレクトリを1文字も含まないこと。**
-func TestRun_ロックはsocketの置き場所ではなくhomeに固定される(t *testing.T) {
+// 目的: **ロックは起動したディレクトリの `.continuo_state/continuo.lock` に置く。**
+// socket の置き場所（`CONTINUO_RUNTIME_DIR` などで動く）からも、ホームディレクトリからも導かない。
+// 与える情報: `CONTINUO_RUNTIME_DIR` を別の場所へ向けた起動（runForStartupLog が設定する）。
+// 成功条件: 獲得したロックの行が `.continuo_state/continuo.lock` を指し、socket の置き場所も
+// ホームディレクトリも含まないこと。
+func TestRun_ロックはWORKFLOW_mdの隣のcontinuo_stateに置く(t *testing.T) {
 	logged := runForStartupLog(t, "")
 
-	fixed := filepath.Join(os.Getenv("HOME"), instance.DirName, instance.LockFileName)
 	acquired := lineContaining(t, logged, "二重起動防止のロックを獲得しました")
-	if !strings.Contains(acquired, fixed) {
-		t.Fatalf("固定した場所 %q のロックを取っていない\n%s", fixed, acquired)
+	if !strings.Contains(acquired, filepath.Join(instance.StateDirName, instance.LockFileName)) {
+		t.Fatalf(".continuo_state/continuo.lock を取っていない\n%s", acquired)
 	}
-
-	// **socket の置き場所には作らせない。**同じ行に実行時ディレクトリが出ていたら、
-	// そちらから導いている。
 	rt := os.Getenv(daemon.EnvRuntimeDir)
 	if rt == "" {
 		t.Fatal("実行時ディレクトリが設定されていない（この試験は socket と分かれていることを見る）")
@@ -722,18 +721,19 @@ func TestRun_ロックはsocketの置き場所ではなくhomeに固定される
 	if strings.Contains(acquired, rt) {
 		t.Fatalf("socket の置き場所 %q からロックを導いている\n%s", rt, acquired)
 	}
+	if strings.Contains(acquired, os.Getenv("HOME")) {
+		t.Fatalf("ホームディレクトリの下のロックを取っている\n%s", acquired)
+	}
 }
 
-// TestRun_idを付けるとロックが名前ごとに分かれる は、`--id` の結線を固定する。
+// TestRun_同じディレクトリの二重起動は止め古いホームのロックは見ない は、二重起動防止の結線を固定する（issue #369）。
 //
-// 目的: 設計 3-17b。**`--id` の唯一の役目は、二重起動防止のロックを名前ごとに
-// 分けることである。**CLI から常駐まで結線されていなければ、名前を付けても
-// 既定の1本を取り合う。
-//
-// 与える情報: `--id e2e` と、`~/.continuo/id/e2e/continuo.lock` を先に握った別のプロセス。
-// 成功条件: 起動の段のエラーで、**その名前ごとのロックのパスを指して**二重起動と言うこと。
-// **既定の `~/.continuo/continuo.lock` は空いたままであること**（そちらを見ていない証拠）。
-func TestRun_idを付けるとロックが名前ごとに分かれる(t *testing.T) {
+// 目的: 同じ WORKFLOW.md の場所で2本目を起こすと止まること。**旧版の `~/.continuo/continuo.lock` は見ない**
+// （ディレクトリが違えば別の continuo なので、同じ機械で何本でも並べられる）。
+// 与える情報: `.continuo_state/continuo.lock` を先に握った状態での起動と、`~/.continuo/continuo.lock`
+// だけを先に握った状態での起動。
+// 成功条件: 前者は起動の段のエラーでそのロックのパスを指して二重起動と言い、後者は二重起動と言わないこと。
+func TestRun_同じディレクトリの二重起動は止め古いホームのロックは見ない(t *testing.T) {
 	root := wiringRoot(t)
 	home := wiringHome(t)
 	runtimeDir := filepath.Join(root, "rt")
@@ -741,52 +741,55 @@ func TestRun_idを付けるとロックが名前ごとに分かれる(t *testing
 		t.Fatalf("実行時ディレクトリを作れません: %v", err)
 	}
 	path := writeWiringWorkflow(t, root, "", "")
-
 	t.Setenv(daemon.EnvRuntimeDir, runtimeDir)
 	t.Setenv(daemon.EnvGraphQLEndpoint, "")
 
-	// **1本目の代わりに、名前ごとのロックを先に握る。**
-	idLock := filepath.Join(home, instance.DirName, instance.IDDirName, "e2e", instance.LockFileName)
-	if err := os.MkdirAll(filepath.Dir(idLock), 0o700); err != nil {
-		t.Fatalf("名前ごとのロックの置き場所を作れません: %v", err)
+	run := func() error {
+		return daemon.Run(context.Background(), daemon.Options{
+			ClaudeLookPath:      fakeClaudeLookPath,
+			ClaudeVersion:       fakeClaudeVersion,
+			ConfigPath:          path,
+			Logger:              slog.New(slog.DiscardHandler),
+			StartupCheckTimeout: 200 * time.Millisecond,
+		})
 	}
-	held, err := lock.Acquire(idLock)
+
+	// **旧版のロックだけを握っても、止まらない**（どこか別の段で止まるが、二重起動とは言わない）。
+	oldLock := filepath.Join(home, ".continuo", "continuo.lock")
+	if err := os.MkdirAll(filepath.Dir(oldLock), 0o700); err != nil {
+		t.Fatalf("旧版のロックの置き場所を作れません: %v", err)
+	}
+	oldHeld, err := lock.Acquire(oldLock)
 	if err != nil {
-		t.Fatalf("名前ごとのロックを先に握れません: %v", err)
+		t.Fatalf("旧版のロックを先に握れません: %v", err)
+	}
+	t.Cleanup(func() { _ = oldHeld.Release() })
+	if err := run(); err != nil && strings.Contains(err.Error(), "二重起動") {
+		t.Fatalf("旧版の ~/.continuo/continuo.lock を見ている: %v", err)
+	}
+
+	paths, err := instance.PathsForConfig(path)
+	if err != nil {
+		t.Fatalf("置き場所を決められません: %v", err)
+	}
+	if err := paths.EnsureStateDir(); err != nil {
+		t.Fatalf(".continuo_state/ を作れません: %v", err)
+	}
+	held, err := lock.Acquire(paths.LockPath())
+	if err != nil {
+		t.Fatalf("ロックを先に握れません: %v", err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
 
-	inst, err := instance.Resolve("e2e")
-	if err != nil {
-		t.Fatalf("--id から置き場所を決められない: %v", err)
-	}
-
-	err = daemon.Run(context.Background(), daemon.Options{
-		ClaudeLookPath: fakeClaudeLookPath,
-		ClaudeVersion:  fakeClaudeVersion,
-		ConfigPath:     path,
-		Logger:         slog.New(slog.DiscardHandler),
-		Instance:       &inst,
-	})
-
+	err = run()
 	if err == nil {
-		t.Fatal("同じ名前のロックを握られているのに起動できてしまった")
+		t.Fatal("同じディレクトリのロックを握られているのに起動できてしまった")
 	}
 	if !errors.Is(err, daemon.ErrStartup) {
 		t.Fatalf("起動の段の失敗として印が付いていない: %v", err)
 	}
-	if !strings.Contains(err.Error(), idLock) {
-		t.Fatalf("名前ごとのロックを見ていない: %v", err)
-	}
-	if !strings.Contains(err.Error(), "二重起動") {
-		t.Fatalf("二重起動として報告していない: %v", err)
-	}
-
-	// **既定のロックは空いたままでなければならない。**`--id` を付けたのに
-	// そちらを掴んでいたら、2本目は1本目と同じ鍵を取り合うことになる。
-	defaultLock := filepath.Join(home, instance.DirName, instance.LockFileName)
-	if _, statErr := os.Stat(defaultLock); statErr == nil {
-		t.Fatalf("--id を付けたのに既定のロック %q を作っている", defaultLock)
+	if !strings.Contains(err.Error(), paths.LockPath()) || !strings.Contains(err.Error(), "二重起動") {
+		t.Fatalf("そのロックを指して二重起動と言っていない: %v", err)
 	}
 }
 

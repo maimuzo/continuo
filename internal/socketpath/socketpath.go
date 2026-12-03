@@ -4,14 +4,21 @@
 // 設定例にあった `/run/continuo/hooks.sock` は macOS では起動できない（`/run` が
 // 存在せず、ルートが読み取り専用なので作ることもできない）。そこでここでは
 // 実測にもとづく探索順で置き場所を決め、Unix domain socket のパス長の上限も検査する。
+//
+// **socket は `<置き場所>/<ULID>/` の下に置く**（issue #369）。ULID は continuo 1つごとに
+// `.continuo_state/state.json` に決まる識別子で、`internal/instance` が持つ。同じ機械で
+// continuo を2つ動かしても、socket が重ならない。
 package socketpath
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"syscall"
 
 	"github.com/maimuzo/continuo/internal/i18n"
 )
@@ -40,14 +47,14 @@ const StatuslineSocketFileName = "sl.sock"
 //     あるので必須にはしない。**設定されていても、そのディレクトリが実在しなければ使わない** —
 //     `/run/user/<uid>` を作るのは systemd であり、アプリが作ってよい場所ではない）
 //  3. macOS なら $TMPDIR/continuo（既にユーザー専用で drwx------）
-//  4. どれも無ければ ~/.continuo/run
+//  4. どれも無ければ /tmp/continuo-<uid>（TmpFallbackDir。issue #369 で ~/.continuo/run から替えた。
+//     `~/.continuo` を使わないため。作るときと既にあるときの検査は Prepare が行う）
 //
 // envRuntimeDir: 環境変数 CONTINUO_RUNTIME_DIR の値をそのまま渡す。空文字なら未指定として扱う。
 // 戻り値: 決定したディレクトリの絶対パス。ここではまだディレクトリを作らない
 // （作成は EnsureDir が担当する）。次のいずれかの場合にエラーを返す。
 //   - 環境変数から得た値が絶対パスでない（起動したディレクトリによって socket の場所が
 //     変わってしまい、身元ファイルに書いたパスとの一致検査が成立しないため）
-//   - os.UserHomeDir が失敗した（既定4 に落ちたときだけ起きうる）
 func RuntimeDir(envRuntimeDir string) (string, error) {
 	if envRuntimeDir != "" {
 		if err := checkAbs(envRuntimeDir, i18n.T(i18n.KeySocketpathSourceEnvRuntimeDir)); err != nil {
@@ -69,7 +76,7 @@ func RuntimeDir(envRuntimeDir string) (string, error) {
 		//
 		//	mkdir /run/user/1000: permission denied
 		//
-		// **無ければ次の候補（~/.continuo/run）へ落とす。**
+		// **無ければ次の候補へ落とす。**
 		if fi, err := os.Stat(xdg); err == nil && fi.IsDir() {
 			return filepath.Join(xdg, "continuo"), nil
 		}
@@ -90,14 +97,23 @@ func RuntimeDir(envRuntimeDir string) (string, error) {
 		}
 	}
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", i18n.Errorf(i18n.KeySocketpathRuntimeDirHomeDirFailed, err)
-	}
-	return filepath.Join(home, ".continuo", "run"), nil
+	return TmpFallbackDir(), nil
 }
 
-// Prepare は、hook を受ける socket を実際に使える状態にして、そのパスを返す。
+// TmpFallbackDir は、探索順の最後の候補 `/tmp/continuo-<uid>` を返す（issue #369）。
+//
+// **`/tmp` は誰でも書ける場所である。**別の利用者が先に同じ名前のディレクトリや symlink を
+// 置いておけば、socket をそこへ作らせられる。だから Prepare は、ここを使うときだけ、
+// 既にあるものが symlink でないディレクトリで、持ち主が自分で、権限が 0700 ちょうどかを確かめ、
+// 違えば起動を止める（ensureTmpBase）。
+//
+// 戻り値: `/tmp/continuo-<uid>` の絶対パス。
+func TmpFallbackDir() string {
+	return filepath.Join("/tmp", fmt.Sprintf("continuo-%d", os.Getuid()))
+}
+
+// Prepare は、continuo 1つぶんの socket の置き場所 `<置き場所>/<ULID>/` を実際に使える状態にして、
+// そのディレクトリと hook を受ける socket のパスを返す（issue #369）。
 //
 // **「決める」「用意する」「長さを確かめる」を1つの入口にまとめたものである。**
 //
@@ -110,20 +126,81 @@ func RuntimeDir(envRuntimeDir string) (string, error) {
 // 通用するかを、必ず誰かが確かめることになる。
 //
 // envRuntimeDir: 環境変数 CONTINUO_RUNTIME_DIR の値。空文字なら未指定として扱う。
-// explicitListen: front matter の claude.hook_bridge.listen。空文字なら既定を使う。
-// 戻り値: 実際に listen できる socket の絶対パスと、失敗したときのエラー。
-// **ディレクトリは作られている**（socket そのものはまだ作らない）。
-func Prepare(envRuntimeDir string, explicitListen *string) (string, error) {
-	// **明示されていれば、その置き場所の親を用意する。**
-	// 明示されていなければ、探索順で決めた置き場所を用意する。
-	sock, err := ResolveHookSocketPath(explicitListen, envRuntimeDir)
+// ulid: その continuo の ULID（`internal/instance` が決めたもの）。空や `/` を含む値は誤り。
+// 戻り値の1つ目: `<置き場所>/<ULID>` の絶対パス（**作られている**。0700）。
+// 戻り値の2つ目: その下の hook を受ける socket の絶対パス（socket そのものはまだ作らない）。
+// 戻り値の3つ目: 置き場所を決められない・用意できない・パスが長すぎるときのエラー。
+func Prepare(envRuntimeDir, ulid string) (string, string, error) {
+	if ulid == "" || strings.ContainsAny(ulid, "/\x00") || ulid == "." || ulid == ".." {
+		return "", "", i18n.Errorf(i18n.KeySocketpathPrepareInvalidULID, ulid)
+	}
+	base, err := RuntimeDir(envRuntimeDir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if err := EnsureDir(filepath.Dir(sock)); err != nil {
-		return "", err
+	dir := filepath.Join(base, ulid)
+	// **長さは作る前に確かめる。**長すぎると分かっているディレクトリを作り残さない。
+	sock, err := Resolve(dir)
+	if err != nil {
+		// **直し方は CONTINUO_RUNTIME_DIR しかない**（ULID の段は縮められない）ので、それを案内する。
+		return "", "", i18n.Errorf(i18n.KeySocketpathPrepareTooLong, err)
 	}
-	return sock, nil
+	// **置き場所そのものも確かめる**（issue #369 実装レビュー3周目）。前の版は socket をこの置き場所の直下に置き、
+	// EnsureDir で symlink でないか・group / other に開いていないかを確かめていた。`<ULID>/` の段を足したあとも
+	// 同じ強さを保つ。確かめないと、誰でも書ける置き場所（例: 0777 の CONTINUO_RUNTIME_DIR）で、
+	// 別の利用者が `<ULID>/` を先に作って hooks.sock を listen できる。
+	if base == TmpFallbackDir() {
+		if err := ensureTmpBase(base); err != nil {
+			return "", "", err
+		}
+	} else if err := EnsureDir(base); err != nil {
+		return "", "", err
+	}
+	if err := EnsureDir(dir); err != nil {
+		return "", "", err
+	}
+	return dir, sock, nil
+}
+
+// ensureTmpBase は `/tmp/continuo-<uid>` を用意する（issue #369）。
+//
+// **無ければ 0700 で作る。**既にあれば、`os.Lstat` で（symlink を辿らずに）次の3つを確かめ、
+// 1つでも違えば起動を止める。**権限も持ち主も書き換えない**（自分が作っていないものに手を触れない）。
+//
+//   - symlink でないディレクトリである（symlink なら、辿った先へ socket が落ちる）
+//   - 持ち主が自分である（別の利用者が先に作った置き場所へ socket を作らない）
+//   - 権限が 0700 ちょうどである
+//
+// dir: `TmpFallbackDir()` の値。
+// 戻り値: 作れない・確かめが通らないときのエラー。
+func ensureTmpBase(dir string) error {
+	switch err := os.Mkdir(dir, 0o700); {
+	case err == nil:
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return i18n.Errorf(i18n.KeySocketpathEnsureDirChmodFailed, dir, err)
+		}
+		return nil
+	case errors.Is(err, fs.ErrExist):
+	default:
+		return i18n.Errorf(i18n.KeySocketpathEnsureDirMkdirFailed, dir, err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return i18n.Errorf(i18n.KeySocketpathCheckExistingDirLstatFailed, dir, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return i18n.Errorf(i18n.KeySocketpathCheckExistingDirSymlink, dir)
+	}
+	if !info.IsDir() {
+		return i18n.Errorf(i18n.KeySocketpathCheckExistingDirNotADirectory, dir)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return i18n.Errorf(i18n.KeySocketpathTmpBaseNotOwned, dir, st.Uid, os.Getuid())
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		return i18n.Errorf(i18n.KeySocketpathTmpBasePermNot0700, dir, perm)
+	}
+	return nil
 }
 
 // checkAbs は socket の置き場所として渡されたパスが絶対パスかどうかを検査する。
@@ -151,7 +228,7 @@ func checkPathLen(path string) error {
 }
 
 // Resolve は dir の下に置く hook socket の絶対パスを組み立て、パス長を検査する。
-// dir: RuntimeDir が返したディレクトリ（またはそれに準じるディレクトリ）。
+// dir: `<置き場所>/<ULID>`（Prepare が返したもの、またはそれに準じるディレクトリ）。
 // 戻り値: <dir>/hooks.sock の絶対パス。MaxPathLen バイトを超える場合はエラーを返す。
 func Resolve(dir string) (string, error) {
 	p := filepath.Join(dir, HookSocketFileName)
@@ -164,7 +241,7 @@ func Resolve(dir string) (string, error) {
 // ResolveStatusline は dir の下に置く使用率の socket（sl.sock）の絶対パスを組み立て、
 // パス長を検査する（issue #284）。
 //
-// dir: 実行時ディレクトリ（hook の socket を置いているディレクトリ）。
+// dir: hook の socket を置いているディレクトリ（`<置き場所>/<ULID>`。Prepare が返したもの）。
 // 戻り値: <dir>/sl.sock の絶対パス。MaxPathLen バイトを超える場合はエラーを返す。
 func ResolveStatusline(dir string) (string, error) {
 	p := filepath.Join(dir, StatuslineSocketFileName)
@@ -174,42 +251,12 @@ func ResolveStatusline(dir string) (string, error) {
 	return p, nil
 }
 
-// ResolveHookSocketPath は、front matter の claude.hook_bridge.listen（展開済み）と
-// 環境変数 CONTINUO_RUNTIME_DIR から、hook を受ける socket の絶対パスを1つに決める。
-//
-// explicitListen: front matter の claude.hook_bridge.listen（5-5 の展開を通した後の値）。
-// nil または空文字なら未指定として扱い、3-23 の探索順に従う。
-// envRuntimeDir: 環境変数 CONTINUO_RUNTIME_DIR の値。RuntimeDir にそのまま渡す。
-// 戻り値: 絶対パス。次のいずれかの場合はエラーを返す。
-//   - explicitListen が絶対パスでない（設定の読み込み時にも検査しているが、この関数を
-//     直接使う経路のために、ここでも同じ条件を検査する）
-//   - いずれの経路でもパス長が MaxPathLen を超える
-func ResolveHookSocketPath(explicitListen *string, envRuntimeDir string) (string, error) {
-	if explicitListen != nil && *explicitListen != "" {
-		p := *explicitListen
-		if err := checkAbs(p, i18n.T(i18n.KeySocketpathSourceConfigListen)); err != nil {
-			return "", err
-		}
-		if err := checkPathLen(p); err != nil {
-			return "", err
-		}
-		return p, nil
-	}
-
-	dir, err := RuntimeDir(envRuntimeDir)
-	if err != nil {
-		return "", err
-	}
-	return Resolve(dir)
-}
-
 // EnsureDir は socket を置くディレクトリを用意する。
 //
 // **権限を書き換えるのは continuo 自身が作ったディレクトリだけである。**
 // 既にあるディレクトリは検査するだけで、権限に手を触れない。
-// claude.hook_bridge.listen に `~/hooks.sock` のような値を書くと、ここへ渡るのは
-// ホームディレクトリそのものになる。無条件に 0700 へ落とすと、利用者のホームの権限を
-// 黙って壊してしまうためである。
+// `CONTINUO_RUNTIME_DIR` に利用者が既に持っているディレクトリを向けたとき、
+// 無条件に 0700 へ落とすと、その権限を黙って壊してしまうためである。
 //
 // 自分で作った場合は umask で削られた分を打ち消すために 0700 へ設定し直す
 // （設計 3-23。「Go が作る socket の権限は umask 次第で、既定の環境では 0755

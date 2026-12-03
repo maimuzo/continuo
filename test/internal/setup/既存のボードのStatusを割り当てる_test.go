@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "8d589fc83c8eb1ce6e5f20c0184ac0229dfc87928b48f183b4273b070eb02f1e", "SOURCE": "docs/spec/usecases/particular_case/既存のボードのStatusを割り当てる.cfg.json"}
+// {"RUCM-CFG-SHA256": "a3c3f3983cb1f6019726f684cc7c8c2ce2e4dff737d02aa24bfd45a4c93205d9", "SOURCE": "docs/spec/usecases/particular_case/既存のボードのStatusを割り当てる.cfg.json"}
 //
 // **ユースケース記述「既存のボードのStatusを割り当てる」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -114,7 +114,7 @@ func Test_既存のボードのStatusを割り当てる_P007_同じ選択肢を2
 // 目的: 番号 0 が入ったら打ち切ることを確認する（代替フロー「該当する選択肢が無い」）。
 // 与える情報: 着手待ちに 2 を入れたあと、作業中に 0 を入れる。
 // 成功条件: setup.ErrNoSuitableOption を返し、割り当てが1つも返らないこと。
-// 画面には GitHub の画面から足す手順と、API で足すと Status が全部消える警告が出ていること。
+// 画面には GitHub の画面から足す手順と、API で id を添えずに足すと Status の値が消える警告が出ていること。
 func Test_既存のボードのStatusを割り当てる_P013_番号0が入ったら打ち切る(t *testing.T) {
 	a, err, out := runAssign(t, boardOptions, []string{"2", "0"})
 	if !errors.Is(err, setup.ErrNoSuitableOption) {
@@ -127,8 +127,8 @@ func Test_既存のボードのStatusを割り当てる_P013_番号0が入った
 	if !strings.Contains(out, "GitHub の画面でカンバンを開き") {
 		t.Errorf("選択肢を GitHub の画面から足す手順が出ていない:\n%s", out)
 	}
-	if !strings.Contains(out, "設定済みの Status が全部消えます") {
-		t.Errorf("API で足すと Status が全部消える警告が出ていない:\n%s", out)
+	if !strings.Contains(out, "設定済みの Status の値が消えます") {
+		t.Errorf("API で id を添えずに足すと Status の値が消える警告が出ていない:\n%s", out)
 	}
 }
 
@@ -171,8 +171,8 @@ func Test_既存のボードのStatusを割り当てる_P020_選択肢が5個未
 	if !strings.Contains(out, "GitHub の画面でカンバンを開き") {
 		t.Errorf("選択肢を足す手順が出ていない:\n%s", out)
 	}
-	if !strings.Contains(out, "設定済みの Status が全部消えます") {
-		t.Errorf("API で足すと Status が全部消える警告が出ていない:\n%s", out)
+	if !strings.Contains(out, "設定済みの Status の値が消えます") {
+		t.Errorf("API で id を添えずに足すと Status の値が消える警告が出ていない:\n%s", out)
 	}
 }
 

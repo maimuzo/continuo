@@ -177,8 +177,8 @@ func TestWorkspaceRename_labelが空でも送る(t *testing.T) {
 }
 
 // workspaceCreateSchemaKeys は workspace.create で continuo が送る引数の全集合である
-// （issue #284。実測: 2026-09-25、herdr 0.9.1）。
-var workspaceCreateSchemaKeys = []string{"cwd", "label", "focus"}
+// （issue #284。実測: 2026-09-25、herdr 0.9.1）。env は issue #369 で足した（2026-12-03 に herdr 0.9.1 の schema で確かめた）。
+var workspaceCreateSchemaKeys = []string{"cwd", "label", "focus", "env"}
 
 // 目的: workspace.create が cwd・label・focus を送り、応答から workspace の ID と
 // root の pane の ID を読むことを確認する（issue #284。statusline取得の workspace を作る経路）。
@@ -241,10 +241,25 @@ func TestWorkspaceCreate_cwdとlabelとfocusを送りroot_paneのIDを読む(t *
 	if got != false {
 		t.Fatalf("focus が偽として送られていない: got %v", got)
 	}
-	if len(params) != len(workspaceCreateSchemaKeys) {
+	// **env を渡さないときは送らない**（claude.config_dir を書かない利用者の引数を変えない。issue #369）。
+	if len(params) != 3 {
 		t.Fatalf("workspace.create の引数が cwd・label・focus の3つになっていない: %v", params)
 	}
 	assertSchemaKeys(t, params, herdr.MethodWorkspaceCreate, workspaceCreateSchemaKeys)
+}
+
+// 目的: statusline取得の label に ULID を足す関数が、`continuo statusline fetch <ULID>` を返し、ULID が空なら
+// 固定の文字列のままにすることを確かめる（issue #369。閉じ残しの片付けが自分の label だけを見るため）。
+// 与える情報: ULID と空文字。
+// 成功条件: 前者は `continuo statusline fetch 01JF3Z8Q4W5N6P7R8S9T0V1X2Y`、後者は StatuslineFetchLabel であること。
+func TestStatuslineFetchLabelFor_ULIDを後ろに足す(t *testing.T) {
+	const ulid = "01JF3Z8Q4W5N6P7R8S9T0V1X2Y"
+	if got := herdr.StatuslineFetchLabelFor(ulid); got != "continuo statusline fetch "+ulid {
+		t.Fatalf("StatuslineFetchLabelFor(%q) = %q", ulid, got)
+	}
+	if got := herdr.StatuslineFetchLabelFor(""); got != herdr.StatuslineFetchLabel {
+		t.Fatalf("StatuslineFetchLabelFor(\"\") = %q, want %q", got, herdr.StatuslineFetchLabel)
+	}
 }
 
 // 目的: statusline取得の workspace に貼る label が、閉じ残しの片付けで照合する値と同じ

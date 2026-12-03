@@ -15,6 +15,7 @@ import (
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/doctor"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 )
 
 // wantLabels は出力に出る見出し語のキーである（設計 3-32。**この語と順序で固定する**）。
@@ -697,6 +698,44 @@ func TestDoctor_身元を確かめられないworktreeがあれば落とす(t *t
 	}
 }
 
+// 目的: 起動済みのディレクトリでは、doctor が ULID の段（`<workspace.root>/<ULID>/`）の下の壊れた worktree を見つけ、
+// 段がまだ無ければ何も作らないことを確かめる（issue #369 実装レビュー1周目 MEDIUM）。
+//
+// 与える情報: state.json を作った起動したディレクトリ。1回目は ULID の段が無い状態、2回目は段の4階層目に身元ファイルを読めない worktree を置いた状態。
+// 成功条件: 1回目は `worktree の場所` が `✓` で ULID の段が作られないこと。2回目は `✗` で、その worktree が消えないこと。
+func TestDoctor_起動済みならULIDの段の下を見て何も作らない(t *testing.T) {
+	fx := newFixture(t)
+	fx.StartState(t)
+	paths, err := instance.PathsForConfig(fx.WorkflowPath)
+	if err != nil {
+		t.Fatalf("PathsForConfig: %v", err)
+	}
+	st, err := instance.ReadState(paths)
+	if err != nil {
+		t.Fatalf("ReadState: %v", err)
+	}
+	ulidRoot := filepath.Join(fx.Root, "wt", st.ContinuoID)
+
+	report := fx.Run(t)
+	assertSymbol(t, report, doctor.LabelWorkspaceRoot, doctor.SymbolOK)
+	if _, err := os.Stat(ulidRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("doctor が ULID の段を作った: %v", err)
+	}
+
+	broken := filepath.Join(ulidRoot, "github.com", "octocat", "hello-world", "continuo-octocat-hello-world-188")
+	if err := os.MkdirAll(broken, 0o700); err != nil {
+		t.Fatalf("壊れた worktree を作れません: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, ".continuo.json"), []byte("{壊れている"), 0o600); err != nil {
+		t.Fatalf("壊れた身元ファイルを書けません: %v", err)
+	}
+	report = fx.Run(t)
+	assertSymbol(t, report, doctor.LabelWorkspaceRoot, doctor.SymbolMissing)
+	if _, err := os.Stat(broken); err != nil {
+		t.Fatalf("doctor が壊れた worktree を消してしまった: %v", err)
+	}
+}
+
 // 目的: claude の版が下限より古ければ `claude` の行が `✗` になり、上げ方が出ることを確かめる（issue #288）。
 //
 // **古い版では、常駐は起動しない。**doctor が黙っていると、利用者は起動してから初めて知る。
@@ -737,4 +776,118 @@ func TestDoctor_claudeの版を読めなければ注意だけ添える(t *testin
 	if !strings.Contains(strings.Join(res.Notes, "\n"), "2.1.304") {
 		t.Errorf("版を読めなかったことの注意が出ていない: %+v", res)
 	}
+}
+
+// 目的: 起動が止まる `.continuo_state/` を、doctor が `✗` で知らせることを確かめる（issue #369 実装レビュー2周目）。
+//
+// **doctor が `✓` を出したのに起動が止まると、利用者は doctor を信じて起動し、そこで初めて止まる。**
+// 起動と同じ照合（写しの検出・置き場所の形）を doctor も通す。
+//
+// 与える情報: (a) 別のディレクトリで作った state.json を、WORKFLOW.md の隣の `.continuo_state/` へ写したもの。
+// (b) `.continuo_state` を別のディレクトリへのシンボリックリンクにしたもの。(c) 壊れた state.json。
+// (d) 中へ書けない `.continuo_state/`。(e) `.continuo_state/` を作れない起動したディレクトリ。
+// 成功条件: どれも `hook の置き場所` の行が `✗` で、説明に起動を止める旨が出ること。
+func TestDoctor_起動が止まるcontinuo_stateならばつを出す(t *testing.T) {
+	blocked := i18n.T(i18n.KeyDoctorInstanceBlocked, "")
+	t.Run("写した", func(t *testing.T) {
+		fx := newFixture(t)
+		other := t.TempDir()
+		orig, err := instance.PathsFor(other)
+		if err != nil {
+			t.Fatalf("PathsFor: %v", err)
+		}
+		if err := orig.EnsureStateDir(); err != nil {
+			t.Fatalf("EnsureStateDir: %v", err)
+		}
+		if _, err := instance.LoadOrCreateState(orig, filepath.Join(other, "wt"), ".continuo.json"); err != nil {
+			t.Fatalf("LoadOrCreateState: %v", err)
+		}
+		raw, err := os.ReadFile(orig.StatePath())
+		if err != nil {
+			t.Fatalf("state.json を読めません: %v", err)
+		}
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.WriteFile(here.StatePath(), raw, 0o600); err != nil {
+			t.Fatalf("state.json を写せません: %v", err)
+		}
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, blocked) {
+			t.Errorf("起動を止める旨が説明に無い: %q", res.Detail)
+		}
+	})
+	// **壊れた state.json は、常駐の起動が止める**（LoadOrCreateState がそのまま返す。issue #369 実装レビュー3周目）。
+	// 注釈に落として ✓ を出すと、起動だけが落ちる。
+	t.Run("壊れたstate.json", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.WriteFile(here.StatePath(), []byte("{壊れている"), 0o600); err != nil {
+			t.Fatalf("state.json を書けません: %v", err)
+		}
+
+		assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+	})
+	// **`.continuo_state/` を作れない・中へ書けないときも、常駐の起動が止める**（EnsureStateDir と state.json の書き込み。
+	// issue #369 実装レビュー3周目）。doctor は何も作らずに access(2) で見る。
+	t.Run("書けないcontinuo_state", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.Chmod(here.StateDir(), 0o500); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(here.StateDir(), 0o700) })
+
+		assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+	})
+	t.Run("continuo_stateを作れない起動したディレクトリ", func(t *testing.T) {
+		fx := newFixture(t)
+		start := filepath.Dir(fx.WorkflowPath)
+		// **socket の置き場所は先に作っておく**（この fixture では起動したディレクトリの下にあり、
+		// 作れないと socket の側の ✗ と見分けが付かない）。
+		if err := os.MkdirAll(fx.RunDir, 0o700); err != nil {
+			t.Fatalf("socket の置き場所を作れません: %v", err)
+		}
+		if err := os.Chmod(start, 0o500); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(start, 0o700) })
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, ".continuo_state") {
+			t.Errorf("`.continuo_state/` を作れないことが説明に無い: %q", res.Detail)
+		}
+	})
+	t.Run("シンボリックリンク", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.Symlink(t.TempDir(), here.StateDir()); err != nil {
+			t.Fatalf("シンボリックリンクを作れません: %v", err)
+		}
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, blocked) {
+			t.Errorf("起動を止める旨が説明に無い: %q", res.Detail)
+		}
+	})
 }

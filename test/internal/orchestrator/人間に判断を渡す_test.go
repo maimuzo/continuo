@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "d2082dc5fed2ac7554cc675cd56d0906bf53d9400ea737f298622750e01ec5db", "SOURCE": "docs/spec/usecases/particular_case/人間に判断を渡す.cfg.json"}
+// {"RUCM-CFG-SHA256": "2f1289c6814799c88c551dc118bc0db6a249bd84dae2a0300da5d272862a55d6", "SOURCE": "docs/spec/usecases/particular_case/人間に判断を渡す.cfg.json"}
 //
 // **ユースケース記述「人間に判断を渡す」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

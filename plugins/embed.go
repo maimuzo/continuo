@@ -2,7 +2,7 @@
 //
 // **埋め込むのは `continuo-agent-procedures` だけである。**continuo が起動した Claude Code が、
 // フローチャートの段ごとに読む手順（スキル）の置き場である。continuo は Claude Code を起動する前に毎回、
-// この中身を実行時ディレクトリへ書き出し、`--plugin-dir` で渡す（`internal/agentplugin`）。
+// この中身を起動したディレクトリの `.continuo_state/plugins/` へ書き出し、`--plugin-dir` で渡す（`internal/agentplugin`）。
 //
 // **`continuo-issue-comments` は埋め込まない。**人間が自分で起動した Claude Code のための plugin で、
 // 利用者が marketplace から入れるものである。continuo の run では使わない。

@@ -18,6 +18,8 @@ import (
 type CommentView struct {
 	// Author はコメントを書いたアカウントのログイン名である。取れなければ空文字。
 	Author string
+	// URL はコメントの URL である（投稿者の立場を REST で確かめるときに、ID を取り出す）。
+	URL string
 	// Body はコメント本文である。**印を剥がさず、そのまま渡すこと。**
 	Body string
 	// CreatedAt は GitHub がそのコメントに付けた作成時刻である。
@@ -31,7 +33,7 @@ type CommentView struct {
 	// **本文を編集しても CreatedAt は動かない**ので、これが無いと
 	// **書き続けている機械の持ち回りの期限が1秒も進まない。**
 	//
-	// **これを見るのは `lastProgressOf` だけである。**
+	// **これを見るのは `AssessHold`（生きた hold の期限の時計）だけである。**
 	UpdatedAt time.Time
 }
 
@@ -49,51 +51,49 @@ func (c CommentView) LastTouched() time.Time {
 	return c.CreatedAt
 }
 
-// Situation は「いま issue がどう見えているか」である（設計 3-77b の表の入力）。
+// Situation は「いま issue がどう見えているか」である（計画の「担当の判定」の入力）。
 type Situation struct {
-	// Assignees は issue に付いている担当者のログイン名である。
-	Assignees []string
+	// ValueSet は、担当continuo の欄に値が入っているかである。
+	ValueSet bool
+	// ValueOwnerID は、欄の値の選択肢が指す continuo の ULID である
+	// （名前が ULID そのものか `_<ULID>` で終わる選択肢）。**値が continuo の選択肢でなければ空文字。**
+	ValueOwnerID string
 	// Comments は issue に付いているコメントの全件である。
 	//
 	// **全件でなければならない**（設計 3-77a）。新しい方から数十件だけを見ると、
-	// **入札で押し流された hold のコメントが見えず、人間が付けた担当と区別できなくなる。**
+	// **入札で押し流された hold のコメントが見えない。**
+	// **投稿者の立場で絞ったあとのものを渡すこと**（自分のログイン名以外が書いた印のうち、
+	// 立場が OWNER・MEMBER・COLLABORATOR でないものを落としたもの。呼び出し側が REST で確かめる）。
 	Comments []CommentView
-	// SelfLogin は continuo が使う gh の持ち主のログイン名である。
-	//
-	// **持ち回りで参加者を見分ける値は、これ1つだけである**（設計 3-77-0）。
-	// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-	// アカウントが自分なら、担当しているのも自分である。
-	//
-	// **空文字なら「自分が誰か分からない」である。**そのときは担当者が付いている issue に
-	// 一切触らない（自分の担当かどうかを言えないので、奪う側にも進む側にも倒せない）。
-	SelfLogin string
+	// SelfID はこの continuo の ULID である。**空なら担当の判定をしない**（`ActionSkipSelfUnknown`）。
+	SelfID string
 	// Now はいまの時刻である。
 	Now time.Time
-	// IdleTimeout は担当者の最後の進捗報告からこれだけ経つと担当を外す長さである。
-	// **数えるのは印の付いたコメントの最終更新日時で、印が1件も無いあいだは hold の時刻から数える。**
+	// IdleTimeout は、いちばん新しい hold（とそれより後の進捗報告）からこれだけ経つと期限切れになる長さである。
 	IdleTimeout time.Duration
 }
 
-// Action は Assess が返す「次に何をするか」である（設計 3-77b の表と1対1）。
+// Action は Assess が返す「次に何をするか」である（計画の「担当の判定」「引き継ぎ」の表と1対1）。
 type Action int
 
 const (
-	// ActionBid は担当者が1人もいないので入札することを表す。
+	// ActionBid は、欄が空で生きた hold も無いので入札することを表す。
 	ActionBid Action = iota
-	// ActionProceed は担当者が自分1人なので、入札せずに着手・引き継ぎへ進むことを表す。
-	ActionProceed
-	// ActionRelease は期限の切れた担当を外し、released のコメントを書いてから入札をやり直すことを表す。
-	ActionRelease
-	// ActionSkipHeld は、他人の担当が期限内なので触らないことを表す。**入札もしない。**
-	ActionSkipHeld
-	// ActionSkipHumanAssigned は、hold のコメントが1件も無い担当なので触らないことを表す。
+	// ActionProceed は自分の担当なので、入札せずに着手・引き継ぎへ進むことを表す。
 	//
-	// **人間が付けた担当である。**hold があることが「その担当者は機械である」の
-	// 唯一の証拠なので、無ければ奪わない（設計 3-77b）。
-	ActionSkipHumanAssigned
-	// ActionSkipManyAssignees は、担当者が2人以上いるので触らないことを表す。**WARN を出す。**
-	ActionSkipManyAssignees
-	// ActionSkipSelfUnknown は、gh の持ち主が分からないので担当のある issue に触らないことを表す。
+	// **`Assessment.NeedHold` が真なら、着手の前に hold を書く**（新しい担当・期限切れのあとの担当）。
+	ActionProceed
+	// ActionRelease は、欄の値がいちばん新しい hold の持ち主の選択肢で、その hold が期限切れなので、
+	// 欄を空にし、released を書いてから入札し直すことを表す。
+	ActionRelease
+	// ActionSkipHeld は、他の continuo の担当なので触らないことを表す。**入札もしない。**
+	ActionSkipHeld
+	// ActionWaitPrevious は、欄が自分の選択肢でも、生きた hold が他の持ち主のものなので、
+	// 前の担当の push と released を待つことを表す（新しい担当。計画の「引き継ぎ」）。
+	ActionWaitPrevious
+	// ActionSkipForeignValue は、欄の値が continuo の選択肢（ULID を持つ名前）ではないので触らないことを表す。
+	ActionSkipForeignValue
+	// ActionSkipSelfUnknown は、自分の ULID が分からないので担当の判定をしないことを表す。
 	ActionSkipSelfUnknown
 )
 
@@ -109,13 +109,13 @@ func (a Action) String() string {
 	case ActionRelease:
 		return "期限切れの担当を外す"
 	case ActionSkipHeld:
-		return "期限内の担当"
-	case ActionSkipHumanAssigned:
-		return "人間が付けた担当"
-	case ActionSkipManyAssignees:
-		return "担当者が2人以上"
+		return "他の continuo の担当"
+	case ActionWaitPrevious:
+		return "前の担当の released を待つ"
+	case ActionSkipForeignValue:
+		return "担当continuo の値が continuo の選択肢ではない"
 	case ActionSkipSelfUnknown:
-		return "gh の持ち主が分からない"
+		return "自分の ULID が分からない"
 	default:
 		return "不明"
 	}
@@ -125,121 +125,259 @@ func (a Action) String() string {
 type Assessment struct {
 	// Action は次に何をするかである。
 	Action Action
-	// Assignee は、いま付いている担当者のログイン名である（1人のときだけ入る）。
-	Assignee string
-	// Hold は、その担当者が書いたいちばん新しい hold である。
+	// OwnerID は、いま担当している continuo の ULID である（分かるときだけ入る）。
 	//
-	// **読むのは `ActionRelease` のときだけである。**`ActionSkipHeld` でも値は入るが、
-	// **その経路の呼び出し側は `Assignee` と `LastProgress` しか見ない。**
-	// **使うのは `Branch` だけである。**担当を外したときに書く released のコメントへ、
-	// その branch の名前を写す（`releaseExpiredAssignee`）。
-	// **`from` に書くアカウントは、この欄ではなく `Assignee` から取る**（設計 3-77-0）。
-	Hold Hold
-	// LastProgress は、担当者がまだ生きていることを最後に示した時刻である
-	// （担当者がいるときだけ入る）。
+	// 欄の値が continuo の選択肢ならその ULID、欄が空で生きた hold があればその持ち主。
+	OwnerID string
+	// Hold はいちばん新しい hold の状態である（hold が無ければ `Found` が偽）。
+	Hold HoldState
+	// NeedHold は、`ActionProceed` のとき、着手の前に hold を書く必要があるかである。
 	//
-	// **中身は2つのうち新しいほうである**（設計 3-77b / 5-3l）。
-	//
-	//	進捗報告の印（config.ProgressMarker）が付いた、その担当者のコメントの LastTouched()
-	//	hold のコメントが作られた時刻（＝その担当が始まった時刻）
-	//
-	// **hold の時刻を下限に置くのは、勝った直後には進捗報告が1件も無いからである。**
-	// 置かないと、着手する前にその場で期限切れと読まれる。
-	// **前の担当のときに書かれた古い進捗報告に引きずられないのも、この下限のおかげである。**
-	LastProgress time.Time
+	// **生きた hold が自分のものなら書かない。**それ以外（hold が無い・自分の hold に released が付いた・
+	// 期限が切れた）なら書く。新しく書くと、期限の時計がそこから数え直しになる。
+	NeedHold bool
 }
 
-// Assess は、いま見えているものから「次に何をするか」を決める（設計 3-77b の表）。
+// HoldState は、その issue のいちばん新しい hold の状態である（計画の「生きた hold」）。
+type HoldState struct {
+	// Found は、`owner_id` を持つ hold が1件でもあるかである。
+	Found bool
+	// Hold はいちばん新しい hold である（持ち主を問わない）。
+	Hold Hold
+	// At はその hold のコメントが作られた時刻である。
+	At time.Time
+	// HoldURL はその hold のコメントの URL である（issue #369）。取れなければ空。
+	//
+	// **記録のためだけにある。**orchestrator はこれを released.json に控えるが、判定には使わない。
+	// 「自分の新しい hold が出るまで released を書き直さない」は、hold を書く道（orchestrator の postHoldWith）が
+	// 書けたときに控えを消すことで守っている。
+	HoldURL string
+	// Released は、その hold より後に、その持ち主を `from` に持つ released があるかである。
+	Released bool
+	// ReleasedByOwner は、その released のうち1件でも、hold の持ち主自身が書いたもの（`owner_id` も持ち主）かである。
+	//
+	// **持ち主が自分から手放した（着手の取りやめ・1週間の手放し・取り下げ）のか、期限切れで他の continuo に
+	// 外されたのかを分ける**（issue #369 実装レビュー2周目）。前者は「取られた」ではない。
+	ReleasedByOwner bool
+	// LastActive は、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうである（期限の時計の起点）。
+	LastActive time.Time
+	// Expired は、released が無く、`LastActive` から `IdleTimeout` を過ぎているかである。
+	Expired bool
+	// Live は、released が無く、期限も過ぎていないかである（生きた hold）。
+	Live bool
+}
+
+// LiveOwner は、生きた hold があればその持ち主の ULID を返す。
 //
-//	担当者が2人以上                                触らない。WARN を出す
-//	担当者が無い                                   入札する
-//	自分のアカウント1人                            着手・引き継ぎへ進む（入札しない）
-//	他人1人 ＋ hold が1件も無い                     触らない。人間が付けた担当である。WARN を出す
-//	他人1人 ＋ hold あり ＋ 期限内                   触らない。入札もしない
-//	他人1人 ＋ hold あり ＋ 期限切れ                 担当を外して入札をやり直す
+// 戻り値: 生きた hold の `owner_id`。生きた hold が無ければ空文字。
+func (h HoldState) LiveOwner() string {
+	if !h.Live {
+		return ""
+	}
+	return h.Hold.OwnerID
+}
+
+// OwnedLiveBy は、生きた hold が ownerID のものかを返す。
 //
-// **担当者のアカウントが自分なら、担当しているのも自分である**（設計 3-77-0）。
-// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-// **アカウント1つにつき continuo は1つである。**hold を見て機械を見分ける段は置かない。
+// ownerID: 比べる continuo の ULID。
+// 戻り値: 生きた hold があり、その持ち主が ownerID なら true。
+func (h HoldState) OwnedLiveBy(ownerID string) bool {
+	return h.Live && ownerID != "" && h.Hold.OwnerID == ownerID
+}
+
+// LatestOwnedBy は、いちばん新しい hold が ownerID のもので、それより後に ownerID を `from` に持つ
+// released が無いかを返す（期限は問わない）。
 //
-// **hold は「いまの担当者が書いたもの」だけを数える**（設計 3-77b）。
-// **入札の回が変わっても hold のコメントは消えない**ので、機械が外れたあとに人間が
-// 自分を担当者にすると、**古い機械の hold が「この担当者は機械である」の証拠に化ける。**
-// **`Hold.Assignee` で担当者を突き合わせて、その化けを止める。**
+// **前の担当が push してよいかの判定に使う**（計画の「引き継ぎ」の「いちばん新しい hold が自分のもので、
+// それより後に自分の hold への released が無い」）。期限が切れていても、他の continuo が
+// 欄を空にして released を書くまでは、自分の hold のままである。
 //
-// **期限は「その担当者の進捗報告が最後に現れてから」で数える**（設計 3-77b / 5-3l）。
-// **数えるのは進捗報告の印（config.ProgressMarker）が付いたコメントだけである。**
-// **投稿者だけで数えてはならない。**エージェントも continuo も人間も同じ GitHub アカウントで
-// 投稿するので（[internal/tracker/ghuser.go](../tracker/ghuser.go) の 23-25行）、
-// **人間が無関係なコメントを1件書いただけで、黙り込んだエージェントの期限が延びてしまう。**
+// ownerID: 比べる continuo の ULID。
+// 戻り値: そうなら true。
+func (h HoldState) LatestOwnedBy(ownerID string) bool {
+	return h.Found && !h.Released && ownerID != "" && h.Hold.OwnerID == ownerID
+}
+
+// ReleasedBySelf は、いちばん新しい hold が ownerID のもので、それより後に ownerID 自身が
+// 自分を `from` にして released を書いたか（自分から手放したか）を返す（issue #369 実装レビュー2周目）。
 //
-// **進捗報告が1件も無いあいだは、hold のコメントが作られた時刻から数える。**
-// 勝った直後には進捗報告が無いので、下限を置かないとその場で期限切れになる。
+// **「取られた」と分ける。**自分から手放した issue は、もう自分のものではないが、別の continuo が取ったのでもない。
+// 手放した道が released を書き終えているので、run の無い worktree の道が2通目の released を書いてはならない。
 //
-// s: いま見えているもの。
+// ownerID: 比べる continuo の ULID。
+// 戻り値: そうなら true。
+func (h HoldState) ReleasedBySelf(ownerID string) bool {
+	return h.Found && h.Released && h.ReleasedByOwner && ownerID != "" && h.Hold.OwnerID == ownerID
+}
+
+// Assess は、いま見えているものから「次に何をするか」を決める（計画の「担当の判定」と「引き継ぎ」）。
+//
+//	欄が自分の選択肢 ＋ 生きた hold が他の持ち主のもの          前の担当を待つ（着手しない）
+//	欄が自分の選択肢 ＋ それ以外                                着手へ進む（生きた hold が自分のものでなければ hold を書く）
+//	欄が空 ＋ 生きた hold が自分のもの                          着手へ進む（選択肢が一瞬消えて値が空になっても担当は移らない）
+//	欄が空 ＋ 生きた hold が他の持ち主のもの                    触らない（その持ち主の担当）
+//	欄が空 ＋ 生きた hold が無い                                入札する
+//	欄が他の continuo の選択肢 ＋ いちばん新しい hold がその持ち主のもので期限切れ
+//	                                                            欄を空にし、released を書いてから入札し直す
+//	欄が他の continuo の選択肢 ＋ それ以外                      触らない（hold が無い・持ち主が違うときも欄に触らない）
+//	欄が continuo の選択肢ではない                              触らない
+//
+// **assignee は読まない**（issue #369。受け入れ目標の 4）。
+//
+// s: いま見えているもの（コメントは立場で絞ったあとのもの）。
 // 戻り値: 判定と、その判定に使った値。
 func Assess(s Situation) Assessment {
-	logins := nonEmpty(s.Assignees)
+	self := strings.TrimSpace(s.SelfID)
+	hold := AssessHold(s.Comments, s.Now, s.IdleTimeout)
+	if self == "" {
+		return Assessment{Action: ActionSkipSelfUnknown, Hold: hold}
+	}
 	switch {
-	case len(logins) >= 2:
-		return Assessment{Action: ActionSkipManyAssignees}
-	case len(logins) == 0:
-		return Assessment{Action: ActionBid}
+	case s.ValueSet && s.ValueOwnerID == "":
+		return Assessment{Action: ActionSkipForeignValue, Hold: hold}
+	case s.ValueSet && s.ValueOwnerID == self:
+		if hold.Live && hold.Hold.OwnerID != self {
+			return Assessment{Action: ActionWaitPrevious, OwnerID: hold.Hold.OwnerID, Hold: hold}
+		}
+		return Assessment{Action: ActionProceed, OwnerID: self, Hold: hold, NeedHold: !hold.OwnedLiveBy(self)}
+	case s.ValueSet:
+		if hold.Found && hold.Hold.OwnerID == s.ValueOwnerID && hold.Expired {
+			return Assessment{Action: ActionRelease, OwnerID: s.ValueOwnerID, Hold: hold}
+		}
+		return Assessment{Action: ActionSkipHeld, OwnerID: s.ValueOwnerID, Hold: hold}
 	}
-
-	assignee := logins[0]
-	if strings.TrimSpace(s.SelfLogin) == "" {
-		// **自分が誰か分からないまま担当のある issue に触らない**（設計 3-65 と同じ立場）。
-		// 触ると、自分の担当を「他人の担当」と読んで自分から奪うことになる。
-		return Assessment{Action: ActionSkipSelfUnknown, Assignee: assignee}
+	// **欄が空である。**生きた hold があれば、その持ち主の担当として扱う。
+	if hold.Live {
+		if hold.Hold.OwnerID == self {
+			return Assessment{Action: ActionProceed, OwnerID: self, Hold: hold}
+		}
+		return Assessment{Action: ActionSkipHeld, OwnerID: hold.Hold.OwnerID, Hold: hold}
 	}
-
-	if strings.EqualFold(assignee, strings.TrimSpace(s.SelfLogin)) {
-		// **担当者が自分のアカウントなら、担当しているのも自分である**（設計 3-77-0）。
-		// **hold の有無も、誰が書いたかも見ない。**アカウント1つにつき continuo は1つである。
-		return Assessment{Action: ActionProceed, Assignee: assignee}
-	}
-
-	// **hold は、いまの担当者が書いたものだけを見る。**別の担当者の古い hold を数えると、
-	// **人間が引き継いだ issue を機械が取り上げる。**
-	hold, holdAt, hasHold := LatestHoldFor(s.Comments, assignee)
-
-	if !hasHold {
-		return Assessment{Action: ActionSkipHumanAssigned, Assignee: assignee}
-	}
-
-	last, hasLast := lastProgressOf(s.Comments, assignee, holdAt)
-	if !hasLast {
-		// **期限を数える起点が1つも無い。**hold のコメントに作成時刻が入っておらず、
-		// その担当者の進捗報告も1件も無い状態である。
-		// **触らない側へ倒す**（奪ってよい証拠が無い）。
-		return Assessment{Action: ActionSkipHeld, Assignee: assignee, Hold: hold}
-	}
-	if s.Now.Sub(last) <= s.IdleTimeout {
-		return Assessment{Action: ActionSkipHeld, Assignee: assignee, Hold: hold, LastProgress: last}
-	}
-	return Assessment{Action: ActionRelease, Assignee: assignee, Hold: hold, LastProgress: last}
+	return Assessment{Action: ActionBid, Hold: hold}
 }
 
-// nonEmpty は空文字を落としたログイン名の一覧を返す。
+// AssessHold は、その issue のいちばん新しい hold の状態を返す（計画の「生きた hold」「期限の時計」）。
 //
-// logins: 元の一覧。
-// 戻り値: 空文字を落とした一覧（**渡された配列は書き換えない**）。
-func nonEmpty(logins []string) []string {
-	out := make([]string, 0, len(logins))
-	for _, l := range logins {
-		if strings.TrimSpace(l) != "" {
-			out = append(out, strings.TrimSpace(l))
+// **いちばん新しい hold は持ち主を問わない。**古い hold の持ち主は、新しい hold が書かれた時点で担当ではなくなる。
+// **新しいかは作成時刻で見る。**同じ時刻なら、コメントの並びで後にあるものを新しいとする。
+// 更新時刻は使わない（設計 5-3k。古い hold を1文字直すだけで最新の hold に化けるため）。
+//
+// **期限の時計は、hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうから数える。**
+// 進捗報告はエージェントが書くので持ち主の名前が無い。最新の hold だけに当てるので、
+// 引き継いだ側の進捗報告が前の担当の hold を生かし続けない。
+//
+// comments: issue に付いているコメントの全件（立場で絞ったあとのもの）。
+// now: いまの時刻。
+// idle: 期限の長さ。
+// 戻り値: いちばん新しい hold の状態。
+func AssessHold(comments []CommentView, now time.Time, idle time.Duration) HoldState {
+	idx := -1
+	var st HoldState
+	for i, c := range comments {
+		h, ok := ParseHold(c.Body)
+		if !ok {
+			continue
+		}
+		if idx < 0 || !c.CreatedAt.Before(st.At) {
+			idx = i
+			st.Hold = h
+			st.At = c.CreatedAt
+			st.HoldURL = c.URL
 		}
 	}
-	return out
+	if idx < 0 {
+		return HoldState{}
+	}
+	st.Found = true
+	st.Released, st.ReleasedByOwner = releasedAfter(comments, idx, st.At, st.Hold.OwnerID)
+	st.LastActive = st.At
+	for i, c := range comments {
+		if !commentAfter(c, i, st.At, idx) || !IsProgressReport(c.Body) {
+			continue
+		}
+		if t := c.LastTouched(); t.After(st.LastActive) {
+			st.LastActive = t
+		}
+	}
+	if st.Released {
+		return st
+	}
+	if st.LastActive.IsZero() {
+		// **期限を数える起点が無い。**触らない側へ倒す（奪ってよい証拠が無い）。
+		st.Live = true
+		return st
+	}
+	if now.Sub(st.LastActive) > idle {
+		st.Expired = true
+		return st
+	}
+	st.Live = true
+	return st
+}
+
+// commentAfter は、コメント c（並びの i 番目）が、基準のコメント（並びの base 番目、作成時刻 at）より後かを返す。
+//
+// **作成時刻で比べ、同じ時刻なら並びの順で比べる。**GitHub の時刻は秒どまりなので、
+// 続けて書いた2件が同じ秒に入ることがある。
+func commentAfter(c CommentView, i int, at time.Time, base int) bool {
+	if c.CreatedAt.After(at) {
+		return true
+	}
+	return c.CreatedAt.Equal(at) && i > base
+}
+
+// releasedAfter は、基準のコメントより後に、ownerID を `from` に持つ released があるかを返す。
+//
+// **released の照らし方はこの1つにまとめる**（issue #369。7周目のレビューの残り）。
+// 照らすのは `from`（外された側）である。期限切れの released を書くのは他の continuo なので、
+// 書いた側の `owner_id` では照らせない。
+//
+// comments: issue に付いているコメントの全件（立場で絞ったあとのもの）。
+// base: 基準のコメント（hold）の並びの位置。
+// at: 基準のコメントの作成時刻。
+// ownerID: 照らす持ち主の ULID。
+// 戻り値の1つ目: そういう released があれば true。
+// 戻り値の2つ目: そのうち1件でも、持ち主自身（`owner_id` も ownerID）が書いたものなら true（自分から手放した）。
+func releasedAfter(comments []CommentView, base int, at time.Time, ownerID string) (bool, bool) {
+	if ownerID == "" {
+		return false, false
+	}
+	found, byOwner := false, false
+	for i, c := range comments {
+		if !commentAfter(c, i, at, base) {
+			continue
+		}
+		if r, ok := ParseReleased(c.Body); ok && r.From == ownerID {
+			found = true
+			if r.OwnerID == ownerID {
+				byOwner = true
+			}
+		}
+	}
+	return found, byOwner
+}
+
+// NeedsTrustCheck は、そのコメントの投稿者の立場を確かめてから数えるべきかを返す（計画の「投稿者の立場」）。
+//
+// **確かめるのは、入札・hold・released・進捗報告のうち、自分のログイン名以外が書いたものだけである。**
+// 同じログイン名で書かれた印（同じ GitHub アカウントの別の continuo・エージェント・人間）は確かめずに数える。
+//
+// c: コメント。
+// selfLogin: この continuo が使っている gh の持ち主のログイン名。**空ならすべての印を確かめる。**
+// 戻り値: 確かめるべきなら true。
+func NeedsTrustCheck(c CommentView, selfLogin string) bool {
+	if !IsMarked(c.Body) && !IsProgressReport(c.Body) {
+		return false
+	}
+	self := strings.TrimSpace(selfLogin)
+	return self == "" || !strings.EqualFold(strings.TrimSpace(c.Author), self)
 }
 
 // IsProgressReport は、そのコメントがエージェントの進捗報告かを返す（設計 5-3j / 5-3l）。
 //
 // **持ち回りの期限を進めてよいのは、これが真になるコメントだけである。**
 //
-// **投稿者は見ない。**呼ぶ側が担当者で絞る（`lastProgressOf`）。
+// **投稿者は見ない。**呼ぶ側（`AssessHold`）が「いちばん新しい hold より後に書かれたもの」で絞る。
 //
 // **印が本文のどこかに在れば真とする。****組み込みのプロンプトが
 // エージェント自身に使わせている見つけ方（`.body | contains("<!-- continuo:progress -->")`）と
@@ -355,51 +493,6 @@ func leadingMarkersInclude(body, marker string) bool {
 //	[internal/orchestrator/prompt.go](../orchestrator/prompt.go) の commentOpenMarker / commentCloseMarker
 const commentOpen = "<!--"
 
-// lastProgressOf は、その担当者がまだ生きていることを最後に示した時刻を返す（設計 3-77b / 5-3l）。
-//
-// **数えるのは、進捗報告の印が付いた、その担当者のコメントだけである。**
-// **投稿者だけで数えてはならない。**エージェントも continuo も人間も、同じ GitHub アカウントで
-// 投稿する（[internal/tracker/ghuser.go](../tracker/ghuser.go) の 23-25行）ので、
-// **人間が無関係なコメントを1件書いただけで、黙り込んだエージェントの期限が延びる。**
-// **それでは死活確認にならない。**
-//
-// **hold のコメントが作られた時刻を下限に置く。**その担当が始まった時刻である。
-//
-//	置かないと、勝った直後（進捗報告がまだ1件も無い）にその場で期限切れになる
-//	置かないと、前の担当のときに書かれた古い進捗報告のほうが新しく見え、始めたばかりの担当が外れる
-//
-// **書き足しも生きている証拠として数える**（設計 5-3k）。エージェントは進捗の報告を
-// **いちばん下にある自分のコメントへ書き足す**ので（設計 5-3j）、
-// **作成時刻だけを見ると、1時間ごとに書き続けている機械の期限が1秒も進まない。**
-// **だから `LastTouched`（作成時刻と更新時刻の新しいほう）で数える。**
-//
-// **`updatedAt` を見るのは、このパッケージではここだけである。**
-// 入札・hold・released・回の区切りは投稿の順番を決めているので、**編集で動かせてはならない。**
-//
-// comments: issue に付いているコメントの全件。
-// login: 担当者のログイン名。
-// holdAt: いまの担当の hold のコメントが作られた時刻。**ゼロ値なら下限を置かない。**
-// 戻り値の1つ目: いちばん新しい時刻。
-// 戻り値の2つ目: 起点が1つでもあれば true（**hold の時刻か、その担当者の進捗報告**）。
-func lastProgressOf(comments []CommentView, login string, holdAt time.Time) (time.Time, bool) {
-	latest := holdAt
-	found := !holdAt.IsZero()
-	for _, c := range comments {
-		if !strings.EqualFold(strings.TrimSpace(c.Author), strings.TrimSpace(login)) {
-			continue
-		}
-		if !IsProgressReport(c.Body) {
-			continue
-		}
-		touched := c.LastTouched()
-		if !found || touched.After(latest) {
-			latest = touched
-			found = true
-		}
-	}
-	return latest, found
-}
-
 // CollectBids は、コメントの全件から入札を拾う（設計 3-77a）。
 //
 // **`Bid.Author` には投稿者を渡す**（設計 3-77-0）。**持ち回りで参加者を見分ける値である。**
@@ -423,58 +516,9 @@ func CollectBids(comments []CommentView) []Bid {
 	return out
 }
 
-// LatestHoldFor は、その担当者が書いたいちばん新しい hold を拾う（設計 3-77b）。
-//
-// **担当者で絞る。**hold のコメントは、担当が移っても入札の回が変わっても**消えない。**
-// **絞らないと、issue のどこかに1件でも hold があれば「いまの担当者は機械である」と読まれる。**
-// 機械が外れたあとに人間が自分を担当者にして18時間黙ると、
-// **別の機械が古い機械の hold を証拠にして、人間の担当を外す。**
-//
-// **`Hold.Assignee` が空の hold は、誰のものとも数えない。**continuo が書く hold は必ず
-// 担当者のログイン名を持つので、空なのは人間が印だけ真似て書いたときである。
-// **触らない側へ倒す**（奪ってよい証拠として使わない）。
-//
-// **いちばん新しいものを採る。**担当が何度か移った issue には hold が複数付いており、
-// **古いほうを読むと、既に使われていない branch の名前を released のコメントへ書くことになる。**
-//
-// **新しいかどうかは作成時刻で見る。更新時刻は使わない**（設計 5-3k）。
-// **使うと、古い hold を1文字直すだけで最新の hold に化け、担当が始まった時刻と branch の名前が入れ替わる。**
-//
-// **作成時刻も返す。**持ち回りの期限は、その担当が始まった時刻を下限にして数える
-// （`lastProgressOf`）。**JSON の中の `at` は投稿者が自分で書いた値なので使わない。**
-// 時計を戻した機械が、自分の担当をいくらでも延ばせてしまう。
-//
-// comments: issue に付いているコメントの全件。
-// assignee: いま付いている担当者のログイン名。**空文字なら1件も返さない。**
-// 戻り値の1つ目: いちばん新しい hold。
-// 戻り値の2つ目: その hold のコメントが作られた時刻。
-// 戻り値の3つ目: その担当者の hold が1件でもあれば true。
-func LatestHoldFor(comments []CommentView, assignee string) (Hold, time.Time, bool) {
-	login := strings.TrimSpace(assignee)
-	if login == "" {
-		return Hold{}, time.Time{}, false
-	}
-	var latest Hold
-	var latestAt time.Time
-	found := false
-	for _, c := range comments {
-		h, ok := ParseHold(c.Body)
-		if !ok {
-			continue
-		}
-		if !strings.EqualFold(strings.TrimSpace(h.Assignee), login) {
-			continue
-		}
-		if !found || c.CreatedAt.After(latestAt) {
-			latest = h
-			latestAt = c.CreatedAt
-			found = true
-		}
-	}
-	return latest, latestAt, found
-}
-
 // ParseReleased はコメント本文から released を読む（設計 3-77c）。
+//
+// **`owner_id` と `from` の無い released は数えない**（issue #369。前の版の continuo が書いたもの）。
 //
 // body: コメント本文。
 // 戻り値の1つ目: 読み取った released。
@@ -488,30 +532,31 @@ func ParseReleased(body string) (Released, bool) {
 	if err := json.Unmarshal([]byte(payload), &r); err != nil {
 		return Released{}, false
 	}
+	if !IsOwnerID(r.OwnerID) || !IsOwnerID(r.From) {
+		return Released{}, false
+	}
 	return r, true
 }
 
-// LatestReleased は、コメントの全件からいちばん新しい released を拾う（設計 3-77c）。
+// LatestReleasedFrom は、コメントの全件から、ownerID を `from` に持ついちばん新しい released を拾う（設計 3-77c）。
 //
-// **担当を外された機械が「何が起きたか」を記録に残すために読む。**
-// これが無いと、ログには「担当が移った」としか残らず、
-// **いつ・どのアカウントの担当が外されたのかを人間があとから辿れない。**
-//
-// **新しいかどうかは作成時刻で見る。更新時刻は使わない**（`LatestHoldFor` と同じ理由。設計 5-3k）。
+// **担当を外された continuo が「何が起きたか」を記録に残すために読む。**
+// **新しいかどうかは作成時刻で見る。更新時刻は使わない**（設計 5-3k）。
 //
 // comments: issue に付いているコメントの全件。
+// ownerID: 外された continuo の ULID。
 // 戻り値の1つ目: いちばん新しい released。
-// 戻り値の2つ目: released が1件でもあれば true。
-func LatestReleased(comments []CommentView) (Released, bool) {
+// 戻り値の2つ目: 1件でもあれば true。
+func LatestReleasedFrom(comments []CommentView, ownerID string) (Released, bool) {
 	var latest Released
 	var latestAt time.Time
 	found := false
 	for _, c := range comments {
 		r, ok := ParseReleased(c.Body)
-		if !ok {
+		if !ok || ownerID == "" || r.From != ownerID {
 			continue
 		}
-		if !found || c.CreatedAt.After(latestAt) {
+		if !found || !c.CreatedAt.Before(latestAt) {
 			latest = r
 			latestAt = c.CreatedAt
 			found = true
@@ -522,19 +567,19 @@ func LatestReleased(comments []CommentView) (Released, bool) {
 
 // RoundStart は、いまの回が始まりうるいちばん早い時刻を返す（設計 3-77e）。
 //
-// **前の回は hold か released で終わっている。**hold は勝った機械が担当者になったときに、
+// **前の回は hold か released で終わっている。**hold は勝った機械が担当continuo になったときに、
 // released は期限の切れた担当を外したときに書かれる。
 // **どちらかが現れた時点で、それより前の入札は前の回のものである。**
 //
 // **これが無いと、次の回が始まらない。**入札は1回ごとに新しいコメントを書くので、
 // **前の回の入札は issue に残り続ける。**締め切りをその古い入札から数え続けると、
-// 締め切りは常に過ぎたことになり、**担当者が永久に決まらない。**
+// 締め切りは常に過ぎたことになり、**担当が永久に決まらない。**
 //
 // **時刻はコメントの作成時刻で見る。**入札の JSON の `at` は投稿者が自分で書いた値なので、
 // **時計を戻せば回の区切りを跨げてしまう。**
 //
 // **更新時刻も使わない**（設計 5-3k）。使うと、**古い hold を1文字編集するだけで区切りが未来へ動き、
-// 締め切りが永久に来ず、担当者が決まらなくなる。**
+// 締め切りが永久に来ず、担当が決まらなくなる。**
 //
 // comments: issue に付いているコメントの全件。
 // 戻り値の1つ目: いちばん新しい hold か released の作成時刻。
@@ -557,6 +602,7 @@ func RoundStart(comments []CommentView) (time.Time, bool) {
 // endsRound は、そのコメントが入札の回を閉じるものかを返す。
 //
 // **入札の印は数えない。**入札は回を閉じない（回を開くものである）。
+// **`owner_id` の無い hold と released も数えない**（`ParseHold` と `ParseReleased` が落とす）。
 //
 // body: コメント本文。
 // 戻り値: hold か released として読めれば true。
@@ -568,20 +614,20 @@ func endsRound(body string) bool {
 	return ok
 }
 
-// HasBidBy は、そのアカウントが既に入札を書いているかを返す。
+// HasBidBy は、その continuo が既に入札を書いているかを返す。
 //
 // **書いていれば、締め切りまで待つだけである。**入札のたびに新しいコメントを書くので、
 // **これを見ないと巡回のたびに入札が1件ずつ増える。**
 //
 // bids: その issue に付いている入札。
-// login: gh の持ち主のログイン名（設計 3-77-0）。
-// 戻り値の1つ目: そのアカウントが最後に書いた入札。
+// ownerID: 調べる continuo の ULID（issue #369）。
+// 戻り値の1つ目: その continuo が最後に書いた入札。
 // 戻り値の2つ目: 1件でもあれば true。
-func HasBidBy(bids []Bid, login string) (Bid, bool) {
+func HasBidBy(bids []Bid, ownerID string) (Bid, bool) {
 	var latest Bid
 	found := false
 	for _, b := range bids {
-		if !strings.EqualFold(strings.TrimSpace(b.Author), strings.TrimSpace(login)) {
+		if ownerID == "" || b.OwnerID != ownerID {
 			continue
 		}
 		if !found || b.PostedAt.After(latest.PostedAt) {
@@ -597,30 +643,85 @@ func HasBidBy(bids []Bid, login string) (Bid, bool) {
 // **JSON の下に、人間が読む2行を置く。**issue を開いた人が、何が起きたのかと
 // 「その branch へ push してはならない」ことを、issue の上だけで読めるようにする。
 //
-// **引き継ぐアカウントは書かない。**外すのは入札をやり直す前なので、
+// **引き継ぐ continuo は書かない。**外すのは入札をやり直す前なので、
 // そのとき勝つ continuo はまだ決まっていない（設計 3-77c）。
+// **散文には外された側の表示名ではなく `from`（ULID）を出す。**外した側は相手の呼び名を知らない。
 //
 // r: 書く released。
 // 戻り値: 印を先頭に置いたコメント本文。
 func FormatReleased(r Released) string {
+	// **自分から手放したとき（`owner_id` と `from` が同じ）は、表示名で書く。**
+	// 他の continuo が外したときは、外した側は相手の呼び名を知らないので ULID のまま書く。
+	from := r.From
+	if r.OwnerID == r.From && strings.TrimSpace(r.Owner) != "" {
+		from = r.Owner
+	}
+	switch r.Reason {
+	case ReleaseReasonHandedOver, ReleaseReasonHandedOverDirectChat:
+		// **担当continuo は空ではなく、別の continuo に移っている**（issue #369）。1行目から変える。
+		// **欄が空のまま別の continuo の hold が新しいときは、そう書く**（「別の continuo の選択肢」とは書かない）。
+		// **値が continuo の選択肢でないときも、そう書く**（issue #369 実装レビュー3周目。手を離すと決めたあと、
+		// released を書くまでに人間が選択肢でない値へ書き換えたとき）。
+		head := i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from)
+		switch {
+		case r.EmptyValue:
+			head = i18n.T(i18n.KeyHandoffReleasedHandedOverEmptyHead, from)
+		case r.NotContinuoValue:
+			head = i18n.T(i18n.KeyHandoffReleasedHandedOverNotContinuoHead, from)
+		}
+		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
+			head + "\n" + handedOverDetail(r) + "\n"
+	case ReleaseReasonHoldWithdrawn:
+		// **着手していない。欄にも触っていない**（issue #369）。hold を書いた直後に担当continuo の値が
+		// 別の continuo へ移った。「担当continuo は空になりました」も「push しないでください」も当たらない。
+		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
+			i18n.T(i18n.KeyHandoffReleasedHoldWithdrawn, from) + "\n"
+	}
 	var second string
 	switch r.Reason {
 	case ReleaseReasonWeeklyWaitLimit:
 		// **自分から手放した側は、その直前に `workspace_hooks.after_run` を走らせている**
 		// （設計 3-27 の段1）。**そこに `git push` を書いている人は、もう push が済んでいる。**
 		// **「push しないでください」を出すと、push した本人がそう書くことになる。**
-		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimit, r.From)
+		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimit, from)
 	case ReleaseReasonWeeklyWaitLimitNoPush:
 		// **`after_run` が走らなかった。**remote に続きが入っていない可能性がある。
-		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimitNoPush, r.From)
+		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimitNoPush, from)
 	case ReleaseReasonWeeklyWaitLimitNotStarted:
 		// **Claude Code も `after_run` も走らせていない**（issue #262）。使用率100%で起動できなかった。
 		// **この case を落とすと `default` の「push しないでください」になり、手放した本人がそう書くことになる。**
-		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimitNotStarted, r.From)
+		second = i18n.T(i18n.KeyHandoffReleasedWeeklyWaitLimitNotStarted, from)
 	default:
 		// **理由が空なら、他の機械に外された側である**（設計 3-77c）。
-		second = i18n.T(i18n.KeyHandoffReleasedDoNotPush, r.From)
+		second = i18n.T(i18n.KeyHandoffReleasedDoNotPush, from)
 	}
 	return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
 		i18n.T(i18n.KeyHandoffReleasedReassign) + "\n" + second + "\n"
+}
+
+// handedOverDetail は、引き継ぎで手を離した released の2行目を作る（issue #369）。
+//
+//	direct chat                … push したかは確かめていない。worktree は残した
+//	片付けた                   … 先端は push 済み。worktree は片付けた
+//	残した（push 済み）         … 先端は push 済み。worktree は残した（理由）
+//	残した（push していない）   … branch と短い hash、worktree を残したこと、前の担当のディレクトリで abandon を叩くこと
+//	worktree が分からない       … worktree には触らず、push したかも確かめていない
+func handedOverDetail(r Released) string {
+	head := r.Head
+	if head == "" {
+		head = "-"
+	}
+	switch {
+	case r.Reason == ReleaseReasonHandedOverDirectChat:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverDirectChat, r.Branch)
+	case r.Worktree == "":
+		// **worktree のパスが分からない run から手を離した**（issue #369 実装レビュー4周目）。worktree には触っていない。
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverNoWorktree, r.Branch)
+	case r.Worktree == WorktreeRemoved:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverRemoved, r.Branch, head)
+	case r.Pushed == PushedYes:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverKeptPushed, r.Branch, head, r.KeptReason)
+	default:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverKept, r.Branch, head, r.KeptReason, r.IssueURL)
+	}
 }

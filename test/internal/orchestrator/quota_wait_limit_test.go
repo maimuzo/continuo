@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,7 +73,7 @@ func newUsageReader(t *testing.T, endpoint, tokenEnv string) *ratelimit.Reader {
 
 // weeklyWaitFixture は「1週間の枠を待つ上限」の検査で使う一式を組み立てる（issue #197）。
 //
-// **担当者はこの機械（gh の持ち主）である。**手放す相手が自分でないと、外す対象が見つからない。
+// **担当continuo はこの continuo（自分の選択肢）である。**手放す相手が自分でないと、外す対象が見つからない。
 // **枠待ちの条件その2（turn_timeout_ms のあいだ hook が来ていない）は、時計を進めて作る。**
 //
 // t: 呼び出し元のテスト。
@@ -148,9 +150,10 @@ func weeklyWaitFixtureAdopted(
 		},
 	})
 
-	// **担当者をこの機械にした issue を、印へ入れる。**
-	issue := assignedIssue(188, "In Progress", testGHLogin)
+	// **担当continuo を自分の選択肢にした issue を、印へ入れる。**
+	issue := assignedIssue(188, "In Progress")
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	run := orchestrator.AdoptedRun{
 		AgentName:        normalize.SafeName("continuo-hello-world-188"),
 		PaneID:           "w1:p1",
@@ -261,28 +264,25 @@ func releasedBodyOf(fx *stubFixture, issue tracker.Issue) string {
 	return strings.Join(out, "\n")
 }
 
-// assigneeLoginsOf は、いまボードに載っている担当者のログイン名を返す。
+// assigneeLoginsOf は、いまボードに載っている担当continuo の値（選択肢の名前）を返す（issue #369）。
+//
+// **名前は前の版の名残である。**担当者のログイン名の一覧の代わりに、値が空なら空の一覧、値があればその1件を返す。
 //
 // fx: 対象の一式。
 // id: issue の ID。
-// 戻り値: 担当者のログイン名。
+// 戻り値: 担当continuo の値。空なら空の一覧。
 func assigneeLoginsOf(fx *stubFixture, id string) []string {
-	issue, ok := fx.Tracker.IssueByID(id)
-	if !ok {
-		return nil
+	if v := fx.Tracker.AssigneeValueName(id); v != "" {
+		return []string{v}
 	}
-	out := make([]string, 0, len(issue.Assignees))
-	for _, a := range issue.Assignees {
-		out = append(out, a.Login)
-	}
-	return out
+	return nil
 }
 
 // TestQuota_人間が引き取っているrunは上限を超えても手放さない は、手放しの門を確かめる
 // （設計 3-83。issue #197）。
 //
 // 目的: **手放しは打ち切りより重い。**`workspace_hooks.after_run`（利用者が書いた `git push`）を
-// **人間の書きかけの木で走らせ、**issue の担当者からこの機械を外し、`released` のコメントを1件書き、
+// **人間の書きかけの木で走らせ、**issue の担当continuo から自分の選択肢を外し、`released` のコメントを1件書き、
 // **別の機械の入札を呼ぶ。**打ち切りの側（`checkStalls`）にはこの門が最初から在ったのに、
 // **手放しの側には無かった**（実装レビュー1周目の HIGH）。
 //
@@ -292,7 +292,7 @@ func assigneeLoginsOf(fx *stubFixture, id string) []string {
 //
 // 与える情報: 1週間の枠が 100% で、リセットは48時間後。上限は300分（5時間）。
 // **Status は `tracker.direct_chat_state` の値にする。**
-// 成功条件: 印に残り、担当者が変わらず、pane が1つも閉じられず、手放しの1行が出ないこと。
+// 成功条件: 印に残り、担当continuoが変わらず、pane が1つも閉じられず、手放しの1行が出ないこと。
 func TestQuota_人間が引き取っているrunは上限を超えても手放さない(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	fx, issue, clock := weeklyWaitFixtureWith(t, []map[string]any{
@@ -314,8 +314,8 @@ func TestQuota_人間が引き取っているrunは上限を超えても手放�
 		}
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("人間が引き取っている run の担当者を書き換えた: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("人間が引き取っている run の担当continuoを書き換えた: %v", got)
 	}
 	if ids := fx.Herdr.ClosedPanes(); len(ids) != 0 {
 		t.Fatalf("人間が話している pane を閉じた: %v", ids)
@@ -339,7 +339,7 @@ func TestQuota_人間が引き取っているrunは上限を超えても手放�
 // 与える情報: 1週間のモデル別の枠が 95%（余裕値は `100 − 95 − 10 = −15` で0以下）。
 // **`resets_at` は `null` なので、時刻で測る枝は「分からない」と答える。**上限は10分。
 // **巡回のあいだ時計を進めない**（`clock.Advance` はループの外で1回だけ）。
-// 成功条件: **担当を手放さないこと。**「担当を手放しました」が1行も出ず、担当者が変わらないこと。
+// 成功条件: **担当を手放さないこと。**「担当を手放しました」が1行も出ず、担当continuoが変わらないこと。
 //
 // **この検査が確かめている範囲**（実装レビュー2周目の MEDIUM）。
 // **この一式は打ち切りを切っていない**（`claude.turn_timeout_ms` は60秒）。
@@ -364,9 +364,9 @@ func TestQuota_リセット時刻が読めず経過も溜まっていなけれ�
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("経過が溜まっていないのに担当を手放した:\n%s", got)
 	}
-	// **担当者は残る。**
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("担当者を触った: %v", got)
+	// **担当continuoは残る。**
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("担当continuoを触った: %v", got)
 	}
 }
 
@@ -378,7 +378,7 @@ func TestQuota_リセット時刻が読めず経過も溜まっていなけれ�
 // （issue #173 が読めるようにしようとしているログを埋める）。
 //
 // 与える情報: 1週間の枠が 100% でリセットは48時間後。上限は10分。**agent 名を持たない run。**
-// 成功条件: 手放さないこと。担当者が変わらないこと。
+// 成功条件: 手放さないこと。担当continuoが変わらないこと。
 func TestQuota_画面を持っていないrunは手放さない(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	// **最初から agent 名を持たない形で印へ入れる。**
@@ -398,8 +398,8 @@ func TestQuota_画面を持っていないrunは手放さない(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("画面を持っていない run の担当者を書き換えた: %v\n%s", got, fx.Logs.String())
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("画面を持っていない run の担当continuoを書き換えた: %v\n%s", got, fx.Logs.String())
 	}
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("画面を持っていない run を手放した:\n%s", got)
@@ -415,7 +415,7 @@ func TestQuota_画面を持っていないrunは手放さない(t *testing.T) {
 //
 // 与える情報: 1週間の枠が 100% でリセットは48時間後。上限は10分。
 // **巡回のたびに忙しい hook を1件入れる**（無音が `claude.turn_timeout_ms`（この一式では60秒）に達しない）。
-// 成功条件: 手放さないこと。担当者が変わらないこと。
+// 成功条件: 手放さないこと。担当continuoが変わらないこと。
 func TestQuota_忙しいhookを受けた直後のrunは手放さない(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	fx, issue, clock := weeklyWaitFixture(t, []map[string]any{
@@ -430,8 +430,8 @@ func TestQuota_忙しいhookを受けた直後のrunは手放さない(t *testin
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("忙しい hook を受けている run の担当者を書き換えた: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("忙しい hook を受けている run の担当continuoを書き換えた: %v", got)
 	}
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("忙しい hook を受けている run を手放した:\n%s", got)
@@ -477,14 +477,14 @@ func TestQuota_打ち切りを切っている機械では経過が上限を超�
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("経過が上限を超える前に手放した（床が効いていない）:\n%s", got)
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("経過が上限を超える前に担当者を書き換えた: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("経過が上限を超える前に担当continuoを書き換えた: %v", got)
 	}
 
 	// **上限を超えるまで進めたら手放す。**床が「永久に手放さない」形ではないことを確かめる。
 	waitForRelease(t, fx, clock, issue.Identifier)
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("上限を超えたのに担当者が残っている: %v", got)
+		t.Fatalf("上限を超えたのに担当continuoが残っている: %v", got)
 	}
 }
 
@@ -505,24 +505,28 @@ func TestQuota_打ち切りを切っている機械では経過が上限を超�
 // **消えると、人が居る pane が残ったまま continuo がその run を忘れる。**
 //
 // **この検査が確かめているのは、`!mine` の枝が
-// 「pane を閉じる・印から外す・`after_run` を走らせない・担当者に触らない」を守ることである。**
+// 「pane を閉じる・印から外す・`after_run` を走らせない・担当continuoに触らない」を守ることである。**
 //
 // 与える情報: `tracker.direct_chat_state` を設定し、いったんその Status へ入れてから作業中へ戻した run。
-// 1週間の枠が 100% でリセットは48時間後。上限は10分。**担当者を別のアカウントへ書き換える。**
-// 成功条件: pane が閉じられ、印から外れること。**`after_run` は走らせず、担当者にも触らないこと。**
+// 1週間の枠が 100% でリセットは48時間後。上限は10分。**担当continuo を別の continuo の選択肢へ書き換える。**
+// 成功条件: pane が閉じられ、印から外れること。**`after_run` は走らせず、担当continuoにも触らないこと。**
 func TestQuota_人間が引き取っている最中に担当が移ったらpaneを閉じる(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
-	fx, issue, clock := weeklyWaitFixtureWith(t, []map[string]any{
+	// **worktree のパスを持たせ、after_run に目印のファイルを作らせる。**パスが無い run では after_run が走らないので、
+	// 持たせないと「走らせない」を確かめたことにならない（issue #369 実装レビュー4周目）。
+	worktree := t.TempDir()
+	fx, issue, clock := weeklyWaitFixtureAdopted(t, []map[string]any{
 		{"kind": "weekly_all", "percent": 100, "resets_at": resetsAt, "severity": "normal"},
 	}, 10, "CONTINUO_TEST_OAUTH_TOKEN_W_DC_LOST", func(cfg *config.Config) {
 		cfg.Tracker.DirectChatState = humanState
-	})
+		withAfterRunMarker(cfg)
+	}, adoptedWithWorktree(worktree))
 	fx.Tracker.SetStatusOptions(directChatBoardOptions...)
 	// **direct chat の印を立てる。**カードをその Status へ動かし、1回巡回を回す。
 	fx.Tracker.SetState(issue.ID, humanState)
 	tickOnce(fx)
 	// **担当を別の機械へ移す。**`mayReleaseOwnWork` は「自分ではない」と答える。
-	fx.Tracker.SetAssignees(issue.ID, "octodog")
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 	// **作業中の Status へ戻す。**巡回の門（`DirectChatMode`）を通さないと、手放しの経路へ入らない。
 	// **印はこの巡回で下りるが、`stopWorker` が読むのは `releaseBecauseQuotaWaitClaimed` の中である。**
 	fx.Tracker.SetState(issue.ID, fx.Config.Tracker.RunningState)
@@ -542,12 +546,15 @@ func TestQuota_人間が引き取っている最中に担当が移ったらpane�
 	if ids := fx.Herdr.ClosedPanes(); len(ids) == 0 {
 		t.Fatalf("担当が移った run の pane を閉じていない:\n%s", fx.Logs.String())
 	}
-	// **担当者には触らない。**
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != "octodog" {
-		t.Fatalf("担当が移った run の担当者を触った: %v", got)
+	// **担当continuoには触らない。**
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testOtherOption {
+		t.Fatalf("担当が移った run の担当continuoを触った: %v", got)
 	}
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("担当が移っているのに手放しの経路を通っている:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, afterRunMarker)); err == nil {
+		t.Fatal("担当が移った run で after_run を走らせた")
 	}
 }
 
@@ -570,7 +577,7 @@ func TestQuota_人間が引き取っている最中に担当が移ったらpane�
 //
 // 与える情報: 1週間の枠が 100% でリセットは48時間後。上限は10分。
 // **`beginAttempt` を通して、1回目の指示を送り始める前の状態にした run。**
-// 成功条件: 手放さないこと。担当者が変わらず、pane が1つも閉じられないこと。
+// 成功条件: 手放さないこと。担当continuoが変わらず、pane が1つも閉じられないこと。
 func TestQuota_1回目の指示をまだ送り始めていないrunは手放さない(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	fx, issue, clock := weeklyWaitFixture(t, []map[string]any{
@@ -588,8 +595,8 @@ func TestQuota_1回目の指示をまだ送り始めていないrunは手放さ�
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("1回目の指示をまだ送り始めていない run の担当者を書き換えた: %v\n%s", got, fx.Logs.String())
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("1回目の指示をまだ送り始めていない run の担当continuoを書き換えた: %v\n%s", got, fx.Logs.String())
 	}
 	if ids := fx.Herdr.ClosedPanes(); len(ids) != 0 {
 		t.Fatalf("1回目の指示をまだ送り始めていない run の pane を閉じた: %v", ids)
@@ -611,7 +618,7 @@ func TestQuota_1回目の指示をまだ送り始めていないrunは手放さ�
 //
 // 与える情報: 1週間の枠が 100% でリセットは48時間後（上限を超える）。
 // **巡回のたびに agent の状態が変わったことにする**（`state_change_seq` を増やす）。
-// 成功条件: **手放さないこと。**印に残り、担当者も変わらないこと。
+// 成功条件: **手放さないこと。**印に残り、担当continuoも変わらないこと。
 //
 // **この検査は、実装を `revision` へ戻すと落ちる**（戻すと連番を見ないので、
 // 2回目の観測で「変わっていない」と答えて手放す）。
@@ -632,8 +639,8 @@ func TestQuota_毎回状態が変わっていたら手放さない(t *testing.T)
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("担当者が変わっている: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("担当continuoが変わっている: %v", got)
 	}
 }
 
@@ -697,8 +704,8 @@ func TestQuota_5時間の枠だけなら上限を超えても待ち続ける(t *
 	if _, ok := viewOf(fx, issue.Identifier); !ok {
 		t.Fatalf("5時間の枠だけなのに担当を手放している:\n%s", fx.Logs.String())
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("5時間の枠だけなのに担当者へ触っている: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("5時間の枠だけなのに担当continuoへ触っている: %v", got)
 	}
 }
 
@@ -759,9 +766,9 @@ func TestQuota_走っている印が残っていても止まっていれば手�
 	// **印から外れる出口は手放しだけではない**（実装レビュー2周目の MEDIUM）。
 	// **`mayReleaseOwnWork` が「担当は自分ではない」と答えると、`stopHandoffLostClaimed` へ落ちる。**
 	// **あちらは `after_run` も `released` も通さずに pane を閉じて印から外す**ので、
-	// **`viewOf` だけを見る検査は緑のままになる。**担当者とログの1行で区別する。
+	// **`viewOf` だけを見る検査は緑のままになる。**担当continuoとログの1行で区別する。
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("担当者が残っている（手放しの経路を通っていない）: %v", got)
+		t.Fatalf("担当continuoが残っている（手放しの経路を通っていない）: %v", got)
 	}
 	if got := fx.Logs.String(); !strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("手放したことを出していない（打ち切りか畳みで消えた恐れがある）:\n%s", got)
@@ -797,7 +804,7 @@ func TestQuota_5時間の枠の時刻で1週間の枠を判定しない(t *testi
 
 	// **打ち切りで消えたのではないことを確かめる**（issue #197）。
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("担当者が残っている: %v", got)
+		t.Fatalf("担当continuoが残っている: %v", got)
 	}
 	if got := fx.Logs.String(); !strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("5時間の枠の時刻に引きずられず手放したことを出していない:\n%s", got)
@@ -826,8 +833,8 @@ func TestQuota_上限が0なら1週間の枠でも待ち続ける(t *testing.T) 
 	if _, ok := viewOf(fx, issue.Identifier); !ok {
 		t.Fatalf("上限が0なのに担当を手放している:\n%s", fx.Logs.String())
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("上限が0なのに担当者へ触っている: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("上限が0なのに担当continuoへ触っている: %v", got)
 	}
 }
 
@@ -864,8 +871,9 @@ func TestQuota_打ち切りを切っていても巡回は落ちない(t *testing
 		},
 	})
 
-	issue := assignedIssue(188, "In Progress", testGHLogin)
+	issue := assignedIssue(188, "In Progress")
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	fx.Orc.Adopt(issue, orchestrator.AdoptedRun{
 		AgentName:        normalize.SafeName("continuo-hello-world-188"),
 		PaneID:           "w1:p1",

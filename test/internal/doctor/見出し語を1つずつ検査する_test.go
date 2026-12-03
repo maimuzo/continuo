@@ -80,10 +80,9 @@ func Test_見出し語を1つずつ検査する_P013_設定ファイルを読め
 	if !strings.Contains(strings.Join(claude.Notes, "\n"), "既定値で確かめました") {
 		t.Fatalf("既定値で確かめたことが出ていない: %+v", claude)
 	}
-	runtimeDir := assertSymbol(t, report, doctor.LabelRuntimeDir, doctor.SymbolOK)
-	if !strings.Contains(strings.Join(runtimeDir.Notes, "\n"), "既定値で確かめました") {
-		t.Fatalf("既定値で確かめたことが出ていない: %+v", runtimeDir)
-	}
+	// **hook の置き場所は設定に依らない**（issue #369 で claude.hook_bridge.listen を消した。
+	// 決めるのは CONTINUO_RUNTIME_DIR などの環境変数と ULID だけである）。
+	assertSymbol(t, report, doctor.LabelRuntimeDir, doctor.SymbolOK)
 	assertSymbol(t, report, doctor.LabelClaudeHome, doctor.SymbolOK)
 	// **worktree の置き場所は `workspace.root` にしか書いていない。**設定が読めなければ決まらない。
 	assertSymbol(t, report, doctor.LabelWorkspaceRoot, doctor.SymbolUnknown)
@@ -392,7 +391,8 @@ func Test_見出し語を1つずつ検査する_P001_何も無ければ作って
 // 成功条件: `✓` で、説明が「既に continuo が待ち受けています」で、終了コードが 0 になること。
 func Test_見出し語を1つずつ検査する_P001_既にcontinuoが待ち受けていれば通る(t *testing.T) {
 	fx := newFixture(t)
-	if err := os.MkdirAll(fx.RunDir, 0o700); err != nil {
+	fx.StartState(t)
+	if err := os.MkdirAll(filepath.Dir(fx.SocketPath()), 0o700); err != nil {
 		t.Fatalf("置き場所を作れません: %v", err)
 	}
 	ln, err := net.Listen("unix", fx.SocketPath())
@@ -429,7 +429,8 @@ func Test_見出し語を1つずつ検査する_P001_既にcontinuoが待ち受�
 // 成功条件: `✗` で、直し方に `ls -l` と `rm` が出ること。
 func Test_見出し語を1つずつ検査する_P007_残骸があれば足りないと出す(t *testing.T) {
 	fx := newFixture(t)
-	if err := os.MkdirAll(fx.RunDir, 0o700); err != nil {
+	fx.StartState(t)
+	if err := os.MkdirAll(filepath.Dir(fx.SocketPath()), 0o700); err != nil {
 		t.Fatalf("置き場所を作れません: %v", err)
 	}
 	if err := os.WriteFile(fx.SocketPath(), []byte("これは socket ではない\n"), 0o600); err != nil {
@@ -456,6 +457,7 @@ func Test_見出し語を1つずつ検査する_P007_残骸があれば足りな
 // 成功条件: `✗` になること。
 func Test_見出し語を1つずつ検査する_P007_置き場所がディレクトリなら足りないと出す(t *testing.T) {
 	fx := newFixture(t)
+	fx.StartState(t)
 	if err := os.MkdirAll(fx.SocketPath(), 0o700); err != nil {
 		t.Fatalf("ディレクトリを作れません: %v", err)
 	}
@@ -483,5 +485,37 @@ func Test_見出し語を1つずつ検査する_P007_置き場所を決められ
 	res := assertSymbol(t, report, doctor.LabelRuntimeDir, doctor.SymbolMissing)
 	if !strings.Contains(strings.Join(res.Remedies, "\n"), envRuntimeDir) {
 		t.Fatalf("置き場所の直し方が出ていない: %v", res.Remedies)
+	}
+}
+
+// {"RUCM-PATH": "P001"}
+//
+// Test_見出し語を1つずつ検査する_P001_まだ起動していなければ仮のULIDで確かめて何も残さない は、
+// doctor が `.continuo_state/` を作らないことを確かめる（issue #369）。
+//
+// 目的: **ULID を決めるのは常駐の起動だけである。**doctor が state.json を作ると、そのディレクトリを
+// 写した人が「写したもの」と判定されうる。仮の ULID の段も、検査のあとに残さない。
+// 与える情報: `.continuo_state/` の無い起動したディレクトリ。
+// 成功条件: hook の置き場所が `✓` で「まだ起動していません」の内訳が付き、`.continuo_state/` が作られず、
+// CONTINUO_RUNTIME_DIR の下に ULID の段が1つも残らないこと。
+func Test_見出し語を1つずつ検査する_P001_まだ起動していなければ仮のULIDで確かめて何も残さない(t *testing.T) {
+	fx := newFixture(t)
+
+	report := fx.Run(t)
+
+	res := assertSymbol(t, report, doctor.LabelRuntimeDir, doctor.SymbolOK)
+	assertSocketUnderRoot(t, fx, res.Detail)
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "まだ起動していません") {
+		t.Fatalf("まだ起動していないことが出ていない: %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(fx.WorkflowPath), ".continuo_state")); !os.IsNotExist(err) {
+		t.Fatalf(".continuo_state/ を作った: %v", err)
+	}
+	entries, err := os.ReadDir(fx.RunDir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("置き場所を読めません: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("仮の ULID の段が残っている: %v", entries)
 	}
 }

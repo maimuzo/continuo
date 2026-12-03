@@ -4,6 +4,11 @@ package workspace_test
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -171,4 +176,63 @@ func countMethod(methods []string, name string) int {
 		}
 	}
 	return n
+}
+
+// 目的: 同じ clone を共有する別の continuo が clone のロックを持っているあいだは、リポジトリの親 workspace を
+// 閉じずに残すことを確認する（issue #369 実装レビュー2周目）。
+//
+// **一覧を引いてから閉じるまでの間に、別の continuo の `worktree.open` が挟まると、走り出した run の pane を消す。**
+// 閉じ残しは画面が見づらいだけで済むので、取れなければ閉じない側へ倒す。
+//
+// 与える情報: P001 と同じ worktree と親 workspace（"wRepo"）。worktree.remove を受けたとき、別のプロセスの形で clone のロックを持つ。
+// 成功条件: worktree は消え、workspace.close が1回も送られないこと。
+func TestCloseRepoWorkspace_cloneのロックを持たれていれば親workspaceを閉じない(t *testing.T) {
+	fx := newRepoWorkspaceFixture(t, "wRepo")
+	fx.Herdr.SetResult(herdr.MethodWorkspaceList, workspaceListResult(
+		workspaceEntry("wRepo", fx.RepoDir, fx.RepoDir),
+	))
+	// **worktree を消したあと（片付けが worktree.remove の前の段でロックを放したあと）に、別の continuo がロックを取る。**
+	// 最初から持っておくと、片付けの前の段（workspace の検算）がロックを待って先へ進まない。
+	var mu sync.Mutex
+	var lockErr error
+	locked := false
+	fx.Herdr.SetOnRequest(herdr.MethodWorktreeRemove, func(_ map[string]any) {
+		_ = exec.Command("git", "-C", fx.RepoDir, "worktree", "remove", "--force", fx.Prepared.Path).Run()
+		mu.Lock()
+		defer mu.Unlock()
+		f, err := os.OpenFile(filepath.Join(fx.RepoDir, ".git", workspace.CloneLockFileName), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			lockErr = err
+			return
+		}
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			_ = f.Close()
+			lockErr = err
+			return
+		}
+		locked = true
+		t.Cleanup(func() {
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			_ = f.Close()
+		})
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	result, err := fx.Manager.Cleanup(ctx, cleanupRequest(fx.cleanupFixture))
+	if err != nil {
+		t.Fatalf("Cleanup に失敗した: %v", err)
+	}
+	if !result.Removed {
+		t.Fatalf("worktree を消していない（検査の前提が崩れている）: %+v", *result)
+	}
+	mu.Lock()
+	gotLock, gotErr := locked, lockErr
+	mu.Unlock()
+	if !gotLock {
+		t.Fatalf("worktree.remove のあとに clone のロックを取れなかった（検査の前提が崩れている）: %v", gotErr)
+	}
+	if got := closedWorkspaceIDs(t, fx); len(got) != 0 {
+		t.Fatalf("clone のロックを持たれているのに親 workspace を閉じた: %v", got)
+	}
 }

@@ -36,6 +36,7 @@ import (
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/hookserver"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/marginstatus"
 	"github.com/maimuzo/continuo/internal/normalize"
 	"github.com/maimuzo/continuo/internal/prompt"
@@ -131,12 +132,26 @@ type Tracker interface {
 	// 2つ目の戻り値は、ページ数の上限で古い側を読み切れなかったら true である。
 	FetchRelayComments(ctx context.Context, issueNodeID string) ([]tracker.Comment, bool, error)
 	// FetchViewer は、いま使っているトークンの持ち主を返す（設計 3-77b）。
-	// **担当者を書き足すにはノード ID が要る。**
+	// **自分のログイン名で書かれた印は、投稿者の立場を確かめずに数える**ために使う（issue #369）。
 	FetchViewer(ctx context.Context) (tracker.Assignee, error)
-	// AddAssignees は issue に担当者を書き足す（設計 3-77b）。**置き換えではない。**
-	AddAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]tracker.Assignee, error)
-	// RemoveAssignees は issue から担当者を外す（設計 3-77c）。**名指しした1人だけを外す。**
-	RemoveAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]tracker.Assignee, error)
+	// LookupAssigneeField は担当continuo の欄と選択肢を読む（issue #369）。
+	//
+	// **issue の担当者（assignee）は読みも書きもしない。**担当は担当continuo の欄の値で決める。
+	LookupAssigneeField(ctx context.Context) (tracker.AssigneeFieldLookup, error)
+	// FetchAssigneeValues はカンバンの全部の item の担当continuo の値を読む（起動時の控えの作り直し）。
+	FetchAssigneeValues(ctx context.Context) (tracker.AssigneeValues, error)
+	// FetchAssigneeValuesByItemIDs は名指しした item の担当continuo の値を読む（巡回ごと・書く直前）。
+	FetchAssigneeValuesByItemIDs(ctx context.Context, itemIDs []string) ([]tracker.AssigneeItemValue, error)
+	// SetAssigneeValue は item の担当continuo の値を、その選択肢にする。
+	SetAssigneeValue(ctx context.Context, itemID, optionID string) error
+	// ClearAssigneeValue は item の担当continuo の値を空にする。
+	ClearAssigneeValue(ctx context.Context, itemID string) error
+	// ApplyAssigneeOptions は担当continuo の欄の選択肢を足す・外す（欄が無ければ作る）。
+	ApplyAssigneeOptions(ctx context.Context, change tracker.AssigneeOptionChange) (tracker.AssigneeOptionWrite, error)
+	// ConsolidateOwnAssigneeOptions は、自分の ULID の選択肢を、いまの表示名の1つにまとめる。
+	ConsolidateOwnAssigneeOptions(ctx context.Context, ulid string, keep tracker.AssigneeOptionSpec) (tracker.AssigneeConsolidation, error)
+	// CommentAuthorAssociation はコメントの投稿者の立場（author_association）を REST で読む。
+	CommentAuthorAssociation(ctx context.Context, owner, repo, commentURL string) (string, error)
 	// VerifyStatusOptions は Status の選択肢名がまだ設定と一致するかを検査し直す（設計 3-6）。
 	VerifyStatusOptions(ctx context.Context, cfg config.TrackerConfig) error
 	// StatusOptionNames はカンバン側の Status の選択肢名を全部返す（設計 3-83）。
@@ -182,6 +197,12 @@ type HerdrClient interface {
 	AgentList(ctx context.Context) (*herdr.AgentListResult, error)
 	// AgentSendKeys は agent にキーを送る。**blocked のとき `["esc"]` を送る**（設計 3-11）。
 	AgentSendKeys(ctx context.Context, params herdr.AgentSendKeysParams) error
+	// PaneProcessInfo は pane のシェルと前面のプロセスを読む（issue #369。`claude.config_dir` を書いたときだけ呼ぶ）。
+	PaneProcessInfo(ctx context.Context, params herdr.PaneProcessInfoParams) (*herdr.PaneProcessInfoResult, error)
+	// PaneSendText は pane へ文字をそのまま送る（issue #369。`export CLAUDE_CONFIG_DIR=…` を送る）。
+	PaneSendText(ctx context.Context, params herdr.PaneSendTextParams) (*herdr.PaneSendTextResult, error)
+	// PaneWaitForOutput は pane の出力に印の行が出るのを待つ（issue #369。送った値の読み戻し）。
+	PaneWaitForOutput(ctx context.Context, params herdr.PaneWaitForOutputParams) (*herdr.PaneWaitForOutputResult, error)
 	// AgentRead は agent の画面を読む。**確認の画面で止まったときに、閉じる前に1回だけ読む**
 	// （設計 3-11。issue #347）。入力は送らない。
 	AgentRead(ctx context.Context, params herdr.AgentReadParams) (*herdr.AgentReadResult, error)
@@ -255,7 +276,22 @@ type Options struct {
 	// **空なら statusLine を書かず、statusline取得も開かない**（テストの多くは渡さない）。
 	StatuslineSocketPath string
 	// HookSocketPath は hook を受ける socket の絶対パスである（設定ファイルに埋め込む）。必須。
+	// `<socket の置き場所>/<ULID>/hooks.sock` である（issue #369。internal/socketpath の Prepare）。
 	HookSocketPath string
+	// StateDir は `.continuo_state/` の絶対パスである（issue #369。internal/instance の Paths.StateDir）。
+	//
+	// **issue ごとの設定ファイル・hook の逃がし先（`--pending-dir`）・system-prompt.md・quota.json・
+	// margin-status・plugins/・statusline-fetch/ は、すべてこの下に置く。**socket の置き場所からは導かない
+	// （socket は `.continuo_state/` に置かない。パスの長さの上限のため）。
+	//
+	// **空なら filepath.Dir(HookSocketPath) を使う。**これはテストのための口であり、本番（internal/daemon）は
+	// 必ず渡す。空のまま本番で動くと、`.continuo_state/` ではなく socket の隣へ書く。
+	StateDir string
+	// Instance はこの continuo の ULID・表示名・置き場所である（issue #369）。
+	//
+	// **nil ならテストのための既定である**（ULID を使う処理は自分の選択肢を1つも持たないものとして動く）。
+	// 本番（internal/daemon）は必ず渡す。
+	Instance *instance.Instance
 	// ContinuoPath は `continuo hook` を起動する実行ファイルの絶対パスである。
 	// 空なら os.Executable() の結果を使う。
 	ContinuoPath string
@@ -303,11 +339,21 @@ type Orchestrator struct {
 	slSocketPath string
 	// slDisabled は statusline を使えなくした印である（sl.sock を開けなかったとき。DisableStatusline）。
 	// **立っていれば statusLine を書かず、statusline取得も開かない**（issue #284）。
-	slDisabled     atomic.Bool
-	socketPath     string
-	runtimeDir     string
+	slDisabled atomic.Bool
+	socketPath string
+	// stateDir は `.continuo_state/` の絶対パスである（issue #369。Options.StateDir）。
+	stateDir string
+	// inst はこの continuo の ULID・表示名・置き場所である（issue #369。nil ならテストの既定）。
+	inst *instance.Instance
+	// assignees は担当continuo の欄について持つ状態である（issue #369。assignee.go）。
+	assignees      assigneeBook
 	continuoPath   string
 	transcriptRoot string
+	// configDirNotPassedWarned は「CLAUDE_CONFIG_DIR が pane に届いていない」を1度書いた印である（issue #369。hookinput.go）。
+	configDirNotPassedWarned atomic.Bool
+	// paneEnvOpts は pane へ CLAUDE_CONFIG_DIR を渡すときの予算と間隔である（issue #369。claudeconfigdir.go）。
+	// ゼロ値なら herdr の既定（30秒・500ms）。テストだけが SetPaneEnvOptionsForTest で縮める。
+	paneEnvOpts    herdr.PaneEnvOptions
 	logger         *slog.Logger
 	now            func() time.Time
 	newSessionUUID func() (string, error)
@@ -484,7 +530,7 @@ type Orchestrator struct {
 	// **通常の着手の失敗の記録（`failures`）とは混ぜない。**混ぜると、通常の着手で失敗が積もった
 	// issue（人間がまさに引き取りたいもの）が、用意の1回の失敗で上限を超えて `failure_state` へ落ちる。
 	directChatSetupFailures map[string]*directChatSetupFailure
-	// directChatAssigneeWriting は、担当者が1人ではない direct chat のカードへ書く経路（設計 3-83h）が
+	// directChatAssigneeWriting は、担当continuo が自分ではない direct chat のカードへ書く経路（設計 3-83h）が
 	// 走っている最中の issue の集合である（キーは project item の ID。**mu が守る。メモリだけに持つ**）。
 	// **立っているあいだは次の書き込みを立てない**（2本が並ぶと、コメントが2件付きうる）。
 	directChatAssigneeWriting map[string]bool
@@ -574,7 +620,7 @@ func New(opts Options) (*Orchestrator, error) {
 	}
 
 	// hook が渡す transcript_path を受け入れる根を決める（外部入力の検査に使う）。
-	transcriptRoot, rootErr := resolveTranscriptRoot(opts.TranscriptRoot)
+	transcriptRoot, rootErr := resolveTranscriptRoot(opts.TranscriptRoot, opts.Config.Claude.ConfigDir)
 	if rootErr != nil {
 		// **起動は止めない。**根が決まらなくても「通常のファイルか」の検査は効く。
 		logger.Warn("transcript の置き場所の根を決められません（置き場所の検査だけを行いません）",
@@ -591,14 +637,22 @@ func New(opts Options) (*Orchestrator, error) {
 	// **持ち主の取得は既定で本物の `gh` を呼ぶ**（設計 3-65）。`GHAuthCheck` のように
 	// 「nil なら何もしない」にすると、**呼び出し元が渡し忘れた瞬間に印だけの判定へ静かに戻る。**
 	//
-	// **持ち回りで参加者を見分ける値も、この持ち主のログイン名である**（設計 3-77-0）。
-	// **この機械の名前は取らない。**`os.Hostname()` は重複しうるうえ、
-	// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-	// アカウント1つにつき continuo は1つである。
+	// **持ち回りで参加者を見分ける値は、このログイン名ではなく continuo の ULID である**（issue #369。設計 3-77-0）。
+	// 同じ GitHub アカウントで、Claude アカウントごとに continuo を動かせる。
+	// このログイン名は、印の投稿者が自分のものかを見分けるのに使う（同じログイン名の印は立場を確かめずに残す）。
 	ghLogin := opts.GHLogin
 	if ghLogin == nil {
 		ghLogin = tracker.GHAPIUserLoginForHost(opts.Config.Tracker.Provider.Host)
 	}
+	// **`.continuo_state/` の場所**（issue #369）。本番は必ず渡す。空はテストの口である（Options.StateDir）。
+	stateDir := opts.StateDir
+	if stateDir == "" {
+		stateDir = filepath.Dir(opts.HookSocketPath)
+	}
+	if !filepath.IsAbs(stateDir) {
+		return nil, i18n.Errorf(i18n.KeyOrchestratorStateDirNotAbs, stateDir)
+	}
+
 	shutdown, shutdownCancel := context.WithCancel(context.Background())
 
 	// **読み直しは絶対パスのときだけ行う**（設計 3-24）。`config.Load` は相対パスを受け付けない。
@@ -618,7 +672,8 @@ func New(opts Options) (*Orchestrator, error) {
 		rl:              opts.RateLimit,
 		slSocketPath:    opts.StatuslineSocketPath,
 		socketPath:      opts.HookSocketPath,
-		runtimeDir:      filepath.Dir(opts.HookSocketPath),
+		stateDir:        stateDir,
+		inst:            opts.Instance,
 		continuoPath:    continuoPath,
 		transcriptRoot:  transcriptRoot,
 		logger:          logger,
@@ -648,7 +703,7 @@ func New(opts Options) (*Orchestrator, error) {
 		cleanupErrors:  map[string]cleanupError{},
 		// **用意の失敗の記録は、通常の着手の失敗（`failures`）と別に持つ**（設計 3-83d）。
 		directChatSetupFailures: map[string]*directChatSetupFailure{},
-		// **担当者の人数による書き込みの番**（設計 3-83h）。
+		// **担当continuo の値による書き込みの番**（設計 3-83h）。
 		directChatAssigneeWriting: map[string]bool{},
 		shutdown:                  shutdown,
 		shutdownCancel:            shutdownCancel,
@@ -656,10 +711,11 @@ func New(opts Options) (*Orchestrator, error) {
 		quota:            newQuotaStore(),
 		statuslineNotify: make(chan struct{}, 1),
 	}
-	// **quota.json は実行時ディレクトリに置く**（issue #284）。使用率を読む設定（`none` 以外）のときだけ。
-	orc.marginStatusPath = marginstatus.Path(opts.Config.RateLimit, opts.HookSocketPath)
-	if opts.Config.RateLimit.Source != ratelimit.SourceNone && opts.HookSocketPath != "" {
-		orc.quotaPath = filepath.Join(orc.runtimeDir, quotaFileName)
+	// **quota.json と margin-status は `.continuo_state/` に置く**（issue #284・#369）。
+	// 使用率を読む設定（`none` 以外）のときだけ。
+	orc.marginStatusPath = marginstatus.Path(opts.Config.RateLimit, orc.stateDir)
+	if opts.Config.RateLimit.Source != ratelimit.SourceNone {
+		orc.quotaPath = filepath.Join(orc.stateDir, quotaFileName)
 	}
 	// **`oauth_usage_api` で refresh_interval_ms が polling.interval_ms 以下なら、起動時に1回だけ知らせる**
 	// （issue #284）。起動は止めず、polling.interval_ms の2倍として扱う（quotaRefreshInterval）。
@@ -722,6 +778,22 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	// **巡回を始める前に、担当continuo の欄と自分の選択肢を用意する**（issue #369。assignee.go）。
+	// **daemon は復元より前に呼んでいる**（復元が担当を判定するため）。用意済みなら呼び直さない。
+	// 呼ばれていない道（テスト）のためにここにも残す。
+	// **用意できなければ巡回を始めずに誤りを返す。**daemon はそれを起動の失敗として返す。
+	// 担当を判定できないまま巡回すると、自分の担当の issue を他の continuo の入札に渡しうる。
+	if !o.assigneeFieldPrepared() {
+		if err := o.PrepareAssigneeField(ctx); err != nil {
+			// **止めろと言われて途中で切れたのなら、ふつうの停止として返す。**用意の誤りとして返すと、
+			// 起動の直後に Ctrl+C を押しただけで daemon が異常終了（終了コード 1）を報告する。
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+	}
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -831,6 +903,15 @@ func (o *Orchestrator) Tick(ctx context.Context) {
 		o.forgetGatedNotOnBoard(candidates)
 	}
 
+	// **担当の判定より先に、自分の選択肢が在るかを確かめる**（issue #369。assignee.go）。
+	// 消えていれば足し直し、控えた item のうち空になったものへ自分の値を書き戻す。
+	o.maintainOwnOption(ctx)
+	// **書けていなかった released を書き直す**（releaseOwnValue・releaseStrayHold が控えたもの）。
+	// 着手の判定より前に行う。書ければ、この巡回からその issue を判定し直せる。
+	o.retryPendingReleased(ctx)
+	// **この巡回で使う担当continuo の値をまとめて読む**（候補と走っている run の item）。
+	o.refreshAssigneeValues(ctx, tick, o.assigneeItemIDsForTick(candidates))
+
 	o.reconcileRunning(ctx)
 	o.reconcileWorktrees(ctx)
 	o.checkStalls(ctx)
@@ -885,7 +966,7 @@ func (o *Orchestrator) candidateStates() []string {
 		// どちらでも「足さない」が正しい。
 		if len(options) > 0 && o.noteDirectChatMissing() {
 			o.logger.Warn("tracker.direct_chat_state の Status がカンバンにありません（direct chat は使えません。"+
-				"使うなら GitHub の画面で Status の選択肢を1つ足してください。API で足すと設定済みの Status が全部消えます）",
+				"使うなら GitHub の画面で Status の選択肢を1つ足してください。API で足すとき既存の選択肢の id を添えないと、設定済みの Status の値が消えます）",
 				"direct_chat_state", want,
 				"カンバンの選択肢", strings.Join(options, ", "))
 		}
@@ -1231,7 +1312,7 @@ func (o *Orchestrator) wakeRuns(ctx context.Context) {
 		//
 		// **担当の確認より前に置くことが要である。**あとに置くと、
 		// `handoffLostOnResume` が「担当が自分でない」と判定した瞬間に
-		// `stopBecauseHandoffLost` が走る。**人間がチャットしながら自分を
+		// 引き継ぎの印が付く。**人間がチャットしながら自分を
 		// 担当者に付けるのは普通の操作であり、そこで画面が消える。**
 		//
 		// **印だけでなく、控えの Status でも見る**（`cardInDirectChat`）。印を立てるのは巡回の段1 なので、
@@ -1244,23 +1325,27 @@ func (o *Orchestrator) wakeRuns(ctx context.Context) {
 		}
 		// **direct chat の pane を用意している最中の run も起こさない**（設計 3-83d の用意の段2）。
 		// 送るか下ろすかは用意の段3 が決める。**ここで担当を確かめ直すと、用意の段2 が使っている
-		// pane を `stopBecauseHandoffLost` が閉じうる。**
+		// pane を引き継ぎの手を離す道が閉じうる。**
 		if rs.isPreparing() {
 			continue
 		}
 		// **終わらせる処理が走っている run も起こさない**（設計 3-83f）。turn の終わりが direct chat を見て
 		// 送る印を立てたあと、巡回より先に人間が `Done` などへ動かすと、印が残ったまま終わらせる処理が始まる。
 		// 起こすと、終わらせる処理（成果のコメントの確認・`after_run`・`pane.close`）と並んで続きの指示が届く。
-		// **担当の確認より前に置く。**終わらせている run で `stopBecauseHandoffLost` を走らせないためである。
+		// **担当の確認より前に置く。**終わらせている run に引き継ぎの印を付けて手を離す道へ入れないためである。
 		if rs.isTerminating() {
 			continue
 		}
 		// **turn を送る前に、担当がこの機械のままかを1回だけ確かめる**（設計 3-77c）。
 		// **効くのは復元した run と、この機能より前に着手した run だけである。**
 		// **確かめずに送ると、担当が既に移っていても丸ごと1回ぶん働く**（`after_run` も走る）。
+		// **移っていたら止めずに引き継ぎの印を付ける**（issue #369）。turn ループの頭が、push を頼む文面だけを
+		// 1度送るか手を離すかを決める。走っている turn の終わりを待つ run は、その終わりで決める。
 		if lost, newAccount := o.handoffLostOnResume(ctx, rs); lost {
-			o.stopBecauseHandoffLost(ctx, rs, newAccount)
-			continue
+			rs.markHandoffMoved(newAccount)
+			if !rs.awaitingTurnEnd() {
+				rs.setNeedsPrompt()
+			}
 		}
 		if rs.takeAwaitTurnEnd() {
 			if !o.startTurnLoop(ctx, rs, true) {
@@ -1693,14 +1778,14 @@ func IssueSlug(identifier string) string {
 	return s
 }
 
-// issueDir は issue ごとの実行時ディレクトリを返す（設計 3-12 / 3-19）。
+// issueDir は issue ごとのディレクトリを返す（設計 3-12 / 3-19。issue #369）。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>
+//	<.continuo_state>/issues/<issue のスラグ>
 //
 // identifier: issue の識別子。
 // 戻り値: issue ごとのディレクトリの絶対パス。
 func (o *Orchestrator) issueDir(identifier string) string {
-	return filepath.Join(o.runtimeDir, hookserver.IssuesDirName, IssueSlug(identifier))
+	return filepath.Join(o.stateDir, hookserver.IssuesDirName, IssueSlug(identifier))
 }
 
 // pendingDir は hook の逃がし先を返す（設計 3-19）。

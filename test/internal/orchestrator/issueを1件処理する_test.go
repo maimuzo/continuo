@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "ed4b122cc76808baf42272688c6e36012ac56b87f6d4ca6028a3bd935bbbffc5", "SOURCE": "docs/spec/usecases/particular_case/issueを1件処理する.cfg.json"}
+// {"RUCM-CFG-SHA256": "5930422d4a3fc5a0b5cc9b80049ca2c36257306ebba82ca7e920e24aa41e1144", "SOURCE": "docs/spec/usecases/particular_case/issueを1件処理する.cfg.json"}
 //
 // **ユースケース記述「issueを1件処理する」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -28,7 +28,6 @@ import (
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/orchestrator"
 	"github.com/maimuzo/continuo/internal/ratelimit"
-	"github.com/maimuzo/continuo/internal/tracker"
 )
 
 // {"RUCM-PATH": "P021"}
@@ -1881,8 +1880,7 @@ func Test_issueを1件処理する_P002_20turn回しても記録は着手と終�
 func Test_issueを1件処理する_P011_担当が移っていたらturnの終わりで止める(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			// **1回の turn のあいだに確かめ直す時刻が来るようにする。**
-			cfg.Tracker.Provider.Handoff.RecheckIntervalMs = 1
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは、turn の終わりごとに担当continuo の欄を読み直して行う（verifyHandoff）。
 		},
 	})
 	fx.AllowLog("担当が移ったので")
@@ -1896,10 +1894,10 @@ func Test_issueを1件処理する_P011_担当が移っていたらturnの終わ
 
 	fx.Herdr.Handle(herdr.MethodAgentPrompt, func(params map[string]any) (any, *rpcErr) {
 		// **turn が終わる前に、別の機械が担当を取り上げた状態にする。**
-		fx.Tracker.SetAssignees("PVTI_item188", rivalLogin)
+		fx.Tracker.SetAssigneeValueByName("PVTI_item188", testOtherOption)
 		fx.Tracker.AddCommentBy(issueNode(188), rivalLogin, handoff.FormatHold(handoff.Hold{
-			Assignee: rivalLogin,
-			Branch:   "continuo/octocat/hello-world/188", At: time.Now(),
+			OwnerID: testOtherULID, Owner: testOtherOption,
+			Branch: "continuo/octocat/hello-world/188", At: time.Now(),
 		}), time.Now())
 		fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
 		return map[string]any{
@@ -2009,48 +2007,74 @@ func Test_issueを1件処理する_P030_hookが届いていれば起動してい
 
 // {"RUCM-PATH": "P050"}
 //
-// Test_issueを1件処理する_P050_候補の写しでは自分が担当でも取り直して担当者にいなければ着手しない は、設計 3-27 を確かめる。
+// Test_issueを1件処理する_P050_巡回の写しでは自分が担当でも読み直して自分でなければ着手しない は、設計 3-27 を確かめる。
 //
-// 目的: 担当を手放した直後の issue に、同じ機械がもう1度着手しないこと。
-// **着手すると、GitHub の上では担当者がいないので別の機械が入札して拾い、同じ branch で2台が動く。**
+// 目的: 担当を手放した直後の issue に、同じ continuo がもう1度着手しないこと。
+// **値の写しは巡回の頭で1回だけ読む。**そのあとで手放しが値を空にすると、同じ巡回の着手の判定は
+// 古い写し（担当は自分）のまま関門を通る。**着手すると、値が空なので別の continuo が入札して拾い、
+// 同じ branch で2台が動く。**だから着手の直前に読み直す（`ownValueLostSinceSnapshot`）。
 //
-// 与える情報: カンバンの実体は担当者が0人なのに、候補の一覧には「担当はこの機械」という
-// 古い写しが載っている issue（手放しが候補の取得のあとで担当者を外した状況）。
-// 成功条件: 着手の直前の取り直しが走り、Status を書かず、run の登録が残らないこと。
-func Test_issueを1件処理する_P050_候補の写しでは自分が担当でも取り直して担当者にいなければ着手しない(t *testing.T) {
+// 与える情報: 担当continuo が自分で、自分の生きた hold がある `In Progress` の issue。
+// **巡回の頭で写しを読んだ直後に、値を空にする**（手放しが写しのあとで値を消した状況）。
+// 成功条件: 着手の直前の読み直しが走り、Status を書かず、run の登録が残らないこと。
+// 担当continuo にも触らず、`released` も書かないこと。
+func Test_issueを1件処理する_P050_巡回の写しでは自分が担当でも読み直して自分でなければ着手しない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	holdPrompt(fx)
-	// **実体は `In Progress` で担当者0人。**手放しは Status を動かさない。
-	fx.Tracker.AddIssue(sampleIssue(4201, "In Progress"))
-	stale := sampleIssue(4201, "In Progress")
-	stale.Assignees = []tracker.Assignee{{ID: "U_" + fakeViewerLogin, Login: fakeViewerLogin}}
-	stale.AssigneeCount = 1
-	fx.Tracker.SetExtraCandidates(stale)
-	fx.AllowLog("この機械が担当者にいないので着手しません", "着手を取りやめました")
+	// **実体は `In Progress`。**手放しは Status を動かさない。
+	issue := sampleIssue(4201, "In Progress")
+	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
+	// **自分の生きた hold を置く。**無いと関門が hold を書き足し、その hold が新しい担当を待たせる。
+	now := time.Now()
+	fx.Tracker.AddCommentBy(issueNode(4201), fakeViewerLogin, handoff.FormatHold(handoff.Hold{
+		OwnerID: testSelfULID, Owner: testSelfOption,
+		Branch: "continuo/octocat/hello-world/4201", At: now,
+	}), now)
+	fx.AllowLog("担当continuo がこの continuo ではないので着手しません", "着手を取りやめました")
+
+	// **巡回の頭の写しの読み取りが済んだ直後に値を空にする。**
+	// 読み取りは偽の tracker の錠の中で済むので、錠を取る `SetAssigneeValueByName` は必ずそのあとになる。
+	flipped := make(chan struct{})
+	go func() {
+		defer close(flipped)
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if fx.Tracker.CountCall("FetchAssigneeValuesByItemIDs") >= 1 {
+				fx.Tracker.SetAssigneeValueByName(issue.ID, "")
+				return
+			}
+			time.Sleep(50 * time.Microsecond)
+		}
+	}()
 
 	fx.Orc.Tick(context.Background())
-	waitFor(t, 10*time.Second, "着手の直前の取り直しが走る", func() bool {
-		return fx.Tracker.CountIDRefreshes() > 0
+	<-flipped
+	waitFor(t, 10*time.Second, "着手の直前の読み直しが走る", func() bool {
+		return fx.Tracker.CountCall("FetchAssigneeValuesByItemIDs") >= 2
 	})
 	fx.WaitRunsDrained(t, 10*time.Second)
 
 	if got := fx.Tracker.CountCall("UpdateStatus"); got != 0 {
-		t.Fatalf("担当者にいない issue の Status を書いた: UpdateStatus = %d 回, want 0", got)
+		t.Fatalf("担当が自分でない issue の Status を書いた: UpdateStatus = %d 回, want 0", got)
 	}
-	if got := fx.Tracker.CountCall("AddAssignees"); got != 0 {
-		t.Fatalf("この巡回で担当者を書いた: AddAssignees = %d 回, want 0（次の巡回で、いまの担当者で判定し直す）", got)
+	// **止めたのが着手の直前の読み直しであることを確かめる**（関門で止まったなら、この検査の狙いを外している）。
+	if !strings.Contains(fx.Logs.String(), "着手の直前に読み直したら、担当continuo がこの continuo ではないので着手しません") {
+		t.Fatalf("着手の直前の読み直しで止めていない:\n%s", fx.Logs.String())
 	}
-	// **issue へも何も書かない**（実装レビュー2周目の LOW）。**担当は既に自分に無いので、
-	// 後始末で担当者を外したり、`released` のコメントを出したりしてはならない。**
-	// 別の機械が拾ったあとの issue へ「手放した」と書くことになる。
-	if got := fx.Tracker.CountCall("RemoveAssignees"); got != 0 {
-		t.Fatalf("担当が自分に無い issue の担当者を外しに行った: RemoveAssignees = %d 回, want 0", got)
+	// **担当は既に自分に無いので、値を書いたり消したり、`released` を出したりしてはならない。**
+	// 別の continuo が拾ったあとの issue へ「手放した」と書くことになる。
+	if got := fx.Tracker.CountCall("SetAssigneeValue"); got != 0 {
+		t.Fatalf("この巡回で担当continuo を書いた: SetAssigneeValue = %d 回, want 0", got)
 	}
-	if got := fx.Tracker.CommentsOf(stale.ID); len(got) != 0 {
-		t.Fatalf("担当が自分に無い issue へコメントを書いた: %v", got)
+	if got := fx.Tracker.CountCall("ClearAssigneeValue"); got != 0 {
+		t.Fatalf("担当が自分に無い issue の担当continuo を消しに行った: ClearAssigneeValue = %d 回, want 0", got)
 	}
-	if got := fx.Tracker.MarkedHandoffCommentsOf(stale.ID, config.HandoffReleasedMarker); len(got) != 0 {
+	if got := fx.Tracker.MarkedHandoffCommentsOf(issueNode(4201), config.HandoffReleasedMarker); len(got) != 0 {
 		t.Fatalf("担当が自分に無い issue へ released を書いた: %v", got)
+	}
+	if got := fx.Tracker.MarkedHandoffCommentsOf(issueNode(4201), config.HandoffHoldMarker); len(got) != 1 {
+		t.Fatalf("hold を書き足した（または消えた）: %d 件, want 1", len(got))
 	}
 }
 

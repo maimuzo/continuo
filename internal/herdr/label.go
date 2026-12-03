@@ -36,4 +36,22 @@ func IssueLabel(owner, repo string, number int) string {
 // **もう1つ、作るのに失敗したとき（応答が期限を過ぎた・ID が返らなかった）に、作る前と後の一覧の差から
 // 増えた statusline取得の workspace を、この label で見分けて閉じ残しの一覧へ拾う**（internal/workspace の
 // OpenStatuslineWorkspace）。**名前を変えると、この2つが黙って効かなくなる。**
+//
+// **常駐が貼るのは、この後ろに ULID を足したもの（StatuslineFetchLabelFor）である**（issue #369）。
+// この定数そのものは、ULID の決まらない道（テスト）でだけ貼る。
 const StatuslineFetchLabel = "continuo statusline fetch"
+
+// StatuslineFetchLabelFor は、その ULID の continuo が statusline取得の workspace に貼る label を返す
+// （`continuo statusline fetch <ULID>`。issue #369）。
+//
+// **ULID を足すのは、同じ機械の2つの continuo が herdr の画面を共有するためである。**閉じ残しの片付けと、
+// 作るのに失敗したときの一覧の差は、自分の label だけを見る。他の continuo の statusline取得の workspace を、
+// 自分の閉じ残しとして閉じない。
+//
+// ulid: continuo の ULID。空なら StatuslineFetchLabel をそのまま返す。
+func StatuslineFetchLabelFor(ulid string) string {
+	if ulid == "" {
+		return StatuslineFetchLabel
+	}
+	return StatuslineFetchLabel + " " + ulid
+}

@@ -94,9 +94,9 @@ func agentView(t *testing.T, fx *fixture, identifier, first string) string {
 //
 // 見るもの:
 //
-//	--append-system-prompt-file <実行時ディレクトリ>/issues/<スラグ>/system-prompt.md （そのファイルが在る）
+//	--append-system-prompt-file <起動したディレクトリ>/.continuo_state/issues/<スラグ>/system-prompt.md （そのファイルが在る）
 //	--system-prompt-snapshot off                                                      （毎回付ける）
-//	--plugin-dir <実行時ディレクトリ>/plugins/<12桁>/continuo-agent-procedures         （SKILL.md が在る）
+//	--plugin-dir <起動したディレクトリ>/.continuo_state/plugins/<12桁>/continuo-agent-procedures         （SKILL.md が在る）
 //
 // t: テストコンテキスト。
 // fx: fixture。

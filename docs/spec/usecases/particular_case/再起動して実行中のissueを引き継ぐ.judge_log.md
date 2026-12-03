@@ -61,3 +61,7 @@
 | 49 | 経路に出さなかった失敗 | 引き継いだ回数の書き戻し、逃がし先の読み戻し、ダッシュボード、pane の close、Status の書き込み、置き場所の走査の6つは、本文の表にだけ書いた | どれも WARN を出して次の段へ進み、後ろの段が1つも変わらない。代替フローにすると経路が掛け算で増え、区別できる結果が増えない | `internal/orchestrator/restore.go`、`internal/daemon/daemon.go` の `Run` | 75% |
 | 50 | 経路の数 | 直す前 21、掃除と pane 無しの扱いを分ける前 90、分けたあと 33、listen の検査を全部の経路へ通したあと 50、中断と連打を別の記述へ分けたあと 48 | 掃除を分けて 90 から 38 へ、pane 無しの扱いを分けて 38 から 33 へ減った。listen の検査を1か所にして引き継がない経路もそこへ戻したので、listen の失敗で起動を止める経路が、戻ってくる経路ごとに1本ずつ増えた（33 から 50）。どれも実装が通る経路である | `docs/spec/usecases/particular_case/起動時に終わったworktreeと孤児branchを掃除する.rucm.md`、`docs/spec/usecases/particular_case/再起動でpaneが残っていないrunを扱う.rucm.md`、`internal/orchestrator/restore.go` の `Restore` | 90% |
 | 51 | 基本フローの POSTCONDITION（引き継いだ run の継続の指示） | 継続の指示は、使える値でマージンを切った期間が在り Claude Code が動けるなら切り上げの文面である、と書いた。段は足していない | 送るのは最初の巡回が起こす turn ループで、文面は `buildTurnText` の1か所が決める（設計 3-27a）。切り上げの指示を送った印と「行き先を待つ」印はメモリだけなので、起動し直すと消え、切り上げの指示がもう1回届く（設計 3-27a の残る限界）。立て直した直後は使える値が無い（新しさの時刻がゼロ） | `internal/orchestrator/turn.go` の `buildTurnText`、`internal/orchestrator/marginstatus.go` の `readQuota` | 85% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。

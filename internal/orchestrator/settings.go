@@ -20,7 +20,7 @@ import (
 
 // settingsFileName は issue ごとの Claude Code の設定ファイルの名前である（設計 3-12）。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/settings.json
+//	<.continuo_state>/issues/<issue のスラグ>/settings.json
 //
 // **worktree の中には置かない。**置くと `--settings` を選んだ意味が無くなる。
 const settingsFileName = "settings.json"
@@ -205,7 +205,7 @@ func toolGateNewGateID() string {
 //
 // **囲いは合言葉と位置の2つで決める**（設計 3-64e）。
 // **合言葉。**印には着手のたびに作り直した乱数が入る。外部が閉じ印を書くには、
-// まず `<実行時ディレクトリ>/issues/<スラグ>/settings.json` を読まなければならない。
+// まず `<.continuo_state>/issues/<スラグ>/settings.json` を読まなければならない。
 // **位置。**合言葉を読まれた場合に備えて、囲いの終わりを
 // **「この指示文の中で最後に現れる閉じ印」**と言い切る。
 // 外部が書けるのは差し込まれる JSON の中だけで、**その後ろに続く文はこちらが書いた本文であり、
@@ -352,7 +352,7 @@ func toolGateApplies(mode string, repoIsPrivate *bool) bool {
 //
 // 書く場所と中身は次のとおりである。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/settings.json
+//	<.continuo_state>/issues/<issue のスラグ>/settings.json
 //
 //	{
 //	  "hooks": { "Stop": [{"hooks":[{"type":"command",
@@ -454,7 +454,7 @@ func (o *Orchestrator) writeSettingsFile(issue tracker.Issue, worktree string) (
 // writeStatusSignalFile は、取り得る値を `continuo hook` へ渡すファイルを書く
 // （issue #274 の経路1。設計 3-25）。
 //
-//	<実行時ディレクトリ>/issues/<issue のスラグ>/status-signal.json
+//	<.continuo_state>/issues/<issue のスラグ>/status-signal.json
 //
 //	{ "identifier": "octocat/hello-world#274", "prefix": "CONTINUO-STATUS:",
 //	  "values": { "blocked": "Blocked", "review": "In Review", "working": null } }
@@ -477,7 +477,7 @@ func (o *Orchestrator) writeSettingsFile(issue tracker.Issue, worktree string) (
 func (o *Orchestrator) writeStatusSignalFile(identifier string) {
 	dir := o.issueDir(identifier)
 	if !filepath.IsAbs(dir) {
-		// 実行時ディレクトリが決まっていない。相対パスへは書かない
+		// `.continuo_state/` の場所が決まっていない。相対パスへは書かない
 		// （hook は絶対パスの `--pending-dir` の親しか読まないので、書いても読まれない）。
 		return
 	}
@@ -517,14 +517,14 @@ func (o *Orchestrator) writeStatusSignalFile(identifier string) {
 //
 //	--append-system-prompt-file <issueDir>/system-prompt.md   フローチャート・対応表・この issue の値
 //	--system-prompt-snapshot off                             起動のたびに、その起動で渡した版を使わせる
-//	--plugin-dir <実行時ディレクトリ>/plugins/<12桁>/continuo-agent-procedures
+//	--plugin-dir <.continuo_state>/plugins/<12桁>/continuo-agent-procedures
 //
 // **`off` は毎回付ける。**既定の `on` は会話の最初の要求で組み立てたシステムプロンプトをセッションに記録し、
 // `--resume` のあとも compaction までその記録を使う。最初の1回だけ `off` にしても、次の `on` の起動で
 // 最初の記録へ戻る（2026-10-24〜26 に Claude Code 2.1.310 で実測）。
 //
 // **呼ぶ前に `prepareClaudeLaunch` で2つのファイルを用意しておくこと。**ここは引数を組み立てるだけである。
-// **パスは身元ファイルの値からは決めない。**continuo が持つ `issueDir` と実行時ディレクトリから決める。
+// **パスは身元ファイルの値からは決めない。**continuo が持つ `issueDir` と `.continuo_state/` から決める。
 //
 // **hook のコマンド行（`writeSettingsFile`）は、ここでは組み立てない。**この関数が変えるのは
 // Claude Code の起動の引数だけで、hook と statusline が受け取る引数・宛先・本体との約束には触れない。
@@ -540,7 +540,7 @@ func (o *Orchestrator) claudeStartArgs(identifier, settingsPath, sessionUUID, re
 		"--settings", settingsPath,
 		"--append-system-prompt-file", o.systemPromptPath(identifier),
 		"--system-prompt-snapshot", "off",
-		"--plugin-dir", agentplugin.PluginDir(o.runtimeDir),
+		"--plugin-dir", agentplugin.PluginDir(o.stateDir),
 	}
 	if resumeUUID != "" {
 		args = append(args, "--resume", resumeUUID)

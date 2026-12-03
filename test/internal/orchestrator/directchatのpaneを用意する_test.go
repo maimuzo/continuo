@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "cb9e3a2126768e664dc07a5ab28e8820f532913db058968b55dba9865cd90fc5", "SOURCE": "docs/spec/usecases/particular_case/directchatのpaneを用意する.cfg.json"}
+// {"RUCM-CFG-SHA256": "21ca7357a90ffa05f46141ea01d142239b6e0c0155f281e042f1db0ce7fc7030", "SOURCE": "docs/spec/usecases/particular_case/directchatのpaneを用意する.cfg.json"}
 //
 // **ユースケース記述「directchatのpaneを用意する」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -73,7 +73,7 @@ func Test_directchatのpaneを用意する_P002_用意中に担当者が替わ�
 
 	fx.Orc.Tick(context.Background())
 	<-entered
-	fx.Tracker.SetAssignees(id, "someone-else")
+	fx.Tracker.SetAssigneeValueByName(id, testOtherOption)
 	release()
 
 	waitFor(t, 10*time.Second, "自分で開いた pane を閉じる", func() bool {
@@ -511,26 +511,29 @@ func Test_directchatのpaneを用意する_P014_worktreeのworkspaceにcwdの違
 
 // {"RUCM-PATH": "P019"}
 //
-// Test_directchatのpaneを用意する_P019_担当者が1人でないカードへ書いている最中の巡回では2本目を立てない は、設計 3-83h の書く経路を確かめる。
+// Test_directchatのpaneを用意する_P019_担当continuoが空のカードへ書いている最中の巡回では2本目を立てない は、設計 3-83h の書く経路を確かめる。
 //
-// 目的: 担当者の人数による書き込みは、門3 と巡回の段1 が巡回ごとに立てる。**書いている最中は次の巡回で2本目を立てない。**
-// 書き込みが巡回の間隔より長くかかると、2本が並んで書き、同じ機械がコメントを2件付けうる。
-// 与える情報: 担当者が0人の direct chat のカード。1本目の `UpdateStatus` を止めておき、その間にもう1回巡回を回す。
+// 目的: 担当continuo が空のときの書き込みは、門3 と巡回の段1 が巡回ごとに立てる。**書いている最中は次の巡回で2本目を立てない。**
+// 書き込みが巡回の間隔より長くかかると、2本が並んで書き、同じ continuo がコメントを2件付けうる。
+// 与える情報: 担当continuo が空の direct chat のカード。空の1回目の巡回を済ませてから、2回目の巡回の `UpdateStatus` を
+// 止めておき、その間にもう1回巡回を回す。
 // 成功条件: 止めている間に `UpdateStatus` が1回も記録されないこと。放したあと Status が `failure_state` になり、
-// 「担当者を1人に」が1件であること。
-func Test_directchatのpaneを用意する_P019_担当者が1人でないカードへ書いている最中の巡回では2本目を立てない(t *testing.T) {
+// 「担当continuo を1つ選んで」が1件であること。
+func Test_directchatのpaneを用意する_P019_担当continuoが空のカードへ書いている最中の巡回では2本目を立てない(t *testing.T) {
 	fx := newDirectChatFixture(t, nil)
-	fx.AllowLog("担当者が1人ではない")
+	fx.AllowLog("巡回2回続けて空なので")
 	issue := sampleIssue(360, humanState)
 	fx.Tracker.AddIssue(issue)
 	node := nodeIDOfIssue(issue)
 
+	// **空は巡回2回続けてから落とす**（3-83h）。1回目は何もしない。
+	fx.Orc.Tick(context.Background())
 	releaseUpdate, entered := fx.Tracker.HoldUpdate()
 	fx.Orc.Tick(context.Background())
 	select {
 	case <-entered:
 	case <-time.After(15 * time.Second):
-		t.Fatal("担当者の人数による書き込みが始まらない")
+		t.Fatal("担当continuo が空のときの書き込みが始まらない")
 	}
 	fx.Tracker.ResetCalls()
 
@@ -555,22 +558,22 @@ func Test_directchatのpaneを用意する_P019_担当者が1人でないカー�
 
 // {"RUCM-PATH": "P017"}
 //
-// Test_directchatのpaneを用意する_P017_担当者が1人で他人の候補には何もしない は、3-83h の判定の表の順3（印を持っていない機械）を確かめる。
+// Test_directchatのpaneを用意する_P017_担当者が1人で他人の候補には何もしない は、3-83h の判定の表の順4（印を持っていない continuo）を確かめる。
 //
-// 目的: どの機械が pane を持つかは担当者だけで決まる。**他人のアカウントが担当なら、この機械は何もしない。**
-// 与える情報: Status が direct chat で担当者が1人（他人）の候補。
-// 成功条件: 担当者の門（別のアカウント）に当たったことがログに出て、Status が動かず、コメントも書かず、
+// 目的: どの continuo が pane を持つかは担当continuo の値だけで決まる。**別の continuo の選択肢なら、この continuo は何もしない。**
+// 与える情報: Status が direct chat で、担当continuo が別の continuo の選択肢の候補。
+// 成功条件: 担当continuo の門に当たったことがログに出て、Status が動かず、コメントも書かず、
 // 印も付けず、`agent.start` も投げないこと。
 func Test_directchatのpaneを用意する_P017_担当者が1人で他人の候補には何もしない(t *testing.T) {
 	fx := newDirectChatFixture(t, nil)
 	issue := sampleIssue(303, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, "someone-else")
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 
 	fx.Orc.Tick(context.Background())
 
 	assertNotPrepared(t, fx, issue.ID, 0, 0)
-	assertGateLogged(t, fx, "担当者がこの PC の continuo のアカウントではないので、direct chat の pane を用意しません")
+	assertGateLogged(t, fx, "担当continuo がこの continuo ではないので、direct chat の pane を用意しません")
 	if n := fx.Tracker.CountCall("UpdateStatus"); n != 0 {
 		t.Fatalf("他人が担当している direct chat のカードへ書きに行った: %d 回", n)
 	}
@@ -581,40 +584,42 @@ func Test_directchatのpaneを用意する_P017_担当者が1人で他人の候�
 
 // {"RUCM-PATH": "P018"}
 //
-// Test_directchatのpaneを用意する_P018_ログイン名が取れない巡回では候補に何もしない は、3-83h の判定の表の順2 を確かめる。
+// Test_directchatのpaneを用意する_P018_担当continuoを読めない巡回では候補に何もしない は、3-83h の判定の表の順3 を確かめる。
 //
-// 目的: 自分が誰か分からないまま pane を用意しない（印を持っていない機械は、この巡回では何もしない）。
-// 与える情報: gh の持ち主を取れない状態で、担当者1人の direct chat の候補。
-// 成功条件: ログイン名の門に当たったことがログに出て、印を付けず、`agent.start` も投げず、Status も動かさないこと。
-func Test_directchatのpaneを用意する_P018_ログイン名が取れない巡回では候補に何もしない(t *testing.T) {
+// 目的: 担当continuo の値を読めないまま pane を用意しない（印を持っていない continuo は、この巡回では何もしない）。
+// **gh の持ち主が分からないことは、もう門ではない。**持ち主は ULID で決まり、direct chat はコメントを読まない。
+// 与える情報: 担当continuo の欄を読めない状態で、担当continuo が自分の direct chat の候補。
+// 成功条件: 門に当たったことがログに出て、印を付けず、`agent.start` も投げず、Status も動かさないこと。
+func Test_directchatのpaneを用意する_P018_担当continuoを読めない巡回では候補に何もしない(t *testing.T) {
 	fx := newDirectChatFixture(t, nil)
-	fx.AllowLog("gh の持ち主を GraphQL から取れません")
-	fx.Tracker.SetViewerError(errors.New("gh が認証されていません"))
+	fx.AllowLog("担当continuo の値を読めませんでした", "担当continuo の欄の自分の選択肢を確かめられませんでした")
 	issue := sampleIssue(304, humanState)
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
+	fx.Tracker.SetAssigneeReadError(errors.New("GraphQL が応答しません"))
 
 	fx.Orc.Tick(context.Background())
 
 	assertNotPrepared(t, fx, issue.ID, 0, 0)
-	assertGateLogged(t, fx, "gh の持ち主が分からないので、この巡回では direct chat の pane を用意しません")
+	assertGateLogged(t, fx, "担当continuo が空か読めないので、この巡回では direct chat の pane を用意しません")
 	if n := fx.Tracker.CountCall("UpdateStatus"); n != 0 {
-		t.Fatalf("自分が誰か分からないのにカードへ書きに行った: %d 回", n)
+		t.Fatalf("担当continuo を読めないのにカードへ書きに行った: %d 回", n)
 	}
 }
 
 // {"RUCM-PATH": "P019"}
 //
-// Test_directchatのpaneを用意する_P019_担当者が0人の候補はfailure_stateへ動かしてコメントを1件書く は、
-// 3-83h の判定の表の順1（印を持っていない機械）を確かめる。
+// Test_directchatのpaneを用意する_P019_担当continuoが空の候補は2巡回目にfailure_stateへ動かしてコメントを1件書く は、
+// 3-83h の判定の表の順1・順2（印を持っていない continuo）を確かめる。
 //
-// 目的: 人間の決定「担当者が1人だけの状態以外で direct chat に移したら、エラーとして blocked に遷移して良い。
-// その際、担当者を1人だけ設定する旨をコメントに書いておいて」を示す。
+// 目的: 担当continuo が空のまま direct chat に移したら、エラーとして `failure_state` へ動かし、
+// 担当continuo を1つ選ぶよう書く。**ただし空は巡回2回続けてから落とす。**別の continuo が古い一覧で選択肢を
+// 書くと、自分の選択肢が一瞬消えて値が空になり、持ち主は次の巡回で書き戻すからである。
 //
-// 与える情報: Status が direct chat で担当者が0人の候補（continuo は印を持っていない）。
-// 成功条件: Status が `failure_state` になり、「担当者を1人に」のコメントがちょうど1件あり、
-// 印を1つも付けていない（pane を用意しにいかない）こと。
-func Test_directchatのpaneを用意する_P019_担当者が0人の候補はfailure_stateへ動かしてコメントを1件書く(t *testing.T) {
+// 与える情報: Status が direct chat で担当continuo が空の候補（continuo は印を持っていない）。
+// 成功条件: 1巡回目では何もせず、2巡回目で Status が `failure_state` になり、
+// 「担当continuo を1つ選んで」のコメントがちょうど1件あり、印を1つも付けていない（pane を用意しにいかない）こと。
+func Test_directchatのpaneを用意する_P019_担当continuoが空の候補は2巡回目にfailure_stateへ動かしてコメントを1件書く(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := withDirectChatState(t)
 		issue := sampleIssue(301, humanState)
@@ -622,41 +627,53 @@ func Test_directchatのpaneを用意する_P019_担当者が0人の候補はfail
 
 		fx.Orc.Tick(context.Background())
 		synctest.Wait()
+		if got := fx.Tracker.StateOf(issue.ID); got != humanState {
+			t.Fatalf("空の1回目で Status を動かした: %q", got)
+		}
+
+		fx.Orc.Tick(context.Background())
+		synctest.Wait()
 
 		if got, want := fx.Tracker.StateOf(issue.ID), fx.Config.Tracker.FailureState; got != want {
-			t.Fatalf("担当者が0人なのに failure_state へ動かしていない: %q（期待 %q）", got, want)
+			t.Fatalf("担当continuo が2巡回続けて空なのに failure_state へ動かしていない: %q（期待 %q）", got, want)
 		}
 		if n := commentsContaining(fx.Tracker, "I_node301", assigneesInvalidMarker); n != 1 {
-			t.Fatalf("「担当者を1人に」のコメントが1件ではない: %d 件", n)
+			t.Fatalf("「担当continuo を1つ選んで」のコメントが1件ではない: %d 件", n)
 		}
 		if got := fx.Orc.RunningIdentifiers(); len(got) != 0 {
-			t.Fatalf("担当者が0人なのに印を付けた（pane を用意しにいった）: %v", got)
+			t.Fatalf("担当continuo が空なのに印を付けた（pane を用意しにいった）: %v", got)
 		}
 	})
 }
 
 // {"RUCM-PATH": "P019"}
 //
-// Test_directchatのpaneを用意する_P019_担当者が2人の候補もfailure_stateへ動かす は、3-83h の判定の表の順1（2人以上）を確かめる。
+// Test_directchatのpaneを用意する_P019_continuoの選択肢でない値なら何もしない は、3-83h の判定の表の順4 を確かめる。
 //
-// 目的: 「複数人は NG」（人間の決定）を示す。自分が含まれていても NG である。
-// 与える情報: Status が direct chat で担当者が2人（自分と他人）の候補。
-// 成功条件: Status が `failure_state` になり、コメントが1件あること。
-func Test_directchatのpaneを用意する_P019_担当者が2人の候補もfailure_stateへ動かす(t *testing.T) {
+// 目的: 担当continuo の値が continuo の選択肢でない（人間が足した選択肢など）なら、どの continuo の担当でもない。
+// **空とは違うので `failure_state` へは動かさない。**この continuo は何もしない。
+// 与える情報: Status が direct chat で、担当continuo が ULID を含まない選択肢の候補。2巡回回す。
+// 成功条件: Status が動かず、コメントを書かず、印も付けないこと。
+func Test_directchatのpaneを用意する_P019_continuoの選択肢でない値なら何もしない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := withDirectChatState(t)
 		issue := sampleIssue(302, humanState)
 		fx.Tracker.AddIssue(issue)
-		fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin, "someone-else")
+		fx.Tracker.SetAssigneeValueByName(issue.ID, "octocat")
 
 		fx.Orc.Tick(context.Background())
 		synctest.Wait()
+		fx.Orc.Tick(context.Background())
+		synctest.Wait()
 
-		if got, want := fx.Tracker.StateOf(issue.ID), fx.Config.Tracker.FailureState; got != want {
-			t.Fatalf("担当者が2人なのに failure_state へ動かしていない: %q（期待 %q）", got, want)
+		if got := fx.Tracker.StateOf(issue.ID); got != humanState {
+			t.Fatalf("continuo の選択肢でない値なのに Status を動かした: %q", got)
 		}
-		if n := commentsContaining(fx.Tracker, "I_node302", assigneesInvalidMarker); n != 1 {
-			t.Fatalf("「担当者を1人に」のコメントが1件ではない: %d 件", n)
+		if n := len(fx.Tracker.CommentsOf("I_node302")); n != 0 {
+			t.Fatalf("continuo の選択肢でない値なのにコメントを書いた: %d 件", n)
+		}
+		if got := fx.Orc.RunningIdentifiers(); len(got) != 0 {
+			t.Fatalf("continuo の選択肢でない値なのに印を付けた: %v", got)
 		}
 	})
 }
@@ -667,7 +684,7 @@ func Test_directchatのpaneを用意する_P019_担当者が2人の候補もfail
 //
 // 目的: 見張っている全台が書こうとするが、実際に書けるのは取り直しの時点で先に書いた1台である。
 // **`Reached`（既にその値だった）や、取り直すと direct chat でなかったときにはコメントを書かない。**
-// 与える情報: 同じカンバンを見張る2台。担当者0人の direct chat の候補。1台目の書き込みを止めておき、
+// 与える情報: 同じカンバンを見張る2台。担当continuo が空の direct chat の候補。両方が空の1回目を済ませたあと、1台目の書き込みを止めておき、
 // そのあいだに2台目が書き、1台目を進ませる。
 // 成功条件: Status が `failure_state` になり、「担当者を1人に」のコメントがちょうど1件であること。
 func Test_directchatのpaneを用意する_P019_2台が同時に書いてもコメントは実際に書いた1台だけ(t *testing.T) {
@@ -676,6 +693,11 @@ func Test_directchatのpaneを用意する_P019_2台が同時に書いてもコ�
 		b := withDirectChatStateOn(t, a.Tracker)
 		issue := sampleIssue(309, humanState)
 		a.Tracker.AddIssue(issue)
+
+		// **空は巡回2回続けてから落とす**（3-83h）。両方に1回目を済ませておく。
+		a.Orc.Tick(context.Background())
+		b.Orc.Tick(context.Background())
+		synctest.Wait()
 
 		release, entered := a.Tracker.HoldUpdate()
 		a.Orc.Tick(context.Background())
@@ -699,13 +721,17 @@ func Test_directchatのpaneを用意する_P019_2台が同時に書いてもコ�
 // Test_directchatのpaneを用意する_P019_未設定のStatusへは書く経路は書かない は、3-83e の「取り直した値が未設定なら書かない」を確かめる。
 //
 // 目的: 人間が Status を外した item に `Blocked` を付けない。
-// 与える情報: 担当者0人の direct chat の候補。書き込みを止めているあいだに人間が Status を外す。
+// 与える情報: 担当continuo が空の direct chat の候補。空の2回目の書き込みを止めているあいだに人間が Status を外す。
 // 成功条件: Status が未設定のままで、コメントも書かないこと。
 func Test_directchatのpaneを用意する_P019_未設定のStatusへは書く経路は書かない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := withDirectChatState(t)
 		issue := sampleIssue(310, humanState)
 		fx.Tracker.AddIssue(issue)
+
+		// **空は巡回2回続けてから落とす**（3-83h）。1回目を済ませておく。
+		fx.Orc.Tick(context.Background())
+		synctest.Wait()
 
 		release, entered := fx.Tracker.HoldUpdate()
 		fx.Orc.Tick(context.Background())
@@ -769,7 +795,7 @@ func Test_directchatのpaneを用意する_P020_draftIssueの候補には印を�
 	issue := sampleIssue(370, humanState)
 	issue.Owner, issue.Repo = "", ""
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 
@@ -822,7 +848,7 @@ func Test_directchatのpaneを用意する_P016_paneの一覧を引けない巡�
 
 // {"RUCM-PATH": "P015"}
 //
-// Test_directchatのpaneを用意する_P015_worktreeの置き場所が決まらない候補は用意しない は、設計 3-83c の門4 を確かめる。
+// Test_directchatのpaneを用意する_P015_worktreeの置き場所が決まらない候補は用意しない は、設計 3-83c の門4 と、その手前の branch の確かめ（3-77b）を確かめる。
 //
 // 目的: 置き場所を決められないときは「分からない」なので、触らない側に倒す。
 // 与える情報: 展開すると誤りになる `herdr.worktree.branch_template`（存在しない項目を引く）。
@@ -832,12 +858,15 @@ func Test_directchatのpaneを用意する_P015_worktreeの置き場所が決ま
 		cfg.Herdr.Worktree.BranchTemplate = "continuo/{{.issue.number}}/{{.issue.missing.field}}"
 	})
 	fx.AllowLog("worktree の置き場所を決められない")
+	fx.AllowLog("別の worktree に出ていないかを確かめられない")
 	id, _ := addOwnDirectChatIssue(fx, 372)
 
 	fx.Orc.Tick(context.Background())
 
 	assertNotPrepared(t, fx, id, 0, 0)
-	assertGateLogged(t, fx, "direct chat の worktree の置き場所を決められない")
+	// **門4 より手前の branch の確かめ（3-77b）が、同じ誤り（branch 名を決められない）で先に止める。**
+	// どちらで止まっても「分からないので触らない」に倒れていればよい。
+	assertGateLogged(t, fx, "別の worktree に出ていないかを確かめられない")
 }
 
 // {"RUCM-PATH": "P012"}

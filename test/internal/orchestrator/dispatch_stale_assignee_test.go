@@ -22,7 +22,7 @@ func TestDispatch_取り直しても自分が担当なら着手する(t *testing
 	holdPrompt(fx)
 	issue := sampleIssue(4202, "In Progress")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 	waitFor(t, 10*time.Second, "担当が自分の issue は着手の段2 を越える", func() bool {

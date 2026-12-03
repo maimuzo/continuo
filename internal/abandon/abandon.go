@@ -102,17 +102,6 @@ type Options struct {
 	// ParkState は continuo に手を離させるために一時的に動かす先である。
 	// **空なら tracker.failure_state を使う。**
 	ParkState string
-	// Instance は `--id` から導いた二重起動防止のロックの置き場所である（設計 3-17b）。
-	//
-	// **常駐している側に `--id` を付けているなら、同じ名前で解決したものを渡すこと。**
-	// **nil なら既定の1本（`instance.Resolve("")`）をここで解決する。**
-	//
-	// **渡し忘れると、既定の空いているロックを見て「continuo は動いていない」と
-	// 判定する。**そのまま進めば、生きている worktree を消しにいく。
-	//
-	// **`internal/cli` は、フラグを読んだ直後の検査で解決したものをそのまま渡す。**
-	// **同じ名前で2度 Resolve しない。**
-	Instance *instance.Layout
 	// GraphQLEndpoint は GitHub の GraphQL API の接続先である。
 	// **空なら、設定の接続先ホスト（`tracker.provider.host`）から導いた宛先を使う**（設計 3-86）。
 	// テストは httptest.Server の URL を渡すこと。
@@ -179,6 +168,15 @@ type runner struct {
 	// noWorktree は、この issue に一致する worktree が1つも無かったことを表す。
 	// **段2b（残った branch の片付け）へ進む合図である**（issue #27）。
 	noWorktree bool
+
+	// selfULID はこのディレクトリの continuo の ULID である（`.continuo_state/state.json`。issue #369）。
+	// 担当continuo の欄の値が自分の選択肢かを見分けるのに使う。
+	selfULID string
+	// foreignOwner は、担当continuo の欄の値が別の continuo の選択肢だったことを表す（issue #369）。
+	//
+	// **真なら Status を1文字も書かない**（park も `--to` も）。新しい担当が着手している
+	// カンバンを、前の担当のディレクトリで叩いた abandon が横から書き換えないためである。
+	foreignOwner bool
 }
 
 // Run は `continuo abandon` の段1〜段5 を通す。
@@ -221,19 +219,19 @@ func Run(ctx context.Context, opts Options) int {
 		return ExitStopped
 	}
 
-	// **常駐している側と同じ関数からロックの置き場所を導く**（設計 3-17b）。
-	// **`internal/cli` が解決済みのものを渡してくる。**
-	// 渡されていなければ既定の1本を解決する。
-	inst := instance.Layout{}
-	if opts.Instance != nil {
-		inst = *opts.Instance
-	} else {
-		resolved, rerr := instance.Resolve("")
-		if rerr != nil {
-			fmt.Fprintln(errOut, i18n.T(i18n.KeyAbandonErrBuild, rerr))
+	// **常駐している側と同じ `.continuo_state/` を読む**（issue #369）。WORKFLOW.md の親の下である。
+	// **作らない。**無ければ、このディレクトリの continuo はまだ起動していないので、片付けるものは無い
+	// （ULID が無いと自分の worktree の場所も決まらない）。
+	// **写したもの（照合の (2)）なら止める。**写した側で `--force` を打っても、本物が動かしている
+	// 同じ ULID の worktree を消さない。移しただけ（(3)）なら、記録を書き直さずに進む。
+	inst, ierr := openInstance(opts.ConfigPath, loaded.Config.ContinuoLocalName)
+	if ierr != nil {
+		if errors.Is(ierr, instance.ErrNotStarted) {
+			fmt.Fprintln(errOut, i18n.T(i18n.KeyAbandonErrNotStarted, filepath.Dir(opts.ConfigPath)))
 			return ExitStopped
 		}
-		inst = resolved
+		fmt.Fprintln(errOut, i18n.T(i18n.KeyAbandonErrBuild, ierr))
+		return ExitStopped
 	}
 
 	deps, err := opts.Deps.resolve(loaded.Config, inst, opts.GraphQLEndpoint, logger)
@@ -250,6 +248,8 @@ func Run(ctx context.Context, opts Options) int {
 		out:    out,
 		errOut: errOut,
 		logger: logger,
+		// **担当continuo の欄で自分の担当かを見分けるのに使う**（issue #369）。
+		selfULID: inst.ULID(),
 	}
 	return r.run(ctx)
 }
@@ -305,6 +305,12 @@ func (r *runner) run(ctx context.Context) int {
 		return code
 	}
 
+	// 段2 の直後: 担当continuo の欄を読み、担当が別の continuo へ移っていないかを確かめる（issue #369）。
+	// **Status を書く2か所（park と段5）より前に置く。**移っていれば、どちらも書かない。
+	if code := r.checkAssignee(ctx, found.Path, running); code != ExitOK {
+		return code
+	}
+
 	// 段1 の後半: 動いているなら手を離させ、pane が消えるまで待つ。
 	// **`--dry-run` では通らない。**カンバンへ書き込み、エージェントに手を離させるからである。
 	//
@@ -314,6 +320,8 @@ func (r *runner) run(ctx context.Context) int {
 	// つまり誰もその pane を閉じないので、**待てば必ず時間切れになる。**
 	// そのときは、継続監視が動いていなかったときと同じ検査（stopIfPaneAlive）へ落とす。
 	switch {
+	case r.foreignOwner:
+		// **担当が別の continuo へ移っている。**park で Status を書かない（checkAssignee が理由を出した）。
 	case running && r.opts.DryRun:
 		r.parkDeferred = true
 	case running:
@@ -355,10 +363,9 @@ func (r *runner) run(ctx context.Context) int {
 	//
 	// **入らない理由は2つある。**継続監視が動いていなかった場合と、動いてはいるが
 	// カンバンの Status が `tracker.active_states` の外だった場合である。
-	// **前者はロックの判定を疑う理由になる。**ロックの場所は `~/.continuo`
-	// （`--id` を付けたなら `~/.continuo/id/<名前>/`）に機械で固定してあり、
-	// **環境変数では動かない**（3-17）。**したがって食い違う理由は1つだけで、
-	// `--id` を付けて動かしている継続監視に、abandon へ同じ名前を渡し忘れたときである。**
+	// **前者はロックの判定を疑う理由になる。**ロックの場所は WORKFLOW.md の隣の
+	// `.continuo_state/continuo.lock` に機械で固定してあり（issue #369）、**環境変数では動かない。**
+	// **食い違うのは、常駐とは別のディレクトリの WORKFLOW.md を abandon に渡したときである。**
 	// **herdr の socket は設定で決まるので、その取り違えの影響を受けない。**
 	if r.parkedTo == "" {
 		if code := r.stopIfPaneAlive(ctx, found.Path, running); code != ExitOK {
@@ -385,7 +392,7 @@ func (r *runner) run(ctx context.Context) int {
 // 戻り値の1つ目: 動いていれば true。
 // 戻り値の2つ目: 取れたロック（**動いていたときと開けなかったときは nil**）。
 // 戻り値の3つ目: **ロックファイルそのものを開けなかった場合のエラー**
-// （二重起動とは言い分ける。`~/.continuo` を作れない・権限が足りないがこれである）。
+// （二重起動とは言い分ける。`.continuo_state/` の権限が足りないなどがこれである）。
 func (r *runner) isRunning() (bool, Unlocker, error) {
 	l, err := r.deps.AcquireLock(r.deps.LockPath)
 	if err != nil {
@@ -604,6 +611,11 @@ func (r *runner) pathAgrees(w workspace.ScannedWorktree) bool {
 // 段3 と同じ扱いにする。消したときは戻すためのコマンド（`git branch <名前> <SHA>`）を
 // 1行で出す。
 //
+// **この continuo の控え（`.continuo_state/branches.json`）に無い branch は、`--force` でも消さない**（issue #369）。
+// 同じ機械の continuo は clone を共有するので、名前が規則に合っても、別の continuo のまだ push していない
+// branch かもしれない。消さずに「この continuo が作った branch ではないので消しません」と、手で消す
+// `git branch -D` の1行を出す。
+//
 // **未 push の commit は数えて見せる。**worktree が無くても
 // `git rev-list --count <branch> --not --remotes` は答える（3-37-9）。
 // **`--force` を求める前に出す**ので、`--dry-run` でも見える。
@@ -645,6 +657,13 @@ func (r *runner) abandonOrphanBranch(ctx context.Context) int {
 	}
 
 	switch {
+	case branch.Foreign:
+		// **この continuo の控え（`.continuo_state/branches.json`）に無い branch は消さない**（issue #369）。
+		// 同じ clone を使う別の continuo の branch か、前の版の branch である。`--force` でも越えない。
+		// `--dry-run` でも同じ文を出す（消さないことを先に見せる）。
+		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonOrphanBranchForeign,
+			branch.Name.String(), branch.RepoDir, branch.Name.String()))
+		return ExitOK
 	case r.opts.DryRun:
 		fmt.Fprintln(r.out, i18n.T(i18n.KeyAbandonDryRunNote))
 		return ExitOK
@@ -805,9 +824,9 @@ func (r *runner) verifyTargets(ctx context.Context, running bool) int {
 // **1つの文言で受けると「『continuo は動いていません』と表示されていたなら」のような
 // 条件付きの案内になり、別の文言の文面を直書きすることになる。**
 //
-// **ロックだけを根拠に消しにいかない。**ロックは `--id` ごとに分かれるので、
-// **`--id` を付けて動かしている継続監視に、abandon へ同じ名前を渡し忘れると、
-// 空いている既定のロックを見て「動いていない」と判定する**（3-17b）。
+// **ロックだけを根拠に消しにいかない。**ロックは起動したディレクトリごとに分かれるので、
+// **常駐とは別のディレクトリの WORKFLOW.md を abandon に渡すと、空いている別のロックを見て
+// 「動いていない」と判定する**（issue #369）。
 // そのまま進めば、生きた pane ごと worktree を消す。
 //
 // **待たずに止める。**手を離させていない以上、待っても pane は閉じない。
@@ -1213,6 +1232,12 @@ func (r *runner) printRetrySteps(in workspace.GuidanceInput) {
 // ctx: 実行に適用するコンテキスト。
 // 戻り値: ExitOK か、書き込みに失敗した場合の ExitStopped。
 func (r *runner) moveStatus(ctx context.Context) int {
+	if r.foreignOwner {
+		// **担当が別の continuo へ移っている**（issue #369）。`--to` があっても書かない。
+		// 理由は checkAssignee が出してあるので、ここでは同じ1行を繰り返さない。
+		r.statusSettled = true
+		return ExitOK
+	}
 	target := strings.TrimSpace(r.opts.ToState)
 	if target == "" {
 		if r.parkedTo != "" {

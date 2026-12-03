@@ -627,7 +627,7 @@ func TestForward_逃がし先が上限でもStopは書き続ける(t *testing.T)
 
 // 目的: 逃がし先（--pending-dir）が相対パスのとき、そこへは書かないことを確認する。
 // hook の cwd は worktree なので（設計 1-5）、相対パスだと逃がし先が worktree の中に掘られ、
-// continuo は <実行時ディレクトリ>/issues/*/pending しか走査しないので永久に読まれない。
+// continuo は <起動したディレクトリ>/.continuo_state/issues/*/pending しか走査しないので永久に読まれない。
 // 与える情報: 誰も listen していない socket のパスと、相対パスの逃がし先。
 // 成功条件: 終了の理由が dropped になり、絶対パスでないことが Result.Err に入り、
 // 相対パスのディレクトリが作られていないこと。

@@ -17,8 +17,8 @@ import (
 	"github.com/maimuzo/continuo/internal/cli"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/daemon"
+	"github.com/maimuzo/continuo/internal/instance"
 	"github.com/maimuzo/continuo/internal/prompt"
-	"github.com/maimuzo/continuo/internal/socketpath"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
 
@@ -489,11 +489,12 @@ func TestPromptURL_pluginのディレクトリを実際の値で出す(t *testin
 			if code != 0 {
 				t.Fatalf("終了コードが %d です（stderr: %s）", code, stderr)
 			}
-			sock, err := socketpath.ResolveHookSocketPath(nil, runtimeDir)
+			// **plugin は `.continuo_state/plugins/` の下に置く**（issue #369。socket の置き場所ではない）。
+			paths, err := instance.PathsFor(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := agentplugin.PluginDir(filepath.Dir(sock))
+			want := agentplugin.PluginDir(paths.StateDir())
 			if !strings.Contains(stdout, want+"/skills/starting-run/SKILL.md") {
 				t.Errorf("標準出力に plugin のディレクトリの実際のパス %q がありません", want)
 			}

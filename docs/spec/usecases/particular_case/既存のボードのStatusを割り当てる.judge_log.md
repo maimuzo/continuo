@@ -54,3 +54,9 @@
 | 44 | 根拠資料の設計 3-34 の見出し | 「3-34. カンバンは既存のものに合わせる」と書いた | 前は「3-34. Status の選択肢が揃っていないカンバンの扱い」と書いていたが、設計文書にその見出しは無い。3-34 の見出しは「カンバンは既存のものに合わせる」で、足りない選択肢を画面から足すことはその節の中に書いてある | `docs/plans/continuo_design.md`（3-34） | 95% |
 | 45 | 基本フロー 26 の条件文 | 1行の長さが改行を含めて4096バイト以内である | 実装は4096バイトのバッファで改行まで読む。改行がバッファに入りきらない1行は長すぎる1行として読み捨てる。通るのは改行を除いて4095バイトまでである。前は「4096バイト以内」と書いていて、改行を除いた4096バイトの1行が通るように読めた | `internal/setup/assign.go` の `maxInputLine`、`newLineReader`、`readLimitedLine` | 90% |
 | 46 | 番号を待つより前の Ctrl+C の扱い（本文） | 基本フロー 1〜19 は何も応答せずに終了する。20〜22 は受け取って控え、最初に番号を待つところで `中断` へ入る | 実装は、選択肢を読み取ったあと、役割を尋ねる処理を呼ぶ直前に Ctrl+C を受け取る用意をする。一覧を出しているあいだの Ctrl+C は、最初の読み取りで中断として返る。終わり方は既に在る `中断` と同じなので、段は足さず本文を直した。前は「1〜22 は何も応答せずに終了する」と書いていた | `internal/cli/cli.go` の `runSetup`（`signal.NotifyContext`）、`internal/setup/assign.go` の `Assign` と読み取りの関数 | 90% |
+
+## issue #369 の注
+
+issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+「API で選択肢を足すと設定済みの Status が全部消える」は、「API で選択肢を足すとき既存の選択肢の id を添えないと、設定済みの Status の値が消える」に直した（2026-12-02 の実測。既存の id を全部添えれば値は残る）。応答の段の意味は変わらない。

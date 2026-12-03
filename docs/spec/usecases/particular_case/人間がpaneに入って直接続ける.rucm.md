@@ -7,12 +7,12 @@
 - `docs/plans/continuo_design.md` の「3-27a」（direct chat に入れたときと戻したときに、行き先を待つ印と切り上げの指示を送った印を下ろす）
 - `docs/plans/continuo_design.md` の「3-83f. 印を外す道は、門とは別に6本ある」（終わらせる処理をやめる判定、送る側が控えの Status でも見ること）
 - `docs/plans/continuo_design.md` の「3-83g. direct chat から出るとき — 出口と後始末」（出口の表）
-- `docs/plans/continuo_design.md` の「3-83h. direct chat に入れるのは、担当者が1人で、それが自分のアカウントのときだけ」（判定の表、手を離す経路、戻したときの hold）
+- `docs/plans/continuo_design.md` の3-83h（direct chat に入れるのは、担当continuo の欄の値が自分の選択肢のときだけ）（判定の表、手を離す経路、戻したときの hold）
 - `docs/plans/continuo_design.md` の「3-83i. 戻したときに捨てるもの3つと、引き直す時計1つ」
 - `internal/orchestrator/reconcile.go` の `reconcileRunning` / `updateDirectChatMode` / `enterDirectChat` / `checkStalls`
 - `internal/orchestrator/directchat.go` の `judgeDirectChatAssignees` / `writeDirectChatAssigneeFailureAsync` / `writeDirectChatFailure` / `letGoOfDirectChatAsync` / `returnFromDirectChatAsync` / `writeRunningStateOnReturn` / `directChatReturnState` / `postDirectChatHold` / `abortTerminalForHuman` / `cardInDirectChat`
 - `internal/orchestrator/orchestrator.go` の `wakeRuns` / `candidateStates`
-- `internal/orchestrator/handoff.go` の `handoffLostOnResume` / `stopBecauseHandoffLost`（継続の指示を送る前に、担当を1回だけ確かめる）
+- `internal/orchestrator/handoff.go` の `handoffLostOnResume` と `internal/orchestrator/handover.go` の `leaveForHandoff`（継続の指示を送る前に、担当を1回だけ確かめる）
 - `internal/orchestrator/comment.go` の `postStatusMove`（Status を動かした記録のコメント）
 - `internal/orchestrator/turn.go` の `turnLoop`（direct chat の run へ送らない判定と、送る直前に応答を書いている最中かを見る判定と、turn 数の上限の検査）
 - `internal/orchestrator/lifecycle.go` の `handleTurnEnd` / `decideAfterTurn` / `stopWorker` / `stopAndReleaseAsync`
@@ -44,23 +44,23 @@ continuo がまだ着手していない issue（印を持っていない issue�
 | pane を閉じる | `stopWorker` の入口の門 |
 | 印を外す | `stopAndReleaseAsync` の入口の門。issue がカンバンから見えなくなった巡回でも外さない |
 | 走っていた終わらせる処理を続ける | `abortTerminalForHuman`。その pane で Claude Code の起動が済んでいれば、終わらせる処理をやめて印を残す。済んでいなければ、自分で開いた pane を閉じて印を外し、次の巡回で pane を用意し直す |
-| Status を書く | 例外は、担当者が1人でないときに `failure_state` を書く経路だけである（段3 の代替フロー）。pane の用意から入る場合（段7）に、引いた記述が書く Status は、引いた記述に在る |
+| Status を書く | 例外は、担当continuoの欄が空ときに `failure_state` を書く経路だけである（段3 の代替フロー）。pane の用意から入る場合（段7）に、引いた記述が書く Status は、引いた記述に在る |
 
-## 担当者の判定は、direct chat のあいだ毎巡回当てる
+## 担当continuo の欄の判定は、direct chat のあいだ毎巡回当てる
 
 段3 と段4 の検証は、direct chat へ入る巡回だけでなく、入ったあとの巡回でも毎回行う（`updateDirectChatMode`）。
-入ったあとで担当者が0人・2人以上・別の1人になったときも、段3・段4 の代替フローと同じ流れになる。
+入ったあとで担当continuo の欄が2回続けて空になったときと、別の continuo の選択肢になったときも、段3・段4 の代替フローと同じ流れになる。
 
-| 担当者 | 印を持つ機械がすること |
+| 担当continuo の欄 | 印を持つ機械がすること |
 | --- | --- |
 | 1人で、自分のアカウント | direct chat の印を立てる（段5） |
 | 1人だが、自分のログイン名が取れない | direct chat の印を立てる（段5）。判定できないあいだは、指示を送らない側へ倒す |
-| 0人か2人以上 | direct chat の印を立て、`failure_state` を書きに行く（`担当者が1人でない`） |
-| 1人で、別のアカウント | 手を離す（`担当者が別のアカウントに替わった`） |
+| 0人か2人以上 | direct chat の印を立て、`failure_state` を書きに行く（`担当continuoの欄が空`） |
+| 別の continuo の選択肢 | 手を離す（`担当continuoが別のcontinuoに替わった`） |
 
 ## failure_state を書く経路の結末
 
-`担当者が1人でない` の段2 は、巡回のループの外で書く。結末がどれでも、この記述の流れは変わらない。
+`担当continuoの欄が空` の段2 は、巡回のループの外で書く。結末がどれでも、この記述の流れは変わらない。
 結末の表は [directchatのpaneを用意する.rucm.md](directchatのpaneを用意する.rucm.md) の「failure_state を書く経路の結末」に在る（同じ関数 `writeDirectChatFailure` で書く）。
 
 **「もう一度書く」のは、Status が direct chat のまま残った結末だけである。**選択肢の写しが空だったとき・書き込みが誤りを返したときは、次の巡回が同じ判定をもう一度当てて、もう一度書きに行く。
@@ -115,7 +115,7 @@ Status を書けても、理由のコメントの投稿が誤りを返したと�
 | --- | --- |
 | P002（印を持っていて、`dispatch_state` へ戻し、応答を書いている最中だった） | 段17 の分岐（`running_state` を書くか）と段21 の分岐（応答を書いている最中か）は、実装の別々の関数（`writeRunningStateOnReturn` と `turnLoop`）が互いを見ずに決める。残りの3つの組み合わせ（P001・P003・P004）にテストを当ててあり、どちらの分岐も真と偽の両方を通している。4つ目の組み合わせに新しい動きは無く、効果が薄い |
 | P010〜P014（段2 の偽の側、つまり pane の用意から入り、段12 から先で分かれる5本） | 段11 から先の動きは、direct chat へ入った道（段2 の真か偽か）で変わらない。どちらの道でも同じ関数（`updateDirectChatMode`）を通り、実装は入った道を覚えていない。P011〜P014 と同じ出口には、段2 の真の側（順に P003〜P006）でテストを当ててある。P010 は、真の側の P002 と同じ組み合わせで、同じ理由で当てていない。偽の側には、基本の出口（P009。`dispatch_state` へ戻すと `running_state` を書き、継続の指示が届く）の1本を当てて、入った道と出口が繋がることを確かめている。偽の側は本物の git で worktree を作るので、同じ出口をもう一度通す効果は薄い |
-| P015（`paneの用意で入らなかった`） | 引いた記述 `directchatのpaneを用意する` の打ち切りの経路そのものである。打ち切りの19本のうち17本に、引いた記述の側でテストを当ててある。この記述の側で足す段は「direct chat のあいだの扱いを始めない」だけで、引いた記述のテストが、印を立てていないことと、direct chat の案内を書いていないことを見ている。引いた記述の打ち切りのうち3本（`担当者が1人でない`・`用意の失敗が上限を超えた`・`用意中に作業中へ戻された`）は Status を書くので、この記述の側では Status に触れない |
+| P015（`paneの用意で入らなかった`） | 引いた記述 `directchatのpaneを用意する` の打ち切りの経路そのものである。打ち切りの19本のうち17本に、引いた記述の側でテストを当ててある。この記述の側で足す段は「direct chat のあいだの扱いを始めない」だけで、引いた記述のテストが、印を立てていないことと、direct chat の案内を書いていないことを見ている。引いた記述の打ち切りのうち3本（`担当continuoの欄が空`・`用意の失敗が上限を超えた`・`用意中に作業中へ戻された`）は Status を書くので、この記述の側では Status に触れない |
 
 direct chat のあいだにしないこと（上の表）のうち、stall の検知を飛ばすこと・表明を読まないこと・終わらせる処理をやめることは、direct chat へ入ったところで終わるテスト（`test/internal/orchestrator/direct_chat_test.go` と `direct_chat_setup_test.go`）が確かめている。
 経路の終わりまでは通さないので、経路の番号は付けていない。
@@ -134,8 +134,8 @@ GENERALIZATION: なし
 BASIC FLOW:
 1. 利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する。
 2. IF システムが issue の印を持っている THEN
-3.   システムは VALIDATES THAT issue の担当者が1人である。
-4.   システムは VALIDATES THAT issue の担当者が別のアカウントでない。
+3.   システムは VALIDATES THAT issue の担当continuo の欄が2回続けて空でない。
+4.   システムは VALIDATES THAT issue の担当continuo の欄の値が別の continuo の選択肢でない。
 5.   システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす。
 6. ELSE
 7.   INCLUDE USE CASE directchatのpaneを用意する
@@ -143,7 +143,7 @@ BASIC FLOW:
 9. ENDIF
 10. システムは run への指示の送信と表明の読み取りと stall の検知を止める。
 11. 利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する。
-12. システムは GitHub Projects v2 に run の issue の Status と担当者を要求する。
+12. システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する。
 13. システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす。
 14. システムは run の stall の時計を引き直す。
 15. システムは VALIDATES THAT issue の Status が terminal_states に入っていない。
@@ -156,14 +156,14 @@ BASIC FLOW:
 22. システムは Claude Code に同じ pane で継続の指示を1回送る。
 POSTCONDITION: システムは direct chat のあいだ pane を閉じていない。システムは direct chat のあいだ Claude Code に指示を送っていない。run は direct chat の印を持っていない。turn 数は数え直していない。本文の「継続の指示を送る手前で run が終わる場合」の表に当たらなかったときは、run は印を持っており、pane は direct chat の前と同じ pane であり、Claude Code は継続の指示を1回受け取っている。戻した先が dispatch_state の選択肢であり、かつ running_state の書き込みが書けたときは、issue の Status は running_state の選択肢である。
 
-SPECIFIC ALTERNATIVE FLOW 担当者が1人でない:
+SPECIFIC ALTERNATIVE FLOW 担当continuoの欄が空:
 RFS BASIC FLOW 3
 1. システムは run に direct chat の印を立てる。
 2. システムは GitHub Projects v2 に issue の Status への failure_state の選択肢の書き込みと理由のコメントを要求する。
 3. ABORT
-POSTCONDITION: システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当者を1人にする案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。
+POSTCONDITION: システムは Claude Code に指示を送っていない。書けたときは、issue の Status は failure_state の選択肢であり、システムは次の巡回で pane を閉じて印を外す。書けて、かつコメントを投稿できたときは、issue に担当continuo を1つ選ぶ案内のコメントが1件増えている。issue の Status が tracker.direct_chat_state の選択肢のまま書けなかったときは、run は direct chat の印を持ったままであり、システムは次の巡回でもう一度書く。書く直前に取り直した Status が tracker.direct_chat_state の選択肢でなかったときは、システムは Status もコメントも書いておらず、次の巡回は動かされた先の Status を扱う。worktree は残っている。
 
-SPECIFIC ALTERNATIVE FLOW 担当者が別のアカウントに替わった:
+SPECIFIC ALTERNATIVE FLOW 担当continuoが別のcontinuoに替わった:
 RFS BASIC FLOW 4
 1. システムは run の direct chat の印を下ろす。
 2. システムは herdr の pane を閉じる。
@@ -203,14 +203,14 @@ POSTCONDITION: システムは走っている turn が終わるまで Claude Cod
 flowchart TD
     BS1["1 利用者はシステムに、カンバンの issue の Status を tracker.direct_chat_state の選択肢にして、direct chat の開始を要求する"]
     BS2{"2 IF システムが issue の印を持っている THEN"}
-    BS3{"3 issue の担当者が1人である"}
-    BS4{"4 issue の担当者が別のアカウントでない"}
+    BS3{"3 issue の担当continuo の欄が2回続けて空でない"}
+    BS4{"4 issue の担当continuo の欄の値が別の continuo の選択肢でない"}
     BS5["5 システムは run に direct chat の印を立て、run の行き先を待つ印と切り上げの指示を送った印を下ろす"]
     BS7[["7 INCLUDE USE CASE directchatのpaneを用意する"]]
     BS8{"8 run が direct chat の印を持っている"}
     BS10["10 システムは run への指示の送信と表明の読み取りと stall の検知を止める"]
     BS11["11 利用者はシステムに、カンバンの issue の Status を別の選択肢にして、direct chat の終了を要求する"]
-    BS12["12 システムは GitHub Projects v2 に run の issue の Status と担当者を要求する"]
+    BS12["12 システムは GitHub Projects v2 に run の issue の Status と担当continuo の欄の値を要求する"]
     BS13["13 システムは run の direct chat の印と、行き先を待つ印と、切り上げの指示を送った印を下ろす"]
     BS14["14 システムは run の stall の時計を引き直す"]
     BS15{"15 issue の Status が terminal_states に入っていない"}
@@ -220,13 +220,13 @@ flowchart TD
     BS20["20 システムは issue に hold のコメントを1件書く"]
     BS21{"21 Claude Code が応答を書いている最中でない"}
     BS22["22 システムは Claude Code に同じ pane で継続の指示を1回送る"]
-    A1S1["担当者が1人でない 1 システムは run に direct chat の印を立てる"]
-    A1S2["担当者が1人でない 2 システムは GitHub Projects v2 に issue の Status への failure_state の選択肢の書き込みと理由のコメントを要求する"]
-    A1S3(["担当者が1人でない 3 ABORT"])
-    A2S1["担当者が別のアカウントに替わった 1 システムは run の direct chat の印を下ろす"]
-    A2S2["担当者が別のアカウントに替わった 2 システムは herdr の pane を閉じる"]
-    A2S3["担当者が別のアカウントに替わった 3 システムは印を外す"]
-    A2S4(["担当者が別のアカウントに替わった 4 ABORT"])
+    A1S1["担当continuoの欄が空 1 システムは run に direct chat の印を立てる"]
+    A1S2["担当continuoの欄が空 2 システムは GitHub Projects v2 に issue の Status への failure_state の選択肢の書き込みと理由のコメントを要求する"]
+    A1S3(["担当continuoの欄が空 3 ABORT"])
+    A2S1["担当continuoが別のcontinuoに替わった 1 システムは run の direct chat の印を下ろす"]
+    A2S2["担当continuoが別のcontinuoに替わった 2 システムは herdr の pane を閉じる"]
+    A2S3["担当continuoが別のcontinuoに替わった 3 システムは印を外す"]
+    A2S4(["担当continuoが別のcontinuoに替わった 4 ABORT"])
     A3S1["paneの用意で入らなかった 1 システムは direct chat のあいだの扱いを始めない"]
     A3S2(["paneの用意で入らなかった 2 ABORT"])
     A4S1["完了のStatusへ動かされた 1 システムは run に direct chat から terminal_states へ直接抜けた印を立てる"]
@@ -287,15 +287,15 @@ sequenceDiagram
 
     利用者->>GitHub: issue の Status を tracker.direct_chat_state の選択肢へ動かす
     Note over システム: 次の巡回
-    システム->>GitHub: issue の Status と担当者を要求する
+    システム->>GitHub: issue の Status と担当continuo の欄の値を要求する
     alt システムが issue の印を持っている
-        alt 担当者が1人でない
+        alt 担当continuoの欄が空
             システム->>システム: run に direct chat の印を立てる
             システム->>GitHub: Status への failure_state の書き込みと理由のコメントを要求する
-        else 担当者が別のアカウントの1人である
+        else 担当continuo の欄の値が別の continuo の選択肢である
             システム->>herdr: pane を閉じる
             システム->>システム: 印を外す
-        else 担当者が自分の1人である、またはログイン名が取れない
+        else 担当continuo の欄の値が自分の選択肢である、またはログイン名が取れない
             システム->>システム: run に direct chat の印を立て、行き先を待つ印と切り上げの指示を送った印を下ろす
         end
     else 印を持っていない
@@ -305,7 +305,7 @@ sequenceDiagram
     利用者->>CC: herdr の pane で直接話す
     利用者->>GitHub: issue の Status を別の選択肢へ動かす
     Note over システム: 次の巡回
-    システム->>GitHub: run の issue の Status と担当者を要求する
+    システム->>GitHub: run の issue の Status と担当continuo の欄の値を要求する
     システム->>システム: direct chat の印と行き先を待つ印と切り上げの指示を送った印を下ろし、stall の時計を引き直す
     alt Status が terminal_states に入っている
         システム->>システム: 直接抜けた印を立てる

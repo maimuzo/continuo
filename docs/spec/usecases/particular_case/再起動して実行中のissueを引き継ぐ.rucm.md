@@ -89,7 +89,7 @@ BASIC FLOW:
 44. システムは server.port が設定されていればダッシュボードを開く。
 45. システムは巡回のループを始める。
 46. システムは最初の巡回を回す。
-POSTCONDITION: continuo は常駐している。hook を受ける socket は listen している。システムが引き継ぐと決めた run は印の集合に入っている。システムが引き継ぐと決めた run の herdr の pane は閉じていない。システムが引き継ぐと決めた run の branch は残っている。システムが引き継ぐと決めた run の turn 数は 1 から数え直している。最初の巡回は、印を持つ run の担当者がほかのアカウント1人でなければ、次の turn を要する印を持つ run に継続の指示を送る。継続の指示は、使える値でマージンを切った期間が在り Claude Code が動けるなら、切り上げの文面である。最初の巡回は、印を持つ run の担当者がほかのアカウント1人でなければ、turn の終わりを待つ印を持つ run の Stop hook を待つ。
+POSTCONDITION: continuo は常駐している。hook を受ける socket は listen している。システムが引き継ぐと決めた run は印の集合に入っている。システムが引き継ぐと決めた run の herdr の pane は閉じていない。システムが引き継ぐと決めた run の branch は残っている。システムが引き継ぐと決めた run の turn 数は 1 から数え直している。最初の巡回は、印を持つ run の担当continuo の欄の値がほかの continuo の選択肢でなければ、次の turn を要する印を持つ run に継続の指示を送る。継続の指示は、使える値でマージンを切った期間が在り Claude Code が動けるなら、切り上げの文面である。最初の巡回は、印を持つ run の担当continuo の欄の値がほかの continuo の選択肢でなければ、turn の終わりを待つ印を持つ run の Stop hook を待つ。
 
 SPECIFIC ALTERNATIVE FLOW 設定の不備:
 RFS BASIC FLOW 2
@@ -303,7 +303,7 @@ POSTCONDITION: continuo は常駐していない。システムは終了のと�
 
 | 代替フロー | 実装のどこで止まるか |
 | --- | --- |
-| 設定の不備 | `Run` の段1。設定ファイルの読み込みと検証、`--id` の解決、送るプロンプトの変数の検査、GraphQL の接続先の検査、hook を受ける socket の置き場所の用意 |
+| 設定の不備 | `Run` の段1。設定ファイルの読み込みと検証、`.continuo_state/` のロックと ULID の解決、送るプロンプトの変数の検査、GraphQL の接続先の検査、hook を受ける socket の置き場所の用意 |
 | 二重起動 | `Run` の段2。ロックファイルを開けないときも同じ段で止まる（文言は「既に動いている」ではなく、ロックファイルを開けないことを言う） |
 | 依存の組み立ての失敗 | `Run` の段2b（`build`）。`gh` が無い、トークンを取得できない、`rate_limit.source` が `statusline` で `sl.sock` のパスが長すぎる、など |
 | 前提の不足 | `Run` の段3（起動時の検査） |
@@ -349,12 +349,12 @@ POSTCONDITION: continuo は常駐していない。システムは終了のと�
 
 ## 最初の巡回は、引き継いだ run の担当を確かめてから起こす
 
-**言いたいこと。**最初の巡回は、turn ループを起こす前に、印を持つ run の担当者を1回だけ読む（`wakeRuns` の `handoffLostOnResume`。設計 3-77c）。
-1度も確かめていない run にだけ効き、復元で引き継いだ run はそれに当たる。`recheck_interval_ms` が 0 でも行う。
+**言いたいこと。**最初の巡回は、turn ループを起こす前に、印を持つ run の担当continuo の欄を1回だけ読む（`wakeRuns` の `handoffLostOnResume`。設計 3-77c）。
+1度も確かめていない run にだけ効き、復元で引き継いだ run はそれに当たる。（issue #369 までは `recheck_interval_ms` の設定に関わらず行っていた。いまはこのキーは無い）
 
-| 担当者 | 何が起きるか |
+| 担当continuo の欄 | 何が起きるか |
 | --- | --- |
-| この機械の投稿者、担当者なし、2人以上、読めない | turn ループを起こす。継続の指示を送るか、Stop hook を待つ |
+| この continuo の選択肢、空、読めない | turn ループを起こす。継続の指示を送るか、Stop hook を待つ |
 | ほかのアカウント1人 | run を止める。pane を閉じ、印から外す。Status は書かず、コメントも書かず、閉じた記録も書かない。`after_run` も走らせない。worktree は残す |
 
 この分岐は最初の巡回の中で起き、この記述の段はステップ46 で終わるので、段にはしていない。基本フローの事後条件に条件として書いた。
@@ -405,7 +405,7 @@ POSTCONDITION: continuo は常駐していない。システムは終了のと�
 | 片付け対象のStatus | Status が cleanup.on_states |
 
 **閉じた記録は、relay が有効で（`claude.permission_mode` が `auto`、`agent.relay_trusted_comments` が真、`tracker.comments.self_marker` が空でない）、
-担当者が他人のアカウント1人でないときだけ書く。**pane を閉じ損ねたときは書かない。閉じようとした pane が既に無かったときは書く。
+担当continuo の欄の値がほかの continuo の選択肢でないときだけ書く。**pane を閉じ損ねたときは書かない。閉じようとした pane が既に無かったときは書く。
 **agent 名は見ない。**再起動のときは Claude Code が動いていたかが分からないので、書き漏らすより書くほうを取る。
 
 **pane を閉じるが、閉じた記録を書かない経路。**

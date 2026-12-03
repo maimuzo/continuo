@@ -40,7 +40,7 @@ import (
 // そこで、**新しい応答の行**（そのセッションで `api_ms` が基準より増えた行）と、
 // **それ以外の行**を分けて扱う。
 
-// quotaFileName は保管値を置くファイルの名前である（実行時ディレクトリの下）。
+// quotaFileName は保管値を置くファイルの名前である（`.continuo_state/` の下）。
 const quotaFileName = "quota.json"
 
 // quotaFilePerm は quota.json の権限である。
