@@ -342,7 +342,7 @@ type runState struct {
 	paneUnreadableWarned bool
 	// quotaReleaseFailedWarned は「担当を手放せませんでした」を既に1回出したかである（issue #173）。
 	//
-	// **`RemoveAssignees` が落ち続ける run は、毎巡回2行の `Warn` を出す**（合計240行）。
+	// **`ClearAssigneeValue` が落ち続ける run は、毎巡回2行の `Warn` を出す**（合計240行）。
 	// **この札が消すのは、そのうち1行ぶん**（120行）**である。**
 	// **もう1行**（`removeOwnAssignee` の側）**は既存のログなので、札を付けていない。**
 	quotaReleaseFailedWarned bool
@@ -658,9 +658,9 @@ type runState struct {
 	// handoffPushSent は、push を頼む turn を送ったかである（**1度だけ送る**）。
 	handoffPushSent bool
 	// handoffAcquiredHere は、この run を着手するときに continuo がこの issue の
-	// 担当者を書いたかである（設計 3-77c）。
+	// 担当continuo の値を書いたかである（設計 3-77c）。
 	//
-	// **着手を取りやめたときに、書いた担当者を消し戻すために持つ。**残すと、
+	// **着手を取りやめたときに、書いた担当continuo の値を空にし戻すために持つ。**残すと、
 	// **着手しなかった issue をほかの機械が `idle_timeout_ms`（既定18時間）触らない。**
 	// **人間が付けた担当を引き取った run では偽である**（消し戻してはならない）。
 	handoffAcquiredHere bool
@@ -1594,7 +1594,7 @@ func (rs *runState) notePaneUnreadable() bool {
 
 // noteQuotaReleaseFailed は「担当を手放せませんでした」を出してよいかを返す（issue #173）。
 //
-// **`RemoveAssignees` が落ち続ける run は、毎巡回2行の `Warn` を出す**
+// **`ClearAssigneeValue` が落ち続ける run は、毎巡回2行の `Warn` を出す**
 // （既定の30秒間隔で1時間に240行）。**この札が消すのは、そのうち120行である。**
 // **もう1行**（`removeOwnAssignee` の側）**は `origin/main` から在る既存のログなので、
 // 枠の話のために触らない。**
@@ -1848,20 +1848,6 @@ func (rs *runState) setIssue(issue tracker.Issue) {
 	rs.Issue = issue
 }
 
-// setAssigneesFrom は、控えのカードの担当者だけを、取り直したカードのものへ差し替える（設計 3-85。issue #246）。
-//
-// **カード全体は差し替えない。**取り直したカードは timeline を持たないなど、控えと欄の揃い方が違う。
-// 閉じた記録を書くかは控えのカードの担当者で決める（`recordWorkerClosed`）ので、担当者だけは新しくしておく。
-//
-// issue: 取り直したカード。
-func (rs *runState) setAssigneesFrom(issue tracker.Issue) {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	rs.Issue.AssigneeID = issue.AssigneeID
-	rs.Issue.Assignees = issue.Assignees
-	rs.Issue.AssigneeCount = issue.AssigneeCount
-}
-
 // setLastWrittenState は continuo がカンバンへ書いた Status を控える（設計 3-50）。
 //
 // **書き込みが成功したときだけ呼ぶ。**知らない Status になった issue へ
@@ -1937,7 +1923,7 @@ func (rs *runState) clearExternalMove() {
 
 // markHandoffChecked は、担当を確かめ直したことにして時計だけを進める（設計 3-77c）。
 //
-// **着手したときに呼ぶ。**担当者になった直後に確かめ直しても答えは分かりきっており、
+// **着手したときに呼ぶ。**担当continuo になった直後に確かめ直しても答えは分かりきっており、
 // **turn の終わりごとに issue を1件取り直すリクエストが増えるだけである。**
 //
 // now: いまの時刻。
@@ -2048,18 +2034,18 @@ func (rs *runState) awaitingTurnEnd() bool {
 	return rs.awaitTurnEnd
 }
 
-// setHandoffAcquired は、着手のときに担当者を書いたかどうかを覚える（設計 3-77c）。
+// setHandoffAcquired は、着手のときに担当continuo の値を書いたかどうかを覚える（設計 3-77c）。
 //
-// acquired: この巡回で担当者を書いたなら true。
+// acquired: この巡回で担当continuo の値を書いたなら true。
 func (rs *runState) setHandoffAcquired(acquired bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	rs.handoffAcquiredHere = acquired
 }
 
-// handoffAcquired は、着手のときに担当者を書いたかどうかを返す（設計 3-77c）。
+// handoffAcquired は、着手のときに担当continuo の値を書いたかどうかを返す（設計 3-77c）。
 //
-// 戻り値: この run のために担当者を書いていれば true。
+// 戻り値: この run のために担当continuo の値を書いていれば true。
 func (rs *runState) handoffAcquired() bool {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()

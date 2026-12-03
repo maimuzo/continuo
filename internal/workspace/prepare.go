@@ -305,19 +305,19 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		if err := os.MkdirAll(filepath.Dir(loc.Path), rootDirPerm); err != nil {
 			return nil, i18n.Errorf(i18n.KeyWorkspacePrepareParentDirCreateFailed, filepath.Dir(loc.Path), err)
 		}
+		// **worktree を作る前に控える。**作ったあとに控えると、その間で落ちたとき、この continuo が作った branch が
+		// 控えに無いまま残り、孤児の掃除にも `continuo abandon` にも消されない。先に控えて作れなかったときは、
+		// 控えにだけ在る branch になるが、実在しない branch は掃除が見ないので害は無い（作れた branch は掃除が消してよい）。
+		m.recordPreparedBranch(repoPath, loc.Branch.String())
 		if err := gitWorktreeAdd(ctx, repoPath, loc.Path, loc.Branch, base, m.brokenRefPolicy()); err != nil {
 			return nil, err
 		}
 		result.Created = true
 	}
 
-	// **この continuo の branch として控える**（issue #369。branches.go）。孤児の掃除と
-	// `continuo abandon` の branch だけの片付けは、控えに在るものだけを消す。再利用でも足す
-	// （前の版で作った worktree や、引き継いで checkout した branch も、ここで控えに入る）。
-	// **控えられなくても着手は止めない。**控えに無い branch は消されないだけである。
-	if err := m.RecordBranch(repoPath, loc.Branch.String()); err != nil {
-		m.logger.Warn("branch を控え（branches.json）に足せませんでした（この branch は孤児の掃除で消されません）",
-			"repo", repoPath, "branch", loc.Branch.String(), "error", err)
+	if !result.Created {
+		// 再利用でも足す（前の版で作った worktree や、引き継いで checkout した branch も、ここで控えに入る）。
+		m.recordPreparedBranch(repoPath, loc.Branch.String())
 	}
 
 	if result.Base == "" {
@@ -748,4 +748,15 @@ func IssueURLForHuman(issue IssueRef) string {
 	}
 	return fmt.Sprintf("https://%s/%s/%s/issues/%d",
 		HostFromIssueURL(issue.URL), issue.Owner, issue.Repo, issue.Number)
+}
+
+// recordPreparedBranch は、着手で使う branch をこの continuo の branch として控える（issue #369。branches.go）。
+//
+// 孤児の掃除と `continuo abandon` の branch だけの片付けは、控えに在るものだけを消す。
+// **控えられなくても着手は止めない。**控えに無い branch は消されないだけである。
+func (m *Manager) recordPreparedBranch(repoPath, branch string) {
+	if err := m.RecordBranch(repoPath, branch); err != nil {
+		m.logger.Warn("branch を控え（branches.json）に足せませんでした（この branch は孤児の掃除で消されません）",
+			"repo", repoPath, "branch", branch, "error", err)
+	}
 }

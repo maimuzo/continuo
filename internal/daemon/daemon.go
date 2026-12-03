@@ -259,7 +259,8 @@ func Run(ctx context.Context, opts Options) error {
 	// 上げるときは前の版を止めてから起動する（docs/upgrading.md）。
 	lockPath := paths.LockPath()
 	if err := paths.EnsureStateDir(); err != nil {
-		return i18n.Errorf(i18n.KeyDaemonRunLockFileFailed, ErrStartup, lockPath, err)
+		// **ロックファイルの文面で出さない。**ロックを開く前の `.continuo_state/` を用意する段で落ちている。
+		return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
 	}
 	l, err := lock.Acquire(lockPath)
 	if err != nil {
@@ -280,7 +281,7 @@ func Run(ctx context.Context, opts Options) error {
 	}()
 	logger.Info("二重起動防止のロックを獲得しました", "lock_file", lockPath)
 
-	state, err := instance.LoadOrCreateState(paths, cfg.Workspace.Root)
+	state, err := instance.LoadOrCreateState(paths, cfg.Workspace.Root, cfg.Workspace.IdentityFile)
 	if err != nil {
 		return i18n.Errorf(i18n.KeyDaemonRunInstanceFailed, ErrStartup, err)
 	}
@@ -345,6 +346,19 @@ func Run(ctx context.Context, opts Options) error {
 			// **閉じない。**開けていない socket を Close で消すと、別のプロセスの sl.sock を消しうる。
 			deps.Statusline = nil
 		}
+	}
+
+	// 段4a: 担当continuo の欄と自分の選択肢を用意する（issue #369）。**復元より先に行う。**
+	// 復元は担当continuo の欄の値で引き継ぐかを決めるので、消えた自分の選択肢を立て直す前に読むと、
+	// 自分の担当の run を他の continuo のものと取り違える。GitHub Enterprise Server などで欄を書けなければ、
+	// pane を1つも引き継がないうちに起動を止める。**段のログは足さない**（段の数は変えない）。
+	if err := deps.Orchestrator.PrepareAssigneeField(ctx); err != nil {
+		shutdown()
+		if ctx.Err() != nil {
+			// 止めろと言われて途中で切れたのなら、ふつうの停止として返す（Run の頭と同じ）。
+			return nil
+		}
+		return fmt.Errorf("%w: %w", ErrStartup, err)
 	}
 
 	// 段4: 復元（3-4 の段2〜段9）。**巡回より先に終える。**

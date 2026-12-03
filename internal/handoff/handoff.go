@@ -164,6 +164,9 @@ type Released struct {
 	KeptReason string `json:"kept_reason,omitempty"`
 	// IssueURL は本文の案内（`continuo abandon <issue の URL>`）に使う issue の URL である。**JSON には書かない。**
 	IssueURL string `json:"-"`
+	// EmptyValue は、引き継ぎで手を離したとき担当continuo の欄が空だった（別の continuo の hold が新しかった）かである。
+	// **本文の1行目を選ぶためだけにある。JSON には書かない**（機械は `from` しか見ない）。
+	EmptyValue bool `json:"-"`
 }
 
 // 引き継ぎで手を離したときの `Pushed` の値（issue #369）。
@@ -244,6 +247,12 @@ const (
 	//
 	// **push したかは確かめていない**（人間が操作中だった）。`Pushed` は `PushedNotChecked` である。
 	ReleaseReasonHandedOverDirectChat = "handed_over_direct_chat"
+	// ReleaseReasonHoldWithdrawn は、hold を書いたあと着手する前に担当continuo の値が別の continuo へ移ったので、
+	// その hold を取り下げたことを表す（issue #369。orchestrator の releaseStrayHold）。
+	//
+	// **欄には触っていない。**値はもう別の continuo のものである。作業もしていないので、
+	// 「この branch へ push しないでください」（理由が空のとき）とは書かない。
+	ReleaseReasonHoldWithdrawn = "hold_withdrawn"
 )
 
 // Margins は余裕値を作るときに引くマージンである（単位は %）。

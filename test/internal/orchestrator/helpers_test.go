@@ -879,6 +879,11 @@ type fakeTracker struct {
 	// 先に書く入札のコメントは成功させたまま、hold のコメントだけを失敗させる必要がある。
 	postErrOnMarker    string
 	postErrOnMarkerErr error
+	// valueOnPostMarker・valueOnPostItem・valueOnPostName は、本文がその印で始まるコメントを書いた直後に
+	// 1回だけ item の担当continuo の値を替える仕掛けである（SetValueOnPost）。
+	valueOnPostMarker string
+	valueOnPostItem   string
+	valueOnPostName   string
 	// updateGate は UpdateStatus を待たせる関門である（nil なら待たせない。HoldUpdate が仕掛ける）。
 	updateGate chan struct{}
 	// updateEntered は UpdateStatus が関門に着いたことをテストへ知らせるチャネルである。
@@ -1618,6 +1623,10 @@ func (ft *fakeTracker) PostComment(_ context.Context, issueNodeID, body, selfMar
 		AuthorAssociation: "OWNER",
 	}
 	ft.comments[issueNodeID] = append(ft.comments[issueNodeID], c)
+	if ft.valueOnPostMarker != "" && strings.HasPrefix(body, ft.valueOnPostMarker) {
+		ft.setValueLocked(ft.valueOnPostItem, ft.valueOnPostName)
+		ft.valueOnPostMarker = ""
+	}
 	return &c, nil
 }
 

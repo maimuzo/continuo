@@ -15,6 +15,7 @@ import (
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/doctor"
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/instance"
 )
 
 // wantLabels は出力に出る見出し語のキーである（設計 3-32。**この語と順序で固定する**）。
@@ -692,6 +693,44 @@ func TestDoctor_身元を確かめられないworktreeがあれば落とす(t *t
 	if len(res.Remedies) == 0 {
 		t.Fatalf("壊れた worktree があるのに直し方が出ていない: %+v", res)
 	}
+	if _, err := os.Stat(broken); err != nil {
+		t.Fatalf("doctor が壊れた worktree を消してしまった: %v", err)
+	}
+}
+
+// 目的: 起動済みのディレクトリでは、doctor が ULID の段（`<workspace.root>/<ULID>/`）の下の壊れた worktree を見つけ、
+// 段がまだ無ければ何も作らないことを確かめる（issue #369 実装レビュー1周目 MEDIUM）。
+//
+// 与える情報: state.json を作った起動したディレクトリ。1回目は ULID の段が無い状態、2回目は段の4階層目に身元ファイルを読めない worktree を置いた状態。
+// 成功条件: 1回目は `worktree の場所` が `✓` で ULID の段が作られないこと。2回目は `✗` で、その worktree が消えないこと。
+func TestDoctor_起動済みならULIDの段の下を見て何も作らない(t *testing.T) {
+	fx := newFixture(t)
+	fx.StartState(t)
+	paths, err := instance.PathsForConfig(fx.WorkflowPath)
+	if err != nil {
+		t.Fatalf("PathsForConfig: %v", err)
+	}
+	st, err := instance.ReadState(paths)
+	if err != nil {
+		t.Fatalf("ReadState: %v", err)
+	}
+	ulidRoot := filepath.Join(fx.Root, "wt", st.ContinuoID)
+
+	report := fx.Run(t)
+	assertSymbol(t, report, doctor.LabelWorkspaceRoot, doctor.SymbolOK)
+	if _, err := os.Stat(ulidRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("doctor が ULID の段を作った: %v", err)
+	}
+
+	broken := filepath.Join(ulidRoot, "github.com", "octocat", "hello-world", "continuo-octocat-hello-world-188")
+	if err := os.MkdirAll(broken, 0o700); err != nil {
+		t.Fatalf("壊れた worktree を作れません: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, ".continuo.json"), []byte("{壊れている"), 0o600); err != nil {
+		t.Fatalf("壊れた身元ファイルを書けません: %v", err)
+	}
+	report = fx.Run(t)
+	assertSymbol(t, report, doctor.LabelWorkspaceRoot, doctor.SymbolMissing)
 	if _, err := os.Stat(broken); err != nil {
 		t.Fatalf("doctor が壊れた worktree を消してしまった: %v", err)
 	}

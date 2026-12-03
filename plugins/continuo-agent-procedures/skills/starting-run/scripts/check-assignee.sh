@@ -5,6 +5,8 @@
 #
 # **担当は、カンバンの「担当continuo」の欄の値で決まる。**issue の assignee は人間の担当者を表すので読まない。
 # 値が自分の選択肢（名前が ULID そのものか、`_<ULID>` で終わる）なら自分の担当である。
+# 値が continuo の選択肢ではない（末尾が ULID の形でない。人間が足した選択肢など）なら、本体も印を動かさず
+# run を続けるので、いまの担当のまま進める（continuo 本体の `valueOwner` と `tracker.OptionULID` と同じ判定）。
 #
 # 値が空か、別の continuo の選択肢なら、issue の hold（`<!-- continuo:hold -->` で始まるコメント）と
 # released（`<!-- continuo:released -->`）を読み、いちばん新しい hold が自分の continuo のもので、
@@ -18,6 +20,8 @@
 # 出力は次のどれか1行。終了コードは見ない（どの場合も 0 で終わる）。
 #   担当は自分です。進めます
 #   担当continuo は空ですが、いちばん新しい hold は自分のものです。進めます
+#   担当continuo は空で、hold もありません。進めます
+#   担当continuo の値 <値> は continuo の選択肢ではありません。いまの担当のまま進めます
 #   担当が外れました（担当continuo が空で、いちばん新しい hold が自分のものではありません）。push しません
 #   担当が外れました（担当continuo が空で、自分の hold は外されています）。push しません
 #   担当が移りました。いちばん新しい hold は自分のものです（push してよい）。担当continuo は <値> です
@@ -25,7 +29,30 @@
 #   確かめられませんでした（…）
 # 出た文ごとにすることは、starting-run の SKILL.md の段1 の表と「担当が移ったとき」にある。
 
+# **文字の範囲（`[!0-9A-Z]` など）をバイトで比べる。**bash 3.2 は UTF-8 のロケールで範囲を緩く解釈するので、
+# 範囲に入らない文字を通してしまう。長さ（`${#…}`）と `?` もバイトで数え、本体（Go の len）と揃える。
+LC_ALL=C
+export LC_ALL
+
 FIELD='担当continuo'
+
+# Crockford の base32（本体の `tracker.IsULID` と同じ。I・L・O・U を含まない）。
+CROCKFORD='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+# option_ulid は、選択肢の名前の末尾が continuo の ULID の形かを返す（本体の `tracker.OptionULID` と同じ判定）。
+# 名前が ULID そのものか、2文字以上の頭の最後が `_` で、そのあとの26文字が ULID の形なら 0。
+# $1: 選択肢の名前。
+option_ulid() {
+  _name=$1
+  _tail=${_name#"${_name%??????????????????????????}"}
+  [ "${#_tail}" -eq 26 ] || return 1
+  case "$_tail" in *[!"$CROCKFORD"]*) return 1 ;; esac
+  _head=${_name%"$_tail"}
+  case "$_head" in
+    '' | ?*_) return 0 ;;
+  esac
+  return 1
+}
 
 # fail は「確かめられませんでした」の1行を出して終わる。
 # $1: 理由。
@@ -109,6 +136,12 @@ case "$VALUE" in
     ;;
 esac
 
+# continuo の選択肢ではない値。本体は印を動かさず run を続ける（handover.go の observeAssignee の `case set`）。
+if [ -n "$VALUE" ] && ! option_ulid "$VALUE"; then
+  echo "担当continuo の値 ${VALUE} は continuo の選択肢ではありません。いまの担当のまま進めます"
+  exit 0
+fi
+
 # hold と released を読む（古い順）。1件につき1行で、`<種類> <ULID> <投稿者> <立場>` を出す。
 # 種類は hold か released。ULID は hold なら owner_id、released なら from。
 # owner_id の無い印（前の版のもの）と、JSON を読めない印は出さない。
@@ -155,7 +188,11 @@ EOF
 [ -z "$UNREADABLE" ] || fail "印を書いた人の立場を読めません"
 
 if [ -z "$VALUE" ]; then
-  if [ "$HOLD" = "$ULID" ] && [ -z "$RELEASED" ]; then
+  if [ -z "$HOLD" ]; then
+    # 数えられる hold が1件も無い（前の版で着手した run など）。本体は印を付けずに続ける
+    # （handover.go の observeAssignee の `!hold.Found`）。
+    echo "担当continuo は空で、hold もありません。進めます"
+  elif [ "$HOLD" = "$ULID" ] && [ -z "$RELEASED" ]; then
     echo "担当continuo は空ですが、いちばん新しい hold は自分のものです。進めます"
   elif [ "$HOLD" = "$ULID" ]; then
     echo "担当が外れました（担当continuo が空で、自分の hold は外されています）。push しません"

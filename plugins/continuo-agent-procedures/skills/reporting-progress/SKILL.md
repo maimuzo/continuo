@@ -31,6 +31,7 @@ sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue �
 | 出た文 | すること |
 | --- | --- |
 | 「担当は自分です」「担当continuo は空ですが、いちばん新しい hold は自分のものです」 | push できる状態なら先に段3 の push を済ませて、段1へ進みます |
+| 「担当continuo は空で、hold もありません」「担当continuo の値 … は continuo の選択肢ではありません」 | 上の行と同じです（continuo は担当を動かさず、この run を続けます） |
 | 「担当が移りました」「担当が外れました」 | 途中経過のコメントは書かず、作業を続けず、「starting-run」の「担当が移ったとき」の道1（push してよいと出たとき）か道2 で終えます（そこで書く報告は「finishing-run」の「runの終了を宣言する」のものです） |
 | 「確かめられませんでした」 | 途中経過のコメントは書き、今回の push だけを見送って作業を続けます。次の push の前に確かめ直します |
 

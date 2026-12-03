@@ -776,7 +776,7 @@ func (o *Orchestrator) decideOne(
 		// **agent 名は見ない。**起動済みの Claude Code を見つけたとき（`ErrStartupBusy`）や人間が手で起こしたときは、
 		// Claude Code が動いていても agent 名が無い。再起動のときは動いていたかが分からないので、
 		// 書き漏らすより書くほうを取る（書いて起きるのは、閉じる前に書いた許可を書き直すことだけである）。
-		// **担当者が他人のときは書かない**（`recordWorkerClosed`）。issue と置き場所の照合は上で済んでいる。
+		// **担当continuo が別の continuo のときは書かない**（`recordWorkerClosed`）。issue と置き場所の照合は上で済んでいる。
 		if o.closePaneInto(ctx, pane.PaneID, result) {
 			o.recordWorkerClosed(ctx, issue)
 		}

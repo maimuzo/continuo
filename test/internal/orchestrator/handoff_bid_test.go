@@ -51,22 +51,18 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-// assignedIssue は GitHub の担当者（assignee）の付いた issue を作る。
+// assignedIssue は、かつて GitHub の担当者（assignee）の付いた issue を作っていた補助である。
 //
-// **担当の判定にはもう使わない**（issue #369。判定は担当continuo の欄で決まる）。
-// 担当者が付いていても着手が変わらないことを確かめる検査が使う。
+// **いまは sampleIssue と同じ issue を返す。**continuo は issue の担当者を読みも書きもしないので
+// （issue #369。判定は担当continuo の欄で決まる）、tracker.Issue に担当者を持たせる欄はもう無い。
+// 呼び出し元の検査の意味（担当者に関わらず着手が担当continuo の欄で決まる）は変わらない。
 //
 // number: issue 番号。
 // state: Status の値。
-// assignees: 担当者のログイン名。
-// 戻り値: 担当者を持つ issue。
-func assignedIssue(number int, state string, assignees ...string) tracker.Issue {
-	issue := sampleIssue(number, state)
-	for _, login := range assignees {
-		issue.Assignees = append(issue.Assignees, tracker.Assignee{ID: "U_" + login, Login: login})
-	}
-	issue.AssigneeCount = len(issue.Assignees)
-	return issue
+// _: かつての担当者のログイン名（読まない）。
+// 戻り値: issue。
+func assignedIssue(number int, state string, _ ...string) tracker.Issue {
+	return sampleIssue(number, state)
 }
 
 // 目的: 担当continuo の値が continuo の選択肢でないので飛ばすとき、**WARN の水準で、直し方を添えて**知らせることを確かめる

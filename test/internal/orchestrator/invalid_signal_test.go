@@ -41,7 +41,7 @@ func writeFileAt(t *testing.T, path string, data []byte) {
 // 目的: 着手のとき、issue ごとのディレクトリへ、識別子・印・取り得る値を書くこと。
 // **逃がし先（`pending/`）の中には書かないこと**（本体が hook の1件として読んでしまう）。
 // 与える情報: `Ready` の issue が1件。
-// 成功条件: `<実行時ディレクトリ>/issues/<スラグ>/status-signal.json` に、識別子・印・
+// 成功条件: `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/status-signal.json` に、識別子・印・
 // 既定の3つの値が入っている。**`settings.json` の hook のコマンド行に書いた `--pending-dir` から
 // hook が引く場所と、本体が書いた場所が同じである**（逃がし先の場所を変えたときに、
 // hook がファイルを見つけられなくなるのを、ここで止める）。

@@ -321,9 +321,13 @@ const (
 	// 上限を超えていて使用率100%なので、Claude Code も `after_run` も走らせずに手放したときの2行目に出る
 	// （gh のアカウント名を差し込む。issue #262）。
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted Key = "handoff.released.weekly_wait_limit_not_started"
+	// KeyHandoffReleasedHoldWithdrawn は着手する前に担当continuo が別の continuo へ移ったので hold を取り下げた released の本文である（issue #369）。
+	KeyHandoffReleasedHoldWithdrawn Key = "handoff.released.hold_withdrawn"
 	// KeyHandoffReleasedHandedOverHead は、担当continuo の欄が別の continuo に移ったので手を離したときの
 	// released の1行目に出る（手を離した continuo の表示名を差し込む。issue #369）。
 	KeyHandoffReleasedHandedOverHead Key = "handoff.released.handed_over_head"
+	// KeyHandoffReleasedHandedOverEmptyHead は欄が空のまま別の continuo が担当を取ったので手を離した released の1行目である（issue #369）。
+	KeyHandoffReleasedHandedOverEmptyHead Key = "handoff.released.handed_over_empty_head"
 	// KeyHandoffReleasedHandedOverDirectChat は、direct chat のあいだに担当が移ったときの2行目に出る（branch を差し込む）。
 	// **push したかは確かめていない**（人間が操作中だった）。
 	KeyHandoffReleasedHandedOverDirectChat Key = "handoff.released.handed_over_direct_chat"
@@ -1951,7 +1955,7 @@ const (
 // 読む・確かめる・書く・閉じる・作るの5つは、どちらの経路でも同じ失敗である。
 //
 // **文言にファイルの名前を埋め込んではならない。**同じ経路を WORKFLOW.md と
-// `<実行時ディレクトリ>/issues/<スラグ>/settings.json` が通るので、埋め込むと落ちた当の
+// `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/settings.json` が通るので、埋め込むと落ちた当の
 // ファイルとは別のファイルを名乗る。**呼ぶ側が filepath.Base(path) を1つ目の引数として渡す。**
 const (
 	// KeyScaffoldFileReadFailed はWORKFLOW.md を読み込めなかったときに出る。
@@ -3033,6 +3037,8 @@ const (
 	KeyInstanceStateWriteFailed Key = "instance.state_write_failed"
 	// KeyInstanceWorktreeRootReadFailed は<workspace.root>/<ULID> を読めないときに出る（issue #369）。
 	KeyInstanceWorktreeRootReadFailed Key = "instance.worktree_root_read_failed"
+	// KeyInstanceOriginStateUnreadable は記録した元の場所の state.json が在るのに読めない・壊れているときに出る（issue #369）。
+	KeyInstanceOriginStateUnreadable Key = "instance.origin_state_unreadable"
 	// KeyInstanceULIDRandFailed はULID の乱数を引けないときに出る（issue #369）。
 	KeyInstanceULIDRandFailed Key = "instance.ulid_rand_failed"
 	// KeySocketpathPrepareInvalidULID はsocket の置き場所に使う ULID が空・不正なときに出る（issue #369）。
@@ -3208,7 +3214,9 @@ var allKeys = []Key{
 	KeyHandoffReleasedWeeklyWaitLimit,
 	KeyHandoffReleasedWeeklyWaitLimitNoPush,
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted,
+	KeyHandoffReleasedHoldWithdrawn,
 	KeyHandoffReleasedHandedOverHead,
+	KeyHandoffReleasedHandedOverEmptyHead,
 	KeyHandoffReleasedHandedOverDirectChat,
 	KeyHandoffReleasedHandedOverRemoved,
 	KeyHandoffReleasedHandedOverKeptPushed,
@@ -4246,6 +4254,7 @@ var allKeys = []Key{
 	KeyInstanceStateBrokenFields,
 	KeyInstanceStateWriteFailed,
 	KeyInstanceWorktreeRootReadFailed,
+	KeyInstanceOriginStateUnreadable,
 	KeyInstanceULIDRandFailed,
 	KeySocketpathPrepareInvalidULID,
 	KeySocketpathTmpBaseNotOwned,

@@ -10,7 +10,6 @@ import (
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
-	"github.com/maimuzo/continuo/internal/tracker"
 )
 
 // 目的: 動かしてはいけない issue を動かさないことを確認する（issue #359）。
@@ -253,11 +252,10 @@ func TestUncleanable_途中で落ちたら直接の原因を知らせる(t *test
 func TestUncleanable_条件がそろえばあとから動かす(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	issue, _ := leftoverOrphan(t, fx, 188)
-	issue.Assignees, issue.AssigneeCount = []tracker.Assignee{{ID: "U_other", Login: "someone-else"}}, 1
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 	tickTimes(fx, 4)
-	issue.Assignees, issue.AssigneeCount = nil, 0
-	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, "")
 	tickTimes(fx, 1)
 	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
 		t.Errorf("条件がそろっても動かない: %q", got)

@@ -121,7 +121,7 @@ func newDaemonEnv(t *testing.T) *daemonEnv {
 	if err := paths.EnsureStateDir(); err != nil {
 		t.Fatalf(".continuo_state/ を作れません: %v", err)
 	}
-	st, err := instance.LoadOrCreateState(paths, worktreeRoot)
+	st, err := instance.LoadOrCreateState(paths, worktreeRoot, ".continuo.json")
 	if err != nil {
 		t.Fatalf("state.json を作れません: %v", err)
 	}
@@ -625,5 +625,39 @@ func TestDaemon_接続先がGHEで起動時にカンバンを読めなければd
 				t.Errorf("版（3.20 以上）の案内の有無が違う: got %v, want %v\n%s", got, tc.wantVersion, logs.String())
 			}
 		})
+	}
+}
+
+// 目的: 担当continuo の欄を GitHub が書かせないとき、復元へ進む前に起動を止めることを確かめる（issue #369 実装レビュー1周目 MEDIUM）。
+//
+// 復元は担当continuo の欄の値で引き継ぐかを決める。欄と自分の選択肢を用意する前に復元すると、
+// 消えた自分の選択肢を立て直す前の値で、自分の担当の run を他の continuo のものと取り違える。
+//
+// 与える情報: 担当continuo の欄がまだ無く、欄の作成と選択肢の書き込みを断る偽の GitHub。引き継ぐ候補の worktree が1件ある。
+// 成功条件: 終了コード 1 で止まり、出力に欄の名前が出て、herdr の pane.list（復元の段4）が1回も呼ばれず、worktree が残ること。
+func TestDaemon_担当continuoの欄を書けなければ復元の前に起動を止める(t *testing.T) {
+	env := newDaemonEnv(t)
+	env.GitHub = newFakeGitHub(t, "octocat", env.Timeline, &boardItem{
+		ItemID: "PVTI_item188", NodeID: "I_188", Number: 188, State: "In Progress",
+	})
+	env.GitHub.assignee.RefuseWrites = true
+	path := env.prepareRun(t, 188, "w188", "00000000-0000-4000-8000-000000000188")
+
+	cmd, logs := env.start(t)
+	code, finished := waitProcess(context.Background(), cmd, 30*time.Second)
+	if !finished {
+		t.Fatalf("欄を書けないのに終了しなかった\n%s", logs.String())
+	}
+	if code != 1 {
+		t.Fatalf("終了コードが 1 ではない: got %d\n%s", code, logs.String())
+	}
+	if !strings.Contains(logs.String(), "担当continuo") {
+		t.Errorf("出力に欄の名前が無い:\n%s", logs.String())
+	}
+	if n := env.Herdr.CountMethod("pane.list"); n != 0 {
+		t.Fatalf("欄を書けないのに復元へ進んだ（pane.list を %d 回呼んだ）\n%s", n, logs.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("起動を止めたのに worktree を消した: %v", err)
 	}
 }

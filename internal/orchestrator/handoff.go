@@ -16,7 +16,7 @@ import (
 // maxHandoffFetchesPerPoll は、1回の巡回で持ち回りのためにコメントを読む issue の数の上限である
 // （設計 3-77a）。
 //
-// **上限を置かないと、巡回が返らなくなる。**担当者のいない候補1件につき
+// **上限を置かないと、巡回が返らなくなる。**担当continuo が空の候補1件につき
 // `FetchAllComments` が走り、コメントの多い issue では最大 maxCommentPages 回の
 // GraphQL になる。**入札に負け続ける機械は空きスロットを埋めないので、
 // `dispatchCandidates` のループは候補の最後まで止まらない。**
@@ -30,7 +30,7 @@ const maxHandoffFetchesPerPoll = 10
 // （設計 3-27。issue #197）。
 //
 // **`herdr.read_timeout_ms`（既定5秒）を使い回さない。**あちらは socket の応答を待つ上限で、
-// **GraphQL を2本（担当者を外す・`released` を書く）投げるには足りない。**初回は
+// **GraphQL を2本（担当continuo の値を空にする・`released` を書く）投げるには足りない。**初回は
 // `gh` の持ち主の取得も乗る。**足りないと毎巡回でやり直し、run はスロットと pane を握ったまま残る。**
 //
 // **30秒にする。**`internal/ratelimit` が HTTP の全体の上限に使っている値と同じで、
@@ -98,6 +98,13 @@ func (o *Orchestrator) handoffGate(
 		// **draft issue にはコメントも担当continuo も書けない。**そもそも Dispatchable が偽なので
 		// ここへは来ないが、来たら止めない（判定できないものを判定したことにしない）。
 		return handoffDecision{proceed: true}
+	}
+	// **自分から手放したのに released を書けていない issue には着手しない**（releaseOwnValue の控え）。
+	// 自分の生きた hold が残っていても、それは手放した hold である。巡回の頭の retryPendingReleased が書けたら外れる。
+	if o.releasePending(issue.ID) {
+		o.logger.Info("手放したことを知らせる released をまだ書けていないので、この issue には着手しません"+
+			"（巡回ごとに書き直します）", "identifier", issue.Identifier)
+		return handoffDecision{}
 	}
 
 	// **戻り口は多い。1つずつ後始末を書かない**（設計 6-2）。
@@ -394,6 +401,22 @@ func (o *Orchestrator) bidForIssue(
 		return handoffDecision{}
 	}
 
+	// **書く直前に読み直す。**締め切りを待つあいだに、人間か別の continuo が値を入れていることがある。
+	// 入れられた値を上書きすると、人間が選んだ担当や、別の continuo の担当を奪う。
+	// 値が空か自分の選択肢のときだけ書く。それ以外なら書かずに見送り、残った自分の hold があれば終わらせる
+	// （releaseStrayHold。新しい担当が別の continuo のときだけ released を書く）。
+	current, ok := o.freshAssigneeValue(ctx, issue.ID)
+	if !ok {
+		o.logger.Warn("入札に勝ちましたが、書く直前に担当continuo の値を読み直せないので書きません（次の巡回でやり直します）",
+			"identifier", issue.Identifier)
+		return handoffDecision{}
+	}
+	if !current.Empty() && !o.isOwnValue(current) {
+		o.logger.Info("入札に勝ちましたが、書く直前に読み直すと担当continuo に別の値が入っているので、書かずに見送ります",
+			"identifier", issue.Identifier, "いまの値", describeValue(current))
+		o.releaseStrayHold(ctx, issue)
+		return handoffDecision{}
+	}
 	if err := o.setOwnAssigneeValue(ctx, issue); err != nil {
 		o.logger.Warn("入札に勝ちましたが担当continuo の値を書けません（次の巡回でやり直します）",
 			"identifier", issue.Identifier, "error", err)
@@ -425,7 +448,20 @@ func (o *Orchestrator) bidForIssue(
 // nodeID: 下敷きの GitHub issue のノード ID。
 // 戻り値: 書けなかった理由。
 func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID string) error {
-	body := handoff.FormatHold(handoff.Hold{
+	return o.postHoldWith(ctx, issue, nodeID, handoff.FormatHold)
+}
+
+// postHoldWith は、自分の hold のコメントを1件書く。**hold を書く道は全部ここを通す**
+// （入札の hold は postHold、direct chat から戻したときの hold は postDirectChatHold）。
+//
+// **書けたら released.json の控えを消す**（issue #369）。消さないと、次にまた担当が移ったときに
+// released を書き直さず、書き直し待ちの released が新しい hold を手放す知らせとして後から書かれる。
+//
+// format: 本文の組み立て方（handoff.FormatHold か handoff.FormatDirectChatHold）。
+func (o *Orchestrator) postHoldWith(
+	ctx context.Context, issue tracker.Issue, nodeID string, format func(handoff.Hold) string,
+) error {
+	body := format(handoff.Hold{
 		OwnerID: o.selfID(),
 		Owner:   o.selfDisplayName(),
 		Branch:  o.branchNameFor(issue),
@@ -434,8 +470,6 @@ func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID
 	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
 		return err
 	}
-	// **自分の新しい hold が出たので、引き継ぎの released の控えを消す**（issue #369）。
-	// 次にまた担当が移ったら、released を書き直せるようにする。
 	o.clearReleasedWritten(issue.ID)
 	return nil
 }
@@ -600,7 +634,7 @@ func (o *Orchestrator) weeklyWaitExceededWith(
 // releaseBecauseQuotaWaitAsync は、待つ上限を超えた run を止めて担当を手放す
 // （設計 3-27 / 3-77c。issue #197）。
 //
-// **巡回のループから呼んでよいのはこちらである。**`RemoveAssignees` とコメントの投稿と
+// **巡回のループから呼んでよいのはこちらである。**`ClearAssigneeValue` とコメントの投稿と
 // pane を閉じる要求が乗るので、**同じ巡回で複数の run が超えると直列に積まれる。**
 //
 // **印は同期に確保してから goroutine を起こす。**確保できなければ何もしない
@@ -639,7 +673,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitAsync(ctx context.Context, rs *run
 //	0a. まだ自分が担当か                     … **分からなければ after_run を走らせずに戻る**
 //	0b. 外す相手が決まるか                    … **決まらなければ after_run を走らせずに戻る**
 //	1.  workspace_hooks.after_run を走らせる … 利用者が書いた push がここで動く。**不可逆である**
-//	2.  自分の担当者を外し、released を書く   … **失敗したら pane を閉じずに戻る**
+//	2.  自分の担当continuo の値を空にし、released を書く   … **失敗したら pane を閉じずに戻る**
 //	3.  worker を止める                       … pane を閉じる
 //	4.  印から外す                            … スロットを空ける
 //
@@ -669,14 +703,14 @@ func (o *Orchestrator) releaseBecauseQuotaWaitAsync(ctx context.Context, rs *run
 //
 // **段1 で `after_run` を走らせる。**担当を失ったときの止め方（3-77c）は走らせないが、
 // **あちらは「担当が既に別の機械へ移っている」ので、push すると新しい担当の続きと衝突する。**
-// **こちらは自分から手放す側で、まだ担当者である。**衝突する相手がいない。
+// **こちらは自分から手放す側で、まだ担当である。**衝突する相手がいない。
 // **人間の決定「push して引き渡す」は、この経路で果たす。**
 //
 // **段2 が失敗したときの後始末は無い。**`after_run` を設定している機械では、既に走っており、
 // `RunAfterRunOnce` は印を戻さない。**`after_run` が push していれば、remote に無いのは
 // そのあとに積んだ commit だけである**（設定していない機械では、push は1度も走っていない）。
 // そのことを `Warn` で1行出す。
-// **残るのは `RemoveAssignees` が一時的に落ちる場合だけである**（段0 で残り2つを潰した）。
+// **残るのは `ClearAssigneeValue` が一時的に落ちる場合だけである**（段0 で残り2つを潰した）。
 //
 // **段4 を落としてはならない。**`beginTerminal` は印を立てたまま返らないので、
 // **`release` を呼ばないと、その run は印に残り続けてスロットを永久に埋める。**
@@ -768,7 +802,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		rs.endTerminal()
 		return false
 	case !mine:
-		// **`after_run` を走らせず、カンバンへも書かず、担当者にも触らない**（3-77c）。
+		// **`after_run` を走らせず、カンバンへも書かず、担当continuo の欄にも触らない**（3-77c）。
 		// **終わらせる最中の標識は確保したまま渡す。**いったん戻すと、その隙に別の goroutine が掴む。
 		o.stopHandoffLostClaimed(keepCtx, rs, newAccount)
 		return true
@@ -820,7 +854,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **ここで戻る。**`after_run` をまだ1バイトも走らせていないので、取り返しがつく。
 	if rs.inDirectChatMode() {
 		o.logger.Info("枠の上限で担当を手放そうとしましたが、人間が引き取ったので見送ります"+
-			"（pane も worktree も担当者もそのまま残します）",
+			"（pane も worktree も担当continuo の値もそのまま残します）",
 			"identifier", issue.Identifier)
 		rs.endTerminal()
 		return false
@@ -830,7 +864,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 
 	// **段2。GitHub への書き込みには、herdr の持ち時間を使わない。**
 	// `herdr.read_timeout_ms`（既定5秒）は**socket の応答を待つ上限**であり、
-	// **担当者を外す・`released` を書くという2本の GraphQL に足りない。**
+	// **担当continuo の値を空にする・`released` を書くという2本の GraphQL に足りない。**
 	// **足りないと毎巡回でやり直し、run はスロットと pane を握ったまま残る。**
 	writeCtx, cancelWrite := context.WithTimeout(keepCtx, quotaReleaseWriteBudget)
 	// **`after_run` が走らなかったときは、理由を分ける。**
@@ -852,7 +886,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		// push されないまま残る（既定の設定は `after_run` を持たないので、そこでは push は走っていない）。
 		// **黙って進めない。**次に何を見ればよいかを1行で出す。
 		// **attempt ごとに1回だけ出す**（issue #173）。
-		// **`RemoveAssignees` が落ち続ける run は、毎巡回ここへ来る。**
+		// **`ClearAssigneeValue` が落ち続ける run は、毎巡回ここへ来る。**
 		// **既定の30秒間隔で1時間に120行になる。**
 		// **すぐ上の `removeOwnAssignee` の `Warn` には札を付けていない**ので、
 		// **この札で消えるのは半分である**（合計240行のうち120行）。**残る半分は既存の行で、
@@ -874,7 +908,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **段3。pane を閉じるのは herdr の持ち時間で足りる。**socket の応答を1回待つだけである。
 	//
 	// **先に direct chat を抜けさせる**（実装レビュー3周目の HIGH）。
-	// **段2 を通った時点で、issue の担当者からこの機械は外れている。**
+	// **段2 を通った時点で、担当continuo の値はこの continuo の選択肢ではなくなっている。**
 	// **担当でない機械の pane を残してはならない**（3-77c の「担当を外された機械は、
 	// その branch へ push してはならない」と同じ向きである）。
 	// **抜けさせないと `stopWorker` が門で止まり、pane を閉じないまま
@@ -951,7 +985,7 @@ func (o *Orchestrator) handoffBidWindow() time.Duration {
 //
 // **0 なら既定の18時間を使う**（設定に書かなくても効く）。
 //
-// 戻り値: 担当者の最後の進捗報告からこれだけ経つと担当を外す長さ。
+// 戻り値: 担当の continuo の最後の進捗報告からこれだけ経つと担当を外す長さ。
 func (o *Orchestrator) handoffIdleTimeout() time.Duration {
 	ms := o.cfg.Tracker.Provider.Handoff.IdleTimeoutMs
 	if ms <= 0 {
@@ -965,8 +999,7 @@ func (o *Orchestrator) handoffIdleTimeout() time.Duration {
 
 // viewerIdentity は、この機械が使っている gh の持ち主（ログイン名とノード ID）を返す。
 //
-// **担当者を書き足すにはノード ID が要る。**ログイン名だけでは
-// `addAssigneesToAssignable` を呼べない。
+// **使うのはログイン名である**（印の投稿者が自分のものかを見分ける。issue #369）。
 //
 // **一度取れたら覚えておく。**持ち主が変わるのは `gh auth switch` を人間が叩いたときだけで、
 // その操作は continuo を止めずに行うものではない。
@@ -1169,24 +1202,43 @@ func (o *Orchestrator) verifyHandoff(ctx context.Context, rs *runState) (bool, s
 		return false, ""
 	}
 	// **値が空である。**生きた hold が自分のものなら、選択肢が一瞬消えただけである（3-77b）。
-	hold, known := o.holdStateOf(ctx, issue)
+	taken, known := o.emptyValueTakenFromSelf(ctx, issue)
 	if !known {
 		return false, ""
 	}
 	rs.markHandoffChecked(o.now())
-	if hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self) {
-		// **期限が切れていても、いちばん新しい hold が自分のもので released が無いなら、
-		// まだ誰も外していない。**外す側は値を空にしてから released を書くので、その間の窓である。
-		// released が書かれた次の確かめで「移った」になる。
-		return false, ""
-	}
-	if !hold.Found {
-		// **hold が1件も無い。**復元した run・前の版で着手した run がこれに当たる。
-		// 誰のものでもないので、止めずに続ける（3-77b の「hold が1件も無いときは、欄に触らない」と同じ向き）。
+	if !taken {
 		return false, ""
 	}
 	o.logReleasedRecord(ctx, issue, nodeID)
 	return true, describeValue(value)
+}
+
+// emptyValueTakenFromSelf は、担当continuo の値が空の issue で、自分の hold が外れているか
+// （＝その issue はもう自分のものではないか）を hold から決める（issue #369）。
+//
+// **値が空のときの「自分のものか」は、全部この1つで決める**（verifyHandoff・observeAssignee・
+// mayReleaseOwnWork・mayMoveForAssignees・handOverIdleWorktree）。
+//
+//	自分の hold が生きている                                     自分のもの（選択肢が一瞬消えただけ。3-77b）
+//	いちばん新しい hold が自分のもので released が無い（期限切れでも） 自分のもの（外す側は値を空にしてから released を書くので、その間の窓）
+//	hold が1件も無い                                             自分のもの扱い（復元した run・前の版で着手した run。誰のものでもない）
+//	それ以外（他の continuo の hold が新しい・自分の hold に released が付いた） 自分のものではない
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue。
+// 戻り値の1つ目: 自分のものではないなら true。
+// 戻り値の2つ目: コメントや立場を読めて答えを出せたなら true。**偽なら「分からない」である。**
+func (o *Orchestrator) emptyValueTakenFromSelf(ctx context.Context, issue tracker.Issue) (bool, bool) {
+	hold, known := o.holdStateOf(ctx, issue)
+	if !known {
+		return false, false
+	}
+	self := o.selfID()
+	if !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self) {
+		return false, true
+	}
+	return true, true
 }
 
 // mayReleaseOwnWork は、自分から担当を手放してよいか（`after_run` の `git push` を走らせてよいか）を
@@ -1196,10 +1248,11 @@ func (o *Orchestrator) verifyHandoff(ctx context.Context, rs *runState) (bool, s
 // **分からないときは止めない側へ倒す。**こちらは「利用者が書いた `git push` を走らせてよいか」で、
 // **分からないときは走らせない側へ倒す。**
 //
-//	値が自分の選択肢       手放してよい
-//	値が空                 手放してよい（誰のものでもない。別の continuo は入札に勝って値を書くまで作業を始めない）
-//	それ以外               手放さない（担当は移っている）
-//	値を読めない           分からない
+//	値が自分の選択肢                         手放してよい
+//	値が空 ＋ 自分の hold が外れていない       手放してよい（emptyValueTakenFromSelf。verifyHandoff と同じ判定）
+//	値が空 ＋ 自分の hold が外れている         手放さない（別の continuo が担当を取った。欄はその continuo が書き戻す前の窓）
+//	それ以外                                 手放さない（担当は移っている）
+//	値・コメント・立場を読めない             分からない
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
@@ -1217,7 +1270,17 @@ func (o *Orchestrator) mayReleaseOwnWork(ctx context.Context, rs *runState) (boo
 	if !ok {
 		return false, false, ""
 	}
-	if value.Empty() || o.isOwnValue(value) {
+	if o.isOwnValue(value) {
+		return true, true, ""
+	}
+	if value.Empty() {
+		taken, known := o.emptyValueTakenFromSelf(ctx, issue)
+		if !known {
+			return false, false, ""
+		}
+		if taken {
+			return false, true, describeValue(value)
+		}
 		return true, true, ""
 	}
 	return false, true, describeValue(value)

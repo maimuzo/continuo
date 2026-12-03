@@ -264,7 +264,7 @@ func (ts *testServer) send(t *testing.T, line string) {
 //
 // t: 呼び出し元のテスト。
 // slug: issue のスラグ（例 octocat-hello-world-188）。
-// 戻り値: <実行時ディレクトリ>/issues/<スラグ>/pending の絶対パス。
+// 戻り値: <起動したディレクトリ>/.continuo_state/issues/<スラグ>/pending の絶対パス。
 func (ts *testServer) pendingDir(t *testing.T, slug string) string {
 	t.Helper()
 	dir := filepath.Join(ts.runtimeDir, "issues", slug, "pending")

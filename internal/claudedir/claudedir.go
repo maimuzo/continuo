@@ -86,6 +86,11 @@ func ConfigFile(configured, home string) (string, error) {
 
 // TranscriptRoot は会話の記録の根（`<設定ディレクトリ>/projects`）を返す。
 //
+// **`claude.config_dir` を書いたとき、Claude Code が会話の記録を `<config_dir>/projects` に書くことは、
+// まだ測っていない**（issue #369。2つ目の Claude アカウントでの実機の確認で確かめる）。
+// 外れていれば、hook が渡す会話の記録のパスがこの根の下に無いので、hookinput の WARN
+// （根の外の会話の記録を捨てた）が出る。
+//
 // configured: `claude.config_dir` の値。空なら書いていない。
 // home: ホームディレクトリ。空なら os.UserHomeDir() の結果を使う（configured が空のときだけ引く）。
 // 戻り値: 根の絶対パス。ホームを引けなければ誤り。

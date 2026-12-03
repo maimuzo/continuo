@@ -762,7 +762,7 @@ func (fx *fixture) StartState(t *testing.T) {
 	if err := paths.EnsureStateDir(); err != nil {
 		t.Fatalf(".continuo_state/ を作れません: %v", err)
 	}
-	if _, err := instance.LoadOrCreateState(paths, filepath.Join(fx.Root, "wt")); err != nil {
+	if _, err := instance.LoadOrCreateState(paths, filepath.Join(fx.Root, "wt"), ".continuo.json"); err != nil {
 		t.Fatalf("state.json を作れません: %v", err)
 	}
 }

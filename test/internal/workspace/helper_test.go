@@ -407,7 +407,7 @@ type managerFixture struct {
 	// Herdr はテスト用herdr mock サーバである（nil のこともある）。
 	Herdr *fakeHerdr
 	// SettingsRoot は issue ごとの設定ファイルの置き場所として Manager に渡した値である
-	// （設計 3-12 の `<実行時ディレクトリ>/issues`）。
+	// （設計 3-12 の `<起動したディレクトリ>/.continuo_state/issues`）。
 	SettingsRoot string
 }
 

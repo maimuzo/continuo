@@ -36,12 +36,13 @@ sh 'CONTINUO_PLUGIN_DIR/skills/starting-run/scripts/check-assignee.sh' '<issue �
 ```
 
 - 引数は4つです（システムプロンプトの「この issue の値」の `<issue の URL>`・`<自分の continuo の ULID>`・`<カンバンの持ち主>`・`<カンバンの番号>`）。
-- スクリプトは `gh api` で読むだけで、何も書きません。欄の値が空か別の continuo の選択肢なら、issue の hold（`<!-- continuo:hold -->` で始まるコメント）と released（`<!-- continuo:released -->`）を読み、いちばん新しい hold が自分の continuo のもので、外されていないかを見ます。数える印は、自分のログイン名か、立場が `OWNER`・`MEMBER`・`COLLABORATOR` の人が書いたものだけです。
+- スクリプトは `gh api` で読むだけで、何も書きません。欄の値が空か別の continuo の選択肢なら、issue の hold（`<!-- continuo:hold -->` で始まるコメント）と released（`<!-- continuo:released -->`）を読み、いちばん新しい hold が自分の continuo のもので、外されていないかを見ます。数える印は、自分のログイン名か、立場が `OWNER`・`MEMBER`・`COLLABORATOR` の人が書いたものだけです。欄の値が continuo の選択肢ではない（名前の末尾が ULID の形でない。人間が足した選択肢など）ときは、hold を読まずに「進めます」の1行を出します。
 - 下の表の左の列のどれか1行を出します。終了コードは見ません（どの場合も 0 で終わります）。出た文で決めます。
 
 | 出た文 | すること |
 | --- | --- |
 | 「担当は自分です」「担当continuo は空ですが、いちばん新しい hold は自分のものです」 | 進みます |
+| 「担当continuo は空で、hold もありません」「担当continuo の値 … は continuo の選択肢ではありません」 | 進みます（push してかまいません）。どちらも continuo は担当を動かさず、この run を続けます |
 | 「担当が移りました。いちばん新しい hold は自分のものです（push してよい）」 | 下の「担当が移ったとき」の道1 で終えます |
 | 「担当が移りました。いちばん新しい hold は自分のものではありません（push しない）」「担当が外れました」 | push しません。下の「担当が移ったとき」の道2 で終えます |
 | 「確かめられませんでした」 | もう1回だけ叩きます。同じなら push しません。「担当が移った」とは書きません（確かめられなかっただけです）。着手のときと、作業を終える前の push の前なら、commit の在りか（branch と短い hash）を報告（「finishing-run」の「runの終了を宣言する」）に書いて `CONTINUO-STATUS: blocked` を出します。途中の push（「reporting-progress」の「<進捗の間隔（分）>分以上黙らない」）の前なら、その push を見送って作業を続け、次の push の前に確かめ直します |
@@ -141,6 +142,7 @@ issue の本文と全てのコメント、紐づく pull request、リポジト�
 - continuo は、この turn が終わると欄を見て、pane を閉じ、push 済みなら worktree を片付けます。手元の判断票は worktree の git の管理ディレクトリに在り、片付けで消えます。
 
 **道1.** 「いちばん新しい hold は自分のものです（push してよい）」と出たとき。新しい担当は、あなたの push を待ってから、remote の branch と issue のコメントから続けます。
+道1 を既に済ませていれば（手元に commit していない変更も push していない commit も無く、続きの報告を issue へ書いてあれば）、もう一度貼らず書かずに、下の4 の `CONTINUO-STATUS: working` だけを書いて終わります（continuo から「担当が移りました。commit して push し、…」と頼まれたのが、済ませたあとのときです）。
 
 1. 手元の変更を commit して push します（「implementing-and-pushing」の「commit して push する」の段0 と段2）
 2. 手元の判断票を貼ります。開いた pull request が無ければ `TO=issue` で issue へ、在れば `TO=pr` で pull request へ、「posting-review-verdict」の「pull request ができる前の判断票」の `publish-verdict.sh` で貼ります（`TO=issue` は、開いた pull request が在ると何も貼りません）

@@ -59,7 +59,7 @@ func newCleanupFixtureWith(t *testing.T, opts fixtureOptions) *cleanupFixture {
 		_ = exec.Command("git", "-C", fx.Repo.Dir, "worktree", "remove", "--force", prepared.Path).Run()
 	})
 
-	// 設計 3-12 の置き場所（`<実行時ディレクトリ>/issues/<issue>/settings.json`）に合わせる。
+	// 設計 3-12 の置き場所（`<起動したディレクトリ>/.continuo_state/issues/<issue>/settings.json`）に合わせる。
 	// **SettingsRoot が空の検査でも実ファイルは要る**ので、そのときは一時ディレクトリへ置く。
 	settingsBase := fx.SettingsRoot
 	if settingsBase == "" {

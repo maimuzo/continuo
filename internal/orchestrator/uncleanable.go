@@ -234,18 +234,29 @@ func (o *Orchestrator) noteUncleaned(
 // mayMoveForAssignees は、担当continuo の値から見て、この continuo が Status を動かしてよいかを返す（issue #369）。
 //
 // **別の continuo が引き継いで終えた issue を、手放した continuo が動かさない。**
-// 値が空か自分の選択肢なら動かす。それ以外なら動かさない。
+// 値が自分の選択肢なら動かす。値が空なら、自分の hold が外れていないとき（emptyValueTakenFromSelf。
+// verifyHandoff と同じ判定）だけ動かす。それ以外なら動かさない。
 //
 // ctx: 値を読みに行くときに使う。
 // issue: 取り直した issue。
 // 戻り値の1つ目: 動かしてよければ true。
-// 戻り値の2つ目: 値を読めなければ false（次の巡回で見直す）。
+// 戻り値の2つ目: 値・コメント・立場を読めなければ false（次の巡回で見直す）。
 func (o *Orchestrator) mayMoveForAssignees(ctx context.Context, issue tracker.Issue) (bool, bool) {
 	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
 		return false, false
 	}
-	return value.Empty() || o.isOwnValue(value), true
+	if o.isOwnValue(value) {
+		return true, true
+	}
+	if !value.Empty() {
+		return false, true
+	}
+	taken, known := o.emptyValueTakenFromSelf(ctx, issue)
+	if !known {
+		return false, false
+	}
+	return !taken, true
 }
 
 // postUncleanable は、動かす側のコメントを1回だけ試みる。**やり直さない**（設計 3-85）。

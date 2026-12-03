@@ -20,7 +20,7 @@ const (
 	HandoffBidMarker = "<!-- continuo:bid -->"
 	// HandoffHoldMarker は担当を取ったことを示すコメントの印である。**勝ったとき1件だけ書く。**
 	//
-	// **この印が1件でもあることが「その担当者は機械である」の唯一の証拠である**（設計 3-77b）。
+	// **この印が1件でもあることが「その担当は continuo である」の唯一の証拠である**（設計 3-77b）。
 	// 印が1件も無い担当は人間が付けたものなので、continuo は奪わない。
 	HandoffHoldMarker = "<!-- continuo:hold -->"
 	// HandoffReleasedMarker は期限切れの担当を外したことを知らせるコメントの印である。

@@ -834,7 +834,7 @@ func newFixtureWithConfig(t *testing.T, extra string) *fixture {
 	if err := statePaths.EnsureStateDir(); err != nil {
 		t.Fatalf(".continuo_state/ を作れません: %v", err)
 	}
-	if _, err := instance.LoadOrCreateState(statePaths, loaded.Config.Workspace.Root); err != nil {
+	if _, err := instance.LoadOrCreateState(statePaths, loaded.Config.Workspace.Root, ".continuo.json"); err != nil {
 		t.Fatalf("state.json を作れません: %v", err)
 	}
 

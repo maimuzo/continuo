@@ -134,7 +134,7 @@ os.Rename(tmp.Name(), path)
 
 **何が壊れるか。**`continuo hook` のフラグ名を変える変更を入れた瞬間、
 新しい実行ファイルの hook は**引数を受け取れずに exit 1 で落ちる**
-（[internal/cli/cli.go:1882-1900](internal/cli/cli.go#L1882-L1900) が
+（[internal/cli/cli.go:1896-1913](internal/cli/cli.go#L1896-L1913) が
 `--socket` と `--pending-dir` の欠落と相対パスを、それぞれ exit 1 にしている）。
 **古い本体は turn の終わりを永久に受け取れなくなる。**
 **しかも本体には、自分が黙らされたことが分からない。**hook が1つも届かないことと、
@@ -143,15 +143,15 @@ Claude Code がまだ喋っている最中であることは、本体からは�
 **`continuo statusline` も、同じ約束の上にある。**Claude Code はステータスラインを描き直すたびに、
 [internal/orchestrator/settings.go:109](internal/orchestrator/settings.go#L109) が組み立てた
 `'<continuo のパス>' statusline --socket '<sl.sock のパス>'` を exec する
-（issue ごとの設定ファイルと、statusline取得用の設定ファイル（[internal/orchestrator/statuslinefetch.go:584](internal/orchestrator/statuslinefetch.go#L584)）の両方に書く）。
+（issue ごとの設定ファイルと、statusline取得用の設定ファイル（[internal/orchestrator/statuslinefetch.go:599](internal/orchestrator/statuslinefetch.go#L599)）の両方に書く）。
 **ビルドするたびに「本体は古い・statusline は新しい」が混ざるのも、hook と同じである。**
 **この項目の「やること」は、`continuo statusline` の挙動を変える変更にも当てる**（人間の決定。2026-09-28）。
 「挙動が変わる」とは、下の表のどれかである。
 
 | 何が変わるか | 例 |
 | --- | --- |
-| **statusline が受け取る引数** | `--socket` の名前・値の形（[internal/cli/cli.go:1831-1840](internal/cli/cli.go#L1831-L1840) の `runStatusline`） |
-| **statusline の宛先** | `sl.sock` のパスの決め方（`socketpath.ResolveStatusline` と、それを呼ぶ [internal/daemon/daemon.go:887](internal/daemon/daemon.go#L887)） |
+| **statusline が受け取る引数** | `--socket` の名前・値の形（[internal/cli/cli.go:1845-1854](internal/cli/cli.go#L1845-L1854) の `runStatusline`） |
+| **statusline の宛先** | `sl.sock` のパスの決め方（`socketpath.ResolveStatusline` と、それを呼ぶ [internal/daemon/daemon.go:905](internal/daemon/daemon.go#L905)） |
 | **statusline と本体の約束** | 送る1行の欄（`internal/statuslineclient/` と `internal/statuslineserver/`）と、受け口の解釈（[internal/orchestrator/quota.go:181](internal/orchestrator/quota.go#L181) の `OnStatusline`） |
 | **statusline が Claude Code へ返すもの** | **サブコマンド名**（`continuo statusline` の `statusline`）、**標準出力**（転送先が無ければ固定の1行 `continuo`（[internal/statuslineclient/client.go:55](internal/statuslineclient/client.go#L55)）、あれば転送した利用者のステータスラインの出力（設計 3-84）。変わると画面の版が動き、stall の判定を狂わせうる）、**終了コード 0** |
 
@@ -224,7 +224,7 @@ exit status 2
 **`switch args[0]` のどれにも当たらない引数は `runMain` へ落ち、`--socket` が未知のフラグとして 2 を返す。**
 **Claude Code は hook の終了コード 2 を「その操作を止めろ」と解釈する。**
 `Stop` hook で 2 が返ると、**エージェントが turn を終えられなくなる**
-（[internal/cli/cli.go:1850-1851](internal/cli/cli.go#L1850-L1851) と
+（[internal/cli/cli.go:1864-1865](internal/cli/cli.go#L1864-L1865) と
 [docs/plans/impl/04_hook.md:197](docs/plans/impl/04_hook.md#L197)）。
 
 **終了コードを「揃える」cleanup が、いちばん危ない。**
@@ -254,7 +254,7 @@ R=$(git rev-parse --show-toplevel)          # cwd がどこでも同じ結果に
 { git -C "$R" diff --name-only origin/main...HEAD   # commit 済みのもの
   git -C "$R" diff --name-only HEAD                 # まだ commit していないもの（staged / unstaged）
   git -C "$R" ls-files --others --exclude-standard -- :/  # 新しく足して、まだ追跡させていないもの
-} | sort -u | grep -E '^(internal/socketpath/|internal/hookclient/|internal/hookserver/|internal/statussignal/|internal/statuslineclient/|internal/statuslineserver/|internal/lock/|internal/instance/|internal/orchestrator/settings\.go|internal/orchestrator/orchestrator\.go|internal/orchestrator/hookinput\.go|internal/orchestrator/turn\.go|internal/orchestrator/runstate\.go|internal/orchestrator/statuslinefetch\.go|internal/orchestrator/quota\.go|internal/orchestrator/statuslineforward\.go|internal/orchestrator/lifecycle\.go|internal/daemon/daemon\.go|internal/cli/cli\.go)'
+} | sort -u | grep -E '^(internal/socketpath/|internal/hookclient/|internal/hookserver/|internal/statussignal/|internal/statuslineclient/|internal/statuslineserver/|internal/lock/|internal/instance/|internal/orchestrator/settings\.go|internal/orchestrator/orchestrator\.go|internal/orchestrator/hookinput\.go|internal/orchestrator/turn\.go|internal/orchestrator/runstate\.go|internal/orchestrator/statuslinefetch\.go|internal/orchestrator/quota\.go|internal/orchestrator/statuslineforward\.go|internal/orchestrator/lifecycle\.go|internal/orchestrator/handover\.go|internal/claudedir/|internal/daemon/daemon\.go|internal/cli/cli\.go)'
 ```
 
 **`git -C "$R"` から叩くのは、cwd の下しか見ない経路を塞ぐためである。**
@@ -277,10 +277,10 @@ R=$(git rev-parse --show-toplevel)          # cwd がどこでも同じ結果に
 | 触った場所 | どの定義に当たりうるか |
 | --- | --- |
 | [internal/cli/cli.go](internal/cli/cli.go) の `hook` の引数 | `--socket` / `--pending-dir` が変わると、新しい hook が古い本体へ届かなくなる |
-| [internal/cli/cli.go:188-209](internal/cli/cli.go#L188-L209) の `switch args[0]` と [internal/cli/cli.go:1686-1691](internal/cli/cli.go#L1686-L1691) の `parseErrorExitCode` | **4つ目の定義そのものである。**サブコマンド名を変えると、`runMain` へ落ちて終了コード 2 が返る。`Stop` hook で 2 が返ると、エージェントが turn を終えられなくなる。**`statusline` の分岐も同じで、名前を変えると使用率が届かなくなる** |
+| [internal/cli/cli.go:188-210](internal/cli/cli.go#L188-L210) の `switch args[0]` と [internal/cli/cli.go:1700-1705](internal/cli/cli.go#L1700-L1705) の `parseErrorExitCode` | **4つ目の定義そのものである。**サブコマンド名を変えると、`runMain` へ落ちて終了コード 2 が返る。`Stop` hook で 2 が返ると、エージェントが turn を終えられなくなる。**`statusline` の分岐も同じで、名前を変えると使用率が届かなくなる** |
 | [internal/orchestrator/settings.go](internal/orchestrator/settings.go) | hook のコマンド行と、statusLine のコマンド行を組み立てている場所そのもの |
 | [internal/socketpath/](internal/socketpath/) | socket のパスの決め方（`hooks.sock` と `sl.sock`）。ずれると hook と statusline の宛先が消える |
-| [internal/orchestrator/orchestrator.go:1736-1742](internal/orchestrator/orchestrator.go#L1736-L1742) の `pendingDir` | continuo が落ちている間の hook の逃がし先の置き場所 |
+| [internal/orchestrator/orchestrator.go:1795-1797](internal/orchestrator/orchestrator.go#L1795-L1797) の `pendingDir` | continuo が落ちている間の hook の逃がし先の置き場所 |
 | [internal/hookclient/](internal/hookclient/) と [internal/hookserver/](internal/hookserver/) | hook を送る側と受ける側の約束。**`hookclient` は、`Stop` の表明の値が決まり以外のときに差し戻しの JSON を返すかどうかも決める**（4つ目の定義の「標準出力へ返す JSON」） |
 | [internal/statussignal/](internal/statussignal/) | 表明の読み方・取り得る値に在るかの判定・差し戻しの本文・`status-signal.json` の形。**hook と本体が同じものを呼ぶ。**読み方を変えると hook が差し戻す条件が変わり、ファイルの形を変えると、動いている本体が書いたファイルを新しい hook が読めなくなる |
 | [internal/statuslineclient/](internal/statuslineclient/) と [internal/statuslineserver/](internal/statuslineserver/) | 使用率を送る側と受ける側の約束（送る1行の欄・標準出力（転送先が無ければ固定の1行 `continuo`、あれば転送した出力。設計 3-84）・終了コード 0） |
@@ -291,6 +291,8 @@ R=$(git rev-parse --show-toplevel)          # cwd がどこでも同じ結果に
 | [internal/instance/](internal/instance/) | `.continuo_state/` と ULID と、socket の置き場所（`<socket の置き場所>/<ULID>/`）を決める場所。ずれると hook と statusline の宛先が消える |
 | [internal/orchestrator/statuslineforward.go](internal/orchestrator/statuslineforward.go) | statusline が転送する利用者のステータスラインの在りか。**statusline の標準出力を決める**（`claude.config_dir` を書いた continuo では、その設定ディレクトリの設定から選ぶ） |
 | [internal/orchestrator/lifecycle.go](internal/orchestrator/lifecycle.go) | turn の終わりを受けたあとの扱い（表明を読む・Status を動かす・引き継ぎの印が付いた run で表明を読まない）。**turn の終わりを決める部分ではないが、受けた turn の終わりをどう使うかがここで決まる** |
+| [internal/orchestrator/handover.go](internal/orchestrator/handover.go) | 担当continuo の欄が移った run の扱い（turn の終わりで表明を読まない・push を頼む turn を送る・Status を書かずに外す）。**lifecycle.go と同じく、受けた turn の終わりをどう使うかがここで決まる** |
+| [internal/claudedir/](internal/claudedir/) | `claude.config_dir` から会話の記録の根を決める場所。hookinput.go がこの根の外の `transcript_path` を捨てるので、**受ける側の解釈そのもの** |
 | [internal/orchestrator/hookinput.go](internal/orchestrator/hookinput.go) | 届いた hook を捨てる判定。**受ける側の解釈そのもの** |
 | [internal/orchestrator/turn.go](internal/orchestrator/turn.go) | turn の終わりを決める場所。**ここが変わると、本体が turn の終わりを受け取れなくなる** |
 | [internal/orchestrator/runstate.go](internal/orchestrator/runstate.go) | hook を受けた run の状態。**新旧で持ち方が違うと、復元した run が hook を取りこぼす** |

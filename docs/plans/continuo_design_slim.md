@@ -770,8 +770,7 @@ tracker:
 | `claude.liveness_hooks` | 仕様に無い | 読むコードが1行も無かった |
 | `tracker.write_interval_ms` | 仕様に無い | 読むコードが無い。書き込みはもともと間隔が空く（閉じた記録は Status の書き込み・引き渡しの通知と続けて書かれることがあるが、pane を閉じるたびに1件だけ） |
 | `workspace.layout` | 仕様に無い | `gwq` 以外を弾くだけで、値を見て処理を変える場所が無い |
-| `claude.hook_bridge.mode` | 仕様に無い | `settings_flag` 以外を弾くだけ |
-| `claude.hook_bridge`（`listen` ごと）・`tracker.provider.handoff.on_assignee_gate`・`tracker.provider.handoff.recheck_interval_ms` | 仕様に無い | issue #369 で無くした。**書いてあると、未知のキーではなく「このキーは無くなりました」とキーの名前を挙げて起動を止める**（`docs/upgrading.md`） |
+| `claude.hook_bridge`（`mode`・`listen` ごと）・`tracker.provider.handoff.on_assignee_gate`・`tracker.provider.handoff.recheck_interval_ms` | 仕様に無い | issue #369 で無くした。**書いてあると、未知のキーではなく「このキーは無くなりました」とキーの名前を挙げて起動を止める**（`docs/upgrading.md`） |
 | `tracker.provider.comments.fetch` | 仕様に無い | `false` にすると全 run が `Blocked` に落ちる |
 
 **名前を変えたもの。仕様の名前で書いても通らない**（詳細は [continuo_design.md](continuo_design.md) の 8-5）。

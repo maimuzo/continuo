@@ -794,7 +794,7 @@ func (m *Manager) brokenRefBranchAt(
 // エージェントが書き換えられる（deletableBranch の説明と同じ理由）。検査せずに
 // os.Remove へ渡すと、任意の1ファイルを消させられる。
 //
-// 3-12 は置き場所を `<実行時ディレクトリ>/issues/<issue>/settings.json` と定めているので、
+// 3-12 は置き場所を `<起動したディレクトリ>/.continuo_state/issues/<issue>/settings.json` と定めているので、
 // **Options.SettingsRoot の内側にあることだけを通す。**
 // **SettingsRoot が空なら消さない**（内側かどうかを確かめられないため）。
 //

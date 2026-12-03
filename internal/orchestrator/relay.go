@@ -609,8 +609,8 @@ func (o *Orchestrator) closeFailedPanes(ctx context.Context, rs *runState) bool 
 // recordWorkerClosed は、issue へ閉じた記録を1件書く（設計 3-85。issue #246）。
 //
 // **書くのは relay が有効なときだけである。**draft issue にはコメントできないので書かない。
-// **担当者が他人のアカウント1人のときは書かない**（担当が別の機械へ移ったあと。設計 3-77c・3-83h）。
-// 判定は `judgeDirectChatAssignees` を使い、担当者が0人・2人以上・自分のログイン名が取れないときは書く
+// **担当continuo が別の continuo のときは書かない**（担当が別の continuo へ移ったあと。設計 3-77c・3-83h）。
+// 判定は `judgeDirectChatAssignees` を使い、値が空・自分・読めないときは書く
 // （書かないと境目が前の run に残り、次の run が渡らなくなる）。
 //
 // **`self_marker` は付けない**（`postOwnMarkedComment`）。1行目が `<!-- continuo:closed -->` そのものでないと、

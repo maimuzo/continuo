@@ -260,62 +260,35 @@ func TestFetchComments_max件が揃ったら取るのをやめる(t *testing.T) 
 	}
 }
 
-// 目的: 担当者を書き足す呼び出しが `addAssigneesToAssignable` を使い、
-// 名指ししたノード ID だけを送ることを確認する（設計 3-77b）。
+// 目的: issue を読むクエリが、issue の担当者（assignee）を要求しないことを確認する（issue #369 実装レビュー1周目）。
 //
-// 与える情報: 担当者1人を足す呼び出し。
-// 成功条件: 送ったクエリが `addAssigneesToAssignable` を含み、変数に issue のノード ID と
-// 担当者のノード ID が入っていること。返る担当者の一覧が応答のとおりであること。
-func TestAddAssignees_addAssigneesToAssignableを使う(t *testing.T) {
-	fs := newFakeGraphQLServer(t, single(dataResponse(map[string]any{
-		"addAssigneesToAssignable": map[string]any{
-			"assignable": map[string]any{
-				"id": "ISSUENODE_1",
-				"assignees": map[string]any{
-					"totalCount": 1,
-					"nodes":      []map[string]any{{"id": "U_bot", "login": "octocat-bot"}},
-				},
-			},
-		},
-	})))
+// **continuo は issue の担当者を読みも書きもしない。**担当は担当continuo の欄で決める。
+// 読み手のいない値は要求しない（取るのに使わない値は最初から要求しない、と同じ流儀）。
+//
+// 与える情報: 識別子で1件引く呼び出し（候補の取得と同じ item の断片を使う）。
+// 成功条件: 送ったクエリに `assignees(` が含まれず、Issue の AssigneeID が nil であること。
+func TestFetchIssue_issueの担当者を要求しない(t *testing.T) {
+	item := issueItemJSON(testIssueItemOpts{
+		ItemID: "item-45", Status: "Ready", Owner: "octocat", Repo: "hello-world", Number: 45,
+		Title: "担当者を読まない", URL: "https://github.com/octocat/hello-world/issues/45",
+	})
+	fs := newFakeGraphQLServer(t, single(dataResponse(
+		candidateItemsPayload([]map[string]any{item}, false, ""))))
 	a := newAdapterForFetch(t, fs)
 
-	got, err := a.AddAssignees(t.Context(), "ISSUENODE_1", []string{"U_bot"})
-	if err != nil {
-		t.Fatalf("AddAssignees が失敗した: %v", err)
+	issue, ok, err := a.FetchIssueByIdentifier(t.Context(), "octocat/hello-world#45")
+	if err != nil || !ok {
+		t.Fatalf("識別子で引けない: ok=%v err=%v", ok, err)
 	}
-	if len(got) != 1 || got[0].Login != "octocat-bot" {
-		t.Fatalf("書き足したあとの担当者が返っていない: %+v", got)
+	if issue.AssigneeID != nil {
+		t.Errorf("AssigneeID が埋まっている: %v", *issue.AssigneeID)
 	}
-
 	reqs := fs.Requests()
 	if len(reqs) != 1 {
 		t.Fatalf("リクエストが %d 本（1本であるべき）", len(reqs))
 	}
-	if !strings.Contains(reqs[0].Query, "addAssigneesToAssignable") {
-		t.Errorf("addAssigneesToAssignable を使っていない:\n%s", reqs[0].Query)
-	}
-	if got := reqs[0].Variables["assignableId"]; got != "ISSUENODE_1" {
-		t.Errorf("issue のノード ID を送っていない: got %v", got)
-	}
-}
-
-// 目的: 空の一覧で呼ばれたら、GitHub へ1リクエストも送らないことを確認する（設計 3-77b）。
-//
-// **空の配列を送っても GitHub は成功を返すが、呼んだ側は「書けた」と読む。**
-// 書いていないことを、書いていないと返す。
-//
-// 与える情報: 空の担当者の一覧。
-// 成功条件: リクエストが1本も送られないこと。
-func TestAddAssignees_空なら1リクエストも送らない(t *testing.T) {
-	fs := newFakeGraphQLServer(t, single(dataResponse(nil)))
-	a := newAdapterForFetch(t, fs)
-
-	if _, err := a.AddAssignees(t.Context(), "ISSUENODE_1", nil); err != nil {
-		t.Fatalf("空で呼んだのにエラーになった: %v", err)
-	}
-	if got := fs.RequestCount(); got != 0 {
-		t.Errorf("空なのにリクエストを送っている: %d 本", got)
+	if strings.Contains(reqs[0].Query, "assignees(") {
+		t.Errorf("issue の担当者を要求している:\n%s", reqs[0].Query)
 	}
 }
 

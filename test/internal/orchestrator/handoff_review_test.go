@@ -43,7 +43,7 @@ func TestHandoff_信頼していないリポジトリには担当者を書かな
 	if !ok {
 		t.Fatal("issue がカンバンから消えた")
 	}
-	if len(issue.Assignees) != 0 {
-		t.Errorf("着手できない issue に担当者を書いた（18時間塞がる）: %+v", issue.Assignees)
+	if got := fx.Tracker.AssigneeValueName(issue.ID); got != "" {
+		t.Errorf("着手できない issue の担当continuo に値を書いた（18時間塞がる）: %q", got)
 	}
 }

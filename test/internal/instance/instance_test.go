@@ -45,7 +45,7 @@ func startedPaths(t *testing.T, start, workspaceRoot string) (instance.Paths, in
 	if err := p.EnsureStateDir(); err != nil {
 		t.Fatalf("EnsureStateDir: %v", err)
 	}
-	st, err := instance.LoadOrCreateState(p, workspaceRoot)
+	st, err := instance.LoadOrCreateState(p, workspaceRoot, ".continuo.json")
 	if err != nil {
 		t.Fatalf("LoadOrCreateState: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestLoadOrCreateState_初回に作り2回目は同じULIDを読む(t *testi
 	if st.StateDir != p.StateDir() {
 		t.Fatalf("state_dir = %q, want %q", st.StateDir, p.StateDir())
 	}
-	again, err := instance.LoadOrCreateState(p, filepath.Join(start, "wt"))
+	again, err := instance.LoadOrCreateState(p, filepath.Join(start, "wt"), ".continuo.json")
 	if err != nil {
 		t.Fatalf("2回目: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestLoadOrCreateState_写したものは止める(t *testing.T) {
 	}
 	copyStateDir(t, orig, copied)
 
-	_, err = instance.LoadOrCreateState(copied, filepath.Join(root, "wt"))
+	_, err = instance.LoadOrCreateState(copied, filepath.Join(root, "wt"), ".continuo.json")
 	var ce *instance.CopiedError
 	if !errors.As(err, &ce) {
 		t.Fatalf("写したものを止めなかった: %v", err)
@@ -286,7 +286,7 @@ func TestLoadOrCreateState_写したものは止める(t *testing.T) {
 		t.Fatalf("CheckCopied が写したものを止めなかった: %v", err)
 	}
 	// 元の場所はそのまま動く。
-	if _, err := instance.LoadOrCreateState(orig, filepath.Join(root, "wt")); err != nil {
+	if _, err := instance.LoadOrCreateState(orig, filepath.Join(root, "wt"), ".continuo.json"); err != nil {
 		t.Fatalf("元の場所が止まった: %v", err)
 	}
 }
@@ -305,7 +305,7 @@ func TestLoadOrCreateState_移しただけなら記録を書き直して続け�
 	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	got, err := instance.LoadOrCreateState(moved, filepath.Join(root, "wt"))
+	got, err := instance.LoadOrCreateState(moved, filepath.Join(root, "wt"), ".continuo.json")
 	if err != nil {
 		t.Fatalf("移しただけなのに止まった: %v", err)
 	}
@@ -320,14 +320,18 @@ func TestLoadOrCreateState_移しただけなら記録を書き直して続け�
 
 // 目的: 移したのに自分の ULID の下に worktree が残っていれば止めることを確かめる（照合の (3)）。
 //
-// 与える情報: `.continuo_state/` を rename し、`<workspace.root>/<ULID>/` に何かを置いたもの。
+// 与える情報: `.continuo_state/` を rename し、`<workspace.root>/<ULID>/<host>/<owner>/<repo>/<スラグ>/.git`（ファイル）を置いたもの。
 // 成功条件: *MovedWithWorktreesError が返り、state.json が書き直されていないこと。
 func TestLoadOrCreateState_移してworktreeが残っていれば止める(t *testing.T) {
 	root := tempDir(t)
 	wt := filepath.Join(root, "wt")
 	orig, st := startedPaths(t, filepath.Join(root, "a"), wt)
-	if err := os.MkdirAll(filepath.Join(wt, st.ContinuoID, "github.com"), 0o755); err != nil {
+	leaf := filepath.Join(wt, st.ContinuoID, "github.com", "octocat", "hello-world", "1-x")
+	if err := os.MkdirAll(leaf, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(leaf, ".git"), []byte("gitdir: /x\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -336,7 +340,7 @@ func TestLoadOrCreateState_移してworktreeが残っていれば止める(t *te
 	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	_, err := instance.LoadOrCreateState(moved, wt)
+	_, err := instance.LoadOrCreateState(moved, wt, ".continuo.json")
 	var me *instance.MovedWithWorktreesError
 	if !errors.As(err, &me) {
 		t.Fatalf("worktree が残っているのに止めなかった: %v", err)
@@ -345,6 +349,109 @@ func TestLoadOrCreateState_移してworktreeが残っていれば止める(t *te
 		t.Fatalf("WorktreeRoot = %q", me.WorktreeRoot)
 	}
 	again, _ := instance.ReadState(moved)
+	if again.StateDir != orig.StateDir() {
+		t.Fatalf("止めたのに記録が書き直された: %q", again.StateDir)
+	}
+}
+
+// moveStateDir は root/a で起動した `.continuo_state/` を root/b へ rename し、移した先の Paths と State を返す。
+func moveStateDir(t *testing.T, root, wt string) (instance.Paths, instance.Paths, instance.State) {
+	t.Helper()
+	orig, st := startedPaths(t, filepath.Join(root, "a"), wt)
+	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	moved, _ := instance.PathsFor(filepath.Join(root, "b"))
+	if err := os.Rename(orig.StateDir(), moved.StateDir()); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	return orig, moved, st
+}
+
+// 目的: 片付けたあとに残る空の段（`<host>/<owner>/<repo>` やスラグの空ディレクトリ）だけなら、移したものとして続けることを確かめる（issue #369 実装レビュー1周目 HIGH）。
+//
+// 与える情報: `.continuo_state/` を rename し、`<workspace.root>/<ULID>/` の下に `.git` も身元ファイルも無い4階層の空ディレクトリと、途中の段の空ディレクトリを置いたもの。
+// 成功条件: 止まらずに同じ ULID で続き、state.json の state_dir がいまの場所に書き直されていること。
+func TestLoadOrCreateState_移して空の段だけ残っていれば続ける(t *testing.T) {
+	root := tempDir(t)
+	wt := filepath.Join(root, "wt")
+	_, moved, st := moveStateDir(t, root, wt)
+	for _, d := range []string{
+		filepath.Join(wt, st.ContinuoID, "github.com", "octocat", "hello-world", "1-x"),
+		filepath.Join(wt, st.ContinuoID, "github.com", "octocat", "spoon-knife"),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+	}
+	got, err := instance.LoadOrCreateState(moved, wt, ".continuo.json")
+	if err != nil {
+		t.Fatalf("空の段だけなのに止まった: %v", err)
+	}
+	if got.ContinuoID != st.ContinuoID || got.StateDir != moved.StateDir() {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+// 目的: 末端に身元ファイル（設定の名前）だけが残っていても worktree と見て止めることを確かめる。
+//
+// 与える情報: `.continuo_state/` を rename し、4階層の末端に `.custom-identity.json` だけを置いたもの。身元ファイルの名前に同じ名前を渡す。
+// 成功条件: *MovedWithWorktreesError が返ること。名前を既定の `.continuo.json` で渡すと止まらないこと。
+func TestHasWorktrees_身元ファイルの名前は設定に従う(t *testing.T) {
+	root := tempDir(t)
+	wt := filepath.Join(root, "wt")
+	_, moved, st := moveStateDir(t, root, wt)
+	leaf := filepath.Join(wt, st.ContinuoID, "github.com", "octocat", "hello-world", "1-x")
+	if err := os.MkdirAll(leaf, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(leaf, ".custom-identity.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if has, err := instance.HasWorktrees(wt, st.ContinuoID, ".continuo.json"); err != nil || has {
+		t.Fatalf("別の名前の身元ファイルを worktree と見た: has=%v err=%v", has, err)
+	}
+	_, err := instance.LoadOrCreateState(moved, wt, ".custom-identity.json")
+	var me *instance.MovedWithWorktreesError
+	if !errors.As(err, &me) {
+		t.Fatalf("身元ファイルが残っているのに止めなかった: %v", err)
+	}
+}
+
+// 目的: 記録した元の場所の state.json が在るのに壊れているときは、移したものに流さずに止めることを確かめる（issue #369 実装レビュー1周目 MEDIUM）。
+//
+// 与える情報: `.continuo_state/` を写し（元を残し）、元の state.json を JSON でない中身に書き換えたもの。
+// 成功条件: LoadOrCreateState と CheckCopied がエラーを返し、それが *CopiedError ではなく、エラーに元の state.json のパスが含まれ、写した側の state.json が書き直されていないこと。
+func TestCheckCopied_元のstate_jsonが壊れていれば止める(t *testing.T) {
+	root := tempDir(t)
+	wt := filepath.Join(root, "wt")
+	orig, st := startedPaths(t, filepath.Join(root, "a"), wt)
+	if err := os.MkdirAll(filepath.Join(root, "b", instance.StateDirName), 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	copied, _ := instance.PathsFor(filepath.Join(root, "b"))
+	raw, err := os.ReadFile(orig.StatePath())
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if err := os.WriteFile(copied.StatePath(), raw, 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := os.WriteFile(orig.StatePath(), []byte("not json"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	_, err = instance.LoadOrCreateState(copied, wt, ".continuo.json")
+	var ce *instance.CopiedError
+	if err == nil || errors.As(err, &ce) {
+		t.Fatalf("壊れた元の state.json で止まらなかった（または写したものとした）: %v", err)
+	}
+	if !strings.Contains(err.Error(), orig.StatePath()) {
+		t.Fatalf("エラーに元の state.json のパスが無い: %v", err)
+	}
+	if err := instance.CheckCopied(copied, st); err == nil || errors.As(err, &ce) {
+		t.Fatalf("CheckCopied が止めなかった: %v", err)
+	}
+	again, _ := instance.ReadState(copied)
 	if again.StateDir != orig.StateDir() {
 		t.Fatalf("止めたのに記録が書き直された: %q", again.StateDir)
 	}
@@ -369,7 +476,7 @@ func TestLoadOrCreateState_元の場所が別のULIDなら写したものでは�
 	if other.ContinuoID == st.ContinuoID {
 		t.Fatal("元の場所で新しく作った ULID が同じになった")
 	}
-	got, err := instance.LoadOrCreateState(moved, wt)
+	got, err := instance.LoadOrCreateState(moved, wt, ".continuo.json")
 	if err != nil || got.ContinuoID != st.ContinuoID {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}

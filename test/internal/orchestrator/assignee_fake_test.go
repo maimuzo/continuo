@@ -76,6 +76,21 @@ func (ft *fakeTracker) ensureOptionLocked(name string) tracker.AssigneeOption {
 func (ft *fakeTracker) SetAssigneeValueByName(itemID, name string) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
+	ft.setValueLocked(itemID, name)
+}
+
+// SetValueOnPost は、本文が marker で始まるコメントを continuo が書いた直後に、1回だけ item の値を name へ替える。
+//
+// **書いてから次の読み取りまでのあいだに、人間か別の continuo が値を入れる場面を作るためにある**
+// （入札を書いてから締め切りを待つあいだ。issue #369 実装レビュー1周目）。
+func (ft *fakeTracker) SetValueOnPost(marker, itemID, name string) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.valueOnPostMarker, ft.valueOnPostItem, ft.valueOnPostName = marker, itemID, name
+}
+
+// setValueLocked は SetAssigneeValueByName の本体である（ft.mu を握って呼ぶ）。
+func (ft *fakeTracker) setValueLocked(itemID, name string) {
 	if ft.assignee.values == nil {
 		ft.assignee.values = map[string]string{}
 	}

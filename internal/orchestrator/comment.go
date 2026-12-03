@@ -605,6 +605,9 @@ func (o *Orchestrator) hasRunComment(ctx context.Context, nodeID string, snap ru
 // cause: 【よくある原因】の行に載せる文。
 func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, cause string) {
 	o.stopWorker(ctx, rs, closedRecordWrite)
+	if o.foreignOwnedForFailure(ctx, rs) {
+		return
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 	if err != nil {
 		if o.stoppedWhileRecovering(ctx) {
@@ -618,6 +621,25 @@ func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, ca
 		"\n【よくある原因】"+cause+
 		"\n【対処】成果を確かめたうえで、この issue を完了にするか着手待ちへ戻すかを決めてください。",
 		newStatusMove(moved, o.cfg.Tracker.FailureState))
+}
+
+// foreignOwnedForFailure は、成果を書かせられなかった run の Status を failure_state へ落とす直前に、
+// 担当continuo を読み直す（issue #369 実装レビュー1周目 MEDIUM。restore の writeFailureStateAndNotify と同じ判定）。
+//
+// **他の continuo の選択肢なら、Status も通知も書かない。**終わらせている最中に担当が移ったとき、
+// 前の担当が failure_state を書くと、新しい担当が着手しようとしているカンバンを横から書き換える。
+// worktree は次の巡回の run の無いときの道（reconcileWorktrees → handOverIdleWorktree）が手放し、released を1度だけ書く。
+// **読めないときは偽を返す**（いまの振る舞いを変えない。foreignOwnedNow）。
+//
+// 戻り値: 書かずに戻るなら true。
+func (o *Orchestrator) foreignOwnedForFailure(ctx context.Context, rs *runState) bool {
+	issue := rs.issue()
+	if !o.foreignOwnedNow(ctx, issue) {
+		return false
+	}
+	o.logger.Info("担当continuo が別の continuo なので、成果を書かせられなかった run の Status を failure_state へ落とさず、通知も書きません"+
+		"（worktree は次の巡回で手放します）", "identifier", issue.Identifier)
+	return true
 }
 
 // failCommentRecoveryBusy は、**復元した Claude Code がまだ走っていて**成果を書かせられなかった
@@ -636,6 +658,9 @@ func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, ca
 // rs: 対象の run。
 func (o *Orchestrator) failCommentRecoveryBusy(ctx context.Context, rs *runState) {
 	o.stopWorker(ctx, rs, closedRecordWrite)
+	if o.foreignOwnedForFailure(ctx, rs) {
+		return
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 	if err != nil {
 		if o.stoppedWhileRecovering(ctx) {

@@ -99,7 +99,7 @@ func (o *Orchestrator) reconcileRunning(ctx context.Context) {
 		return
 	}
 	// **取り直しが返った時刻を控える**（設計 3-83b の段2）。用意の段3 は、巡回が見た Status と自分の取り直しの
-	// 新しいほうで判定する。**処理した時刻を渡すと、前の issue の処理（担当者の判定の GraphQL など）のぶん
+	// 新しいほうで判定する。**処理した時刻を渡すと、前の issue の処理（担当continuo の判定の GraphQL など）のぶん
 	// 新しく見え、素早く往復したときに古い値が勝つ。**用意の段3 の時刻も取り直しが返った直後に取っている。
 	fetchedAt := o.now()
 
@@ -201,7 +201,7 @@ func (o *Orchestrator) reconcileRunning(ctx context.Context) {
 //
 // **この順序の正は設計 3-83b の表だけである。****`reconcileRunning` の `switch` より前に呼ぶ。**
 //
-//	段1 Status が `direct_chat_state` … 担当者を 3-83h の表で判定する
+//	段1 Status が `direct_chat_state` … 担当continuo を 3-83h の表で判定する
 //	    0人か2人以上       → `failure_state` を書きに行き（ループの外）、印も立てる
 //	    ログイン名が取れない → 印を立てる（用意の最中でも立てる）
 //	    1人で自分ではない  → 手を離す（用意中の run では印を下ろすだけ。後始末は用意の段3）
@@ -569,7 +569,7 @@ func (o *Orchestrator) clearQuotaWaitWhenBack(snap *ratelimit.Snapshot, now time
 // **段3 を先に置くと、巡回のたびに走っている run の数だけ herdr を叩くことになる。**
 // その間、stall 検知も枠の読み直しも止まる。
 //
-// **非同期に手放す。**担当者を外す要求とコメントの投稿と pane を閉じる要求が乗るので、
+// **非同期に手放す。**担当continuo の値を空にする要求とコメントの投稿と pane を閉じる要求が乗るので、
 // **同じ巡回で複数の run が超えると直列に積まれる**（設計 3-8）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
@@ -631,7 +631,7 @@ func (o *Orchestrator) releaseQuotaWaitExceeded(
 		//
 		// **打ち切りの側には同じ門が在るのに、こちらには無かった**（`checkStalls` の本体）。
 		// **手放しは打ち切りより重い。**`workspace_hooks.after_run`（利用者が書いた `git push`）を
-		// **人間の書きかけの木で走らせ、**issue の担当者からこの機械を外し、
+		// **人間の書きかけの木で走らせ、**担当continuo の値を空にし、
 		// `released` のコメントを1件書いて、**別の機械の入札を呼ぶ。**
 		//
 		// **人間が pane で黙って読んでいるだけで、この窓に入る。**
@@ -640,7 +640,7 @@ func (o *Orchestrator) releaseQuotaWaitExceeded(
 		// `state_change_seq` も動かない。**そこへ1週間の余裕値が0以下だと、門が全部開く。**
 		//
 		// **`stopWorker` の側の門では防げない。**あちらは pane を閉じないだけで、
-		// **担当者を外すところと、`after_run` を走らせるところは、この関数の中にある。**
+		// **担当continuo の値を空にするところと、`after_run` を走らせるところは、この関数の中にある。**
 		if snap.DirectChatMode {
 			continue
 		}
@@ -993,7 +993,7 @@ func (o *Orchestrator) paneStopped(ctx context.Context, rs *runState, exceeded b
 //
 // **書く前に、取り直した issue が worktree の置き場所と同じリポジトリのものかを確かめる**
 // （`issueAgreesWithPath` と同じ照合。身元ファイルの `project_item_id` はエージェントが書き換えられるので、
-// 照らさないと無関係の issue に記録が付く）。**agent 名は見ない。**担当者が他人のときは書かない
+// 照らさないと無関係の issue に記録が付く）。**agent 名は見ない。**担当continuo が別の continuo のときは書かない
 // （`recordWorkerClosed`）。
 //
 // ctx: 呼び出しに適用するコンテキスト。

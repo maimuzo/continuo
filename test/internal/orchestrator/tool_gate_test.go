@@ -310,7 +310,7 @@ func TestToolGate_判定に渡す呼び出しを囲いで包む(t *testing.T) {
 // **どちらか片方では足りない。**
 //
 // **合言葉だけでは足りない理由。**印に混ぜた値は
-// `<実行時ディレクトリ>/issues/<スラグ>/settings.json` に書かれ、
+// `<起動したディレクトリ>/.continuo_state/issues/<スラグ>/settings.json` に書かれ、
 // **検査される側のエージェントが `Read` で読める**（`Read` は判定に回らない）。
 // **読み方は docs/FAQ.md と docs/upgrading.md が公開している。**
 // 読まれた時点で、合言葉は当てられるのと同じになる。

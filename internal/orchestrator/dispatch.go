@@ -1302,12 +1302,15 @@ func (o *Orchestrator) startRun(ctx context.Context, rs *runState, issue tracker
 	// 担当が既に別の機械へ移っている issue へ、こちらが「手放した」と書くことになる。
 	// **だから、人間が担当を外した run のやり直しは、この1段では止まらない。**
 	// そちらは走り出したあとの `reconcileRunning` が、担当が自分に無いことを見て止める。
-	if lost, now := o.ownValueLostSinceSnapshot(ctx, issue); !reuse && lost {
-		o.logger.Info("着手の直前に読み直したら、担当continuo がこの continuo ではないので着手しません"+
-			"（候補を取ったあとで担当が外れました。次の巡回で、いまの担当continuo で判定し直します）",
-			"identifier", issue.Identifier, "読み直した担当continuo", now)
-		o.releaseStrayHold(ctx, issue)
-		return &statusNotWrittenError{state: state}
+	// **reuse なら読み直さない**（関数を呼ばない。読み直しの問い合わせを1本減らす）。
+	if !reuse {
+		if lost, now := o.ownValueLostSinceSnapshot(ctx, issue); lost {
+			o.logger.Info("着手の直前に読み直したら、担当continuo がこの continuo ではないので着手しません"+
+				"（候補を取ったあとで担当が外れました。次の巡回で、いまの担当continuo で判定し直します）",
+				"identifier", issue.Identifier, "読み直した担当continuo", now)
+			o.releaseStrayHold(ctx, issue)
+			return &statusNotWrittenError{state: state}
+		}
 	}
 	// **拒否リストも渡し続ける。**UpdateStatus はこのあともう一度 ID 指定で取り直すので、
 	// 上の取り直しとの隙間に人間が動かした場合は、そちらが最後の砦になる。
@@ -2084,9 +2087,12 @@ func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue
 	if !ok || !hold.OwnedLiveBy(o.selfID()) {
 		return
 	}
-	if err := o.postReleased(ctx, nodeID, o.selfID(), o.branchNameFor(issue), ""); err != nil {
+	branch := o.branchNameFor(issue)
+	if err := o.postReleased(ctx, nodeID, o.selfID(), branch, handoff.ReleaseReasonHoldWithdrawn); err != nil {
+		// **書き直し待ちに控える**（releaseOwnValue と同じ）。控えのあいだは着手せず、巡回ごとに書き直す。
 		o.logger.Warn("着手を取りやめた issue に残った自分の hold を終わらせる released を書けませんでした"+
-			"（新しい担当は idle_timeout のあいだ待たされます）",
+			"（巡回ごとに書き直します。書けるまで、新しい担当は idle_timeout のあいだ待たされます）",
 			"identifier", issue.Identifier, "error", err)
+		o.notePendingReleased(issue, nodeID, branch, handoff.ReleaseReasonHoldWithdrawn)
 	}
 }

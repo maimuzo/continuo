@@ -86,6 +86,9 @@ type assigneeBook struct {
 	releasedLoaded bool
 	// handingOver は、いま手放している最中の item の集合である（同じ item を2本で手放さない）。
 	handingOver map[string]bool
+	// prepared は、PrepareAssigneeField が最後まで通ったかである。
+	// **daemon は復元より前に呼ぶ。**Run の頭はこれが立っていれば呼び直さない。
+	prepared bool
 }
 
 // selfID はこの continuo の ULID を返す。
@@ -198,7 +201,17 @@ func (o *Orchestrator) PrepareAssigneeField(ctx context.Context) error {
 	o.noteOwnItems(values.Items)
 	o.logger.Info("担当continuo の欄と自分の選択肢を確かめました",
 		"表示名", o.selfDisplayName(), "値が自分の選択肢の item の数", o.ownItemCount())
+	o.assignees.mu.Lock()
+	o.assignees.prepared = true
+	o.assignees.mu.Unlock()
 	return nil
+}
+
+// assigneeFieldPrepared は、PrepareAssigneeField が最後まで通ったかを返す。
+func (o *Orchestrator) assigneeFieldPrepared() bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	return o.assignees.prepared
 }
 
 // assigneeStartupError は、起動時の欄の用意の誤りを、起動を止める誤りへ直す。
@@ -713,7 +726,7 @@ func (o *Orchestrator) noteWrittenValue(issue tracker.Issue, optionID, optionNam
 // **どちらでも released（`owner_id` と `from` に自分の ULID）を書く。**自分の hold を手放したことの知らせであり、
 // 入札の回もそこで区切られる（設計 3-77e）。
 //
-// **欄を読めない・空にできないときは、何も書かずに偽を返す**（いまの「担当者を外せなければ何もしない」と同じ）。
+// **欄を読めない・空にできないときは、何も書かずに偽を返す**（いまの「担当continuo を空にできなければ何もしない」と同じ）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
@@ -745,11 +758,16 @@ func (o *Orchestrator) releaseOwnValue(ctx context.Context, issue tracker.Issue,
 			"identifier", issue.Identifier, "いまの値", describeValue(current))
 	}
 	o.forgetOwnItem(issue.ID)
-	if err := o.postReleased(ctx, nodeID, o.selfID(), o.branchNameFor(issue), reason); err != nil {
+	branch := o.branchNameFor(issue)
+	if err := o.postReleased(ctx, nodeID, o.selfID(), branch, reason); err != nil {
 		// **担当は既に外れている。**ここで偽を返して呼び出し側を止めてはならない（issue #173）。
+		// **ただし書き直し待ちに控える。**released が無いと自分の生きた hold が残り、自分は「空の値＋自分の hold」で
+		// 再着手し、他の continuo は idle_timeout のあいだ待たされる。控えのあいだは着手せず、巡回ごとに書き直す。
 		o.logger.Warn("担当を手放したことを issue へ書けませんでした"+
-			"（次に拾う continuo は remote から作り直します。push していない commit は、この機械の worktree にだけ残ります）",
+			"（書けるまで、この issue には着手せず、巡回ごとに書き直します。"+
+			"次に拾う continuo は remote から作り直します。push していない commit は、この機械の worktree にだけ残ります）",
 			"identifier", issue.Identifier, "error", err)
+		o.notePendingReleased(issue, nodeID, branch, reason)
 	}
 	return true
 }

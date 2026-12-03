@@ -16,7 +16,6 @@ import (
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/normalize"
 	"github.com/maimuzo/continuo/internal/orchestrator"
-	"github.com/maimuzo/continuo/internal/tracker"
 )
 
 // TestHandoffRecheck_担当者が1人もいないだけでは止めない は、止めすぎを防ぐ検査である。
@@ -86,8 +85,6 @@ func TestHandoffRecheck_復元したrunはturnを送る前に担当を確かめ�
 	fx.AllowLog("担当が移ったので")
 
 	issue := sampleIssue(188, "In Progress")
-	issue.Assignees = []tracker.Assignee{{ID: "U_" + rivalLogin, Login: rivalLogin}}
-	issue.AssigneeCount = 1
 	fx.Tracker.AddIssue(issue)
 
 	node := issueNode(188)

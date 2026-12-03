@@ -146,8 +146,11 @@ type HoldState struct {
 	Hold Hold
 	// At はその hold のコメントが作られた時刻である。
 	At time.Time
-	// HoldURL はその hold のコメントの URL である（issue #369。released.json に控え、
-	// 「自分の新しい hold が出るまで released を書き直さない」の判定に使う）。取れなければ空。
+	// HoldURL はその hold のコメントの URL である（issue #369）。取れなければ空。
+	//
+	// **記録のためだけにある。**orchestrator はこれを released.json に控えるが、判定には使わない。
+	// 「自分の新しい hold が出るまで released を書き直さない」は、hold を書く道（orchestrator の postHoldWith）が
+	// 書けたときに控えを消すことで守っている。
 	HoldURL string
 	// Released は、その hold より後に、その持ち主を `from` に持つ released があるかである。
 	Released bool
@@ -542,19 +545,19 @@ func LatestReleasedFrom(comments []CommentView, ownerID string) (Released, bool)
 
 // RoundStart は、いまの回が始まりうるいちばん早い時刻を返す（設計 3-77e）。
 //
-// **前の回は hold か released で終わっている。**hold は勝った機械が担当者になったときに、
+// **前の回は hold か released で終わっている。**hold は勝った機械が担当continuo になったときに、
 // released は期限の切れた担当を外したときに書かれる。
 // **どちらかが現れた時点で、それより前の入札は前の回のものである。**
 //
 // **これが無いと、次の回が始まらない。**入札は1回ごとに新しいコメントを書くので、
 // **前の回の入札は issue に残り続ける。**締め切りをその古い入札から数え続けると、
-// 締め切りは常に過ぎたことになり、**担当者が永久に決まらない。**
+// 締め切りは常に過ぎたことになり、**担当が永久に決まらない。**
 //
 // **時刻はコメントの作成時刻で見る。**入札の JSON の `at` は投稿者が自分で書いた値なので、
 // **時計を戻せば回の区切りを跨げてしまう。**
 //
 // **更新時刻も使わない**（設計 5-3k）。使うと、**古い hold を1文字編集するだけで区切りが未来へ動き、
-// 締め切りが永久に来ず、担当者が決まらなくなる。**
+// 締め切りが永久に来ず、担当が決まらなくなる。**
 //
 // comments: issue に付いているコメントの全件。
 // 戻り値の1つ目: いちばん新しい hold か released の作成時刻。
@@ -634,8 +637,18 @@ func FormatReleased(r Released) string {
 	switch r.Reason {
 	case ReleaseReasonHandedOver, ReleaseReasonHandedOverDirectChat:
 		// **担当continuo は空ではなく、別の continuo に移っている**（issue #369）。1行目から変える。
+		// **欄が空のまま別の continuo の hold が新しいときは、そう書く**（「別の continuo の選択肢」とは書かない）。
+		head := i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from)
+		if r.EmptyValue {
+			head = i18n.T(i18n.KeyHandoffReleasedHandedOverEmptyHead, from)
+		}
 		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
-			i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from) + "\n" + handedOverDetail(r) + "\n"
+			head + "\n" + handedOverDetail(r) + "\n"
+	case ReleaseReasonHoldWithdrawn:
+		// **着手していない。欄にも触っていない**（issue #369）。hold を書いた直後に担当continuo の値が
+		// 別の continuo へ移った。「担当continuo は空になりました」も「push しないでください」も当たらない。
+		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
+			i18n.T(i18n.KeyHandoffReleasedHoldWithdrawn, from) + "\n"
 	}
 	var second string
 	switch r.Reason {

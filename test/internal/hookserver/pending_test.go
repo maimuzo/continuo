@@ -149,7 +149,7 @@ func TestReplayPending_壊れたJSONはbrokenへ移す(t *testing.T) {
 	}
 }
 
-// 目的: 走査するのが <実行時ディレクトリ>/issues/*/pending/ の全部であることを確認する
+// 目的: 走査するのが <起動したディレクトリ>/.continuo_state/issues/*/pending/ の全部であることを確認する
 // （1つの issue の分だけを読んで終わらない）。
 // 与える情報: 別々の issue のスラグを持つ2つの逃がし先に、それぞれ1件ずつ置いた hook。
 // 成功条件: 2件とも読み戻され、受信時刻の昇順に配送されること。

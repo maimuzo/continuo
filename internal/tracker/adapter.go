@@ -1435,8 +1435,8 @@ func (a *Adapter) fetchCommentNodes(
 
 // FetchViewer は、いま使っているトークンの持ち主を返す（設計 3-77b）。
 //
-// **ノード ID とログイン名の両方を返す。**担当者を書き足すにはノード ID が要り、
-// 「自分の担当か」の照合はログイン名で行う。
+// **ノード ID とログイン名の両方を返す。**使うのはログイン名だけである（印の投稿者が自分のものかを見分ける。
+// issue #369）。ノード ID は同じ1回の問い合わせで取れるので一緒に返す。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // 戻り値: 持ち主。応答に持ち主が入っていなければ CategoryResponse の *Error。
@@ -1452,85 +1452,6 @@ func (a *Adapter) FetchViewer(ctx context.Context) (Assignee, error) {
 		}
 	}
 	return Assignee{ID: resp.Viewer.ID, Login: resp.Viewer.Login}, nil
-}
-
-// AddAssignees は issue に担当者を書き足す（設計 3-77b）。
-//
-// **書き足しであって、置き換えではない。**既にいる担当者は消さないので、
-// **人間が付けた担当を巻き込んで消すことがない。**
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// issueNodeID: 下敷きの GitHub issue のノード ID。
-// assigneeIDs: 足す GitHub ユーザーのノード ID。**空なら1バイトも書かずに返る。**
-// 戻り値: 書き足したあとの担当者の全員。
-func (a *Adapter) AddAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]Assignee, error) {
-	return a.changeAssignees(ctx, addAssigneesMutation, issueNodeID, assigneeIDs)
-}
-
-// RemoveAssignees は issue から担当者を外す（設計 3-77c）。
-//
-// **名指しした1人だけを外す。**人間が同じ issue に別の担当者を足していたら、その人は残る。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// issueNodeID: 下敷きの GitHub issue のノード ID。
-// assigneeIDs: 外す GitHub ユーザーのノード ID。**空なら1バイトも書かずに返る。**
-// 戻り値: 外したあとの担当者の全員。
-func (a *Adapter) RemoveAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]Assignee, error) {
-	return a.changeAssignees(ctx, removeAssigneesMutation, issueNodeID, assigneeIDs)
-}
-
-// changeAssignees は担当者の書き足し／取り外しに共通の呼び出しである。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// mutation: 実行するミューテーション。
-// issueNodeID: 下敷きの GitHub issue のノード ID。
-// assigneeIDs: 対象の GitHub ユーザーのノード ID。
-// 戻り値: 書き換えたあとの担当者の全員。
-func (a *Adapter) changeAssignees(
-	ctx context.Context,
-	mutation string,
-	issueNodeID string,
-	assigneeIDs []string,
-) ([]Assignee, error) {
-	ids := make([]string, 0, len(assigneeIDs))
-	for _, id := range assigneeIDs {
-		if strings.TrimSpace(id) != "" {
-			ids = append(ids, id)
-		}
-	}
-	if issueNodeID == "" || len(ids) == 0 {
-		// **空で呼ばれたら書かない。**空の配列を送っても GitHub は成功を返すが、
-		// **呼んだ側は「書けた」と読む。**書いていないことを、書いていないと返す。
-		return nil, nil
-	}
-
-	// **書き足しと取り外しで応答のキーが違う。**両方を持つ入れ物へ読み込み、
-	// 埋まっているほうを使う（片方は必ず nil になる）。
-	var resp struct {
-		addAssigneesResponse
-		removeAssigneesResponse
-	}
-	vars := map[string]any{"assignableId": issueNodeID, "assigneeIds": ids}
-	if err := a.gql.do(ctx, mutation, vars, &resp); err != nil {
-		return nil, err
-	}
-	var assignable *rawAssignable
-	switch {
-	case resp.AddAssignees != nil:
-		assignable = resp.AddAssignees.Assignable
-	case resp.RemoveAssignees != nil:
-		assignable = resp.RemoveAssignees.Assignable
-	}
-	if assignable == nil || assignable.Assignees == nil {
-		// **応答の形が想定と違っても、書き込みそのものは通っている。**
-		// エラーにせず、担当者の一覧を返せないことだけを伝える（呼び出し側は取り直す）。
-		return nil, nil
-	}
-	out := make([]Assignee, 0, len(assignable.Assignees.Nodes))
-	for _, n := range assignable.Assignees.Nodes {
-		out = append(out, Assignee{ID: n.ID, Login: n.Login})
-	}
-	return out, nil
 }
 
 // rawCommentToComment は GraphQL の生の応答を Comment へ変換する。

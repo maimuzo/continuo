@@ -530,7 +530,7 @@ type Orchestrator struct {
 	// **通常の着手の失敗の記録（`failures`）とは混ぜない。**混ぜると、通常の着手で失敗が積もった
 	// issue（人間がまさに引き取りたいもの）が、用意の1回の失敗で上限を超えて `failure_state` へ落ちる。
 	directChatSetupFailures map[string]*directChatSetupFailure
-	// directChatAssigneeWriting は、担当者が1人ではない direct chat のカードへ書く経路（設計 3-83h）が
+	// directChatAssigneeWriting は、担当continuo が自分ではない direct chat のカードへ書く経路（設計 3-83h）が
 	// 走っている最中の issue の集合である（キーは project item の ID。**mu が守る。メモリだけに持つ**）。
 	// **立っているあいだは次の書き込みを立てない**（2本が並ぶと、コメントが2件付きうる）。
 	directChatAssigneeWriting map[string]bool
@@ -637,10 +637,9 @@ func New(opts Options) (*Orchestrator, error) {
 	// **持ち主の取得は既定で本物の `gh` を呼ぶ**（設計 3-65）。`GHAuthCheck` のように
 	// 「nil なら何もしない」にすると、**呼び出し元が渡し忘れた瞬間に印だけの判定へ静かに戻る。**
 	//
-	// **持ち回りで参加者を見分ける値も、この持ち主のログイン名である**（設計 3-77-0）。
-	// **この機械の名前は取らない。**`os.Hostname()` は重複しうるうえ、
-	// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-	// アカウント1つにつき continuo は1つである。
+	// **持ち回りで参加者を見分ける値は、このログイン名ではなく continuo の ULID である**（issue #369。設計 3-77-0）。
+	// 同じ GitHub アカウントで、Claude アカウントごとに continuo を動かせる。
+	// このログイン名は、印の投稿者が自分のものかを見分けるのに使う（同じログイン名の印は立場を確かめずに残す）。
 	ghLogin := opts.GHLogin
 	if ghLogin == nil {
 		ghLogin = tracker.GHAPIUserLoginForHost(opts.Config.Tracker.Provider.Host)
@@ -704,7 +703,7 @@ func New(opts Options) (*Orchestrator, error) {
 		cleanupErrors:  map[string]cleanupError{},
 		// **用意の失敗の記録は、通常の着手の失敗（`failures`）と別に持つ**（設計 3-83d）。
 		directChatSetupFailures: map[string]*directChatSetupFailure{},
-		// **担当者の人数による書き込みの番**（設計 3-83h）。
+		// **担当continuo の値による書き込みの番**（設計 3-83h）。
 		directChatAssigneeWriting: map[string]bool{},
 		shutdown:                  shutdown,
 		shutdownCancel:            shutdownCancel,
@@ -780,15 +779,19 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 		interval = 30 * time.Second
 	}
 	// **巡回を始める前に、担当continuo の欄と自分の選択肢を用意する**（issue #369。assignee.go）。
+	// **daemon は復元より前に呼んでいる**（復元が担当を判定するため）。用意済みなら呼び直さない。
+	// 呼ばれていない道（テスト）のためにここにも残す。
 	// **用意できなければ巡回を始めずに誤りを返す。**daemon はそれを起動の失敗として返す。
 	// 担当を判定できないまま巡回すると、自分の担当の issue を他の continuo の入札に渡しうる。
-	if err := o.PrepareAssigneeField(ctx); err != nil {
-		// **止めろと言われて途中で切れたのなら、ふつうの停止として返す。**用意の誤りとして返すと、
-		// 起動の直後に Ctrl+C を押しただけで daemon が異常終了（終了コード 1）を報告する。
-		if ctx.Err() != nil {
-			return ctx.Err()
+	if !o.assigneeFieldPrepared() {
+		if err := o.PrepareAssigneeField(ctx); err != nil {
+			// **止めろと言われて途中で切れたのなら、ふつうの停止として返す。**用意の誤りとして返すと、
+			// 起動の直後に Ctrl+C を押しただけで daemon が異常終了（終了コード 1）を報告する。
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
 		}
-		return err
 	}
 
 	ticker := time.NewTicker(interval)
@@ -903,6 +906,9 @@ func (o *Orchestrator) Tick(ctx context.Context) {
 	// **担当の判定より先に、自分の選択肢が在るかを確かめる**（issue #369。assignee.go）。
 	// 消えていれば足し直し、控えた item のうち空になったものへ自分の値を書き戻す。
 	o.maintainOwnOption(ctx)
+	// **書けていなかった released を書き直す**（releaseOwnValue・releaseStrayHold が控えたもの）。
+	// 着手の判定より前に行う。書ければ、この巡回からその issue を判定し直せる。
+	o.retryPendingReleased(ctx)
 	// **この巡回で使う担当continuo の値をまとめて読む**（候補と走っている run の item）。
 	o.refreshAssigneeValues(ctx, tick, o.assigneeItemIDsForTick(candidates))
 

@@ -211,7 +211,13 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 	other := "worker2_" + caOtherULID
 	empty := (*string)(nil)
 	// **自分の ULID で始まるだけの名前は、自分の選択肢ではない**（`_<ULID>` で終わるか、ULID そのもの）。
+	// 末尾が ULID の形でもないので、continuo の選択肢でもない（本体の `tracker.OptionULID` と同じ）。
 	prefixOnly := caMyULID + "_x"
+	// continuo の選択肢ではない値（人間が足した選択肢・Crockford の base32 に無い I を含む・小文字・頭が `_` だけ）。
+	human := "Todo"
+	notCrockford := "worker2_" + caOtherULID[:25] + "I"
+	lower := "worker2_" + strings.ToLower(caOtherULID)
+	bareUnderscore := "_" + caOtherULID
 
 	const (
 		self       = "担当は自分です。進めます"
@@ -221,7 +227,10 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 		movedMine  = "担当が移りました。いちばん新しい hold は自分のものです（push してよい）。担当continuo は "
 		movedOther = "担当が移りました。いちばん新しい hold は自分のものではありません（push しない）。担当continuo は "
 		unreadable = "確かめられませんでした（印を書いた人の立場を読めません）"
+		emptyNone  = "担当continuo は空で、hold もありません。進めます"
+		notOption  = "担当continuo の値 %s は continuo の選択肢ではありません。いまの担当のまま進めます"
 	)
+	notOptionOf := func(v string) string { return strings.Replace(notOption, "%s", v, 1) }
 
 	cases := []struct {
 		name string
@@ -238,7 +247,14 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 			caHold(caMyULID, caMe, "OWNER"),
 			caHold(caOtherULID, "hubot", "COLLABORATOR"),
 		}}, lostOther},
-		{"欄が空で hold が無い", caCase{value: empty, onBoard: true}, lostOther},
+		// 本体は数えられる hold が無ければ印を付けずに続ける（handover.go の observeAssignee の `!hold.Found`）。
+		{"欄が空で hold が無い", caCase{value: empty, onBoard: true}, emptyNone},
+		{"欄が空で owner_id の無い前の版の hold しか無い", caCase{value: empty, onBoard: true, comments: []caComment{
+			caHold("", caMe, "OWNER"),
+		}}, emptyNone},
+		{"欄が空で立場の無い第三者の hold しか無い", caCase{value: empty, onBoard: true, comments: []caComment{
+			caHold(caOtherULID, "mallory", "NONE"),
+		}}, emptyNone},
 		{"欄が空で自分の hold に released が付いた", caCase{value: empty, onBoard: true, comments: []caComment{
 			caHold(caMyULID, caMe, "OWNER"),
 			caReleased(caOtherULID, caMyULID, "hubot", "MEMBER"),
@@ -257,9 +273,15 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 			caHold(caMyULID, caMe, "OWNER"),
 			caReleased(caOtherULID, caMyULID, "hubot", "MEMBER"),
 		}}, movedOther + other + " です"},
-		{"自分の ULID で始まるだけの名前は他人の選択肢", caCase{value: &prefixOnly, onBoard: true, comments: []caComment{
-			caHold(caMyULID, caMe, "OWNER"),
-		}}, movedMine + prefixOnly + " です"},
+		// 本体は continuo の選択肢ではない値では印を動かさず run を続ける（handover.go の observeAssignee の `case set`）。
+		// **hold は読まない**（他人の hold が新しくても、いまの担当のまま進む）。
+		{"自分の ULID で始まるだけの名前は continuo の選択肢ではない", caCase{value: &prefixOnly, onBoard: true, comments: []caComment{
+			caHold(caOtherULID, "hubot", "MEMBER"),
+		}}, notOptionOf(prefixOnly)},
+		{"人間が足した選択肢", caCase{value: &human, onBoard: true, noComments: true}, notOptionOf(human)},
+		{"末尾が Crockford の base32 に無い文字を含む", caCase{value: &notCrockford, onBoard: true}, notOptionOf(notCrockford)},
+		{"末尾の ULID が小文字", caCase{value: &lower, onBoard: true}, notOptionOf(lower)},
+		{"頭が _ だけ", caCase{value: &bareUnderscore, onBoard: true}, notOptionOf(bareUnderscore)},
 		{"立場の無い第三者の新しい hold は数えない", caCase{value: &other, onBoard: true, comments: []caComment{
 			caHold(caMyULID, caMe, "OWNER"),
 			caHold(caOtherULID, "mallory", "NONE"),

@@ -98,7 +98,7 @@ type Options struct {
 	// GhqList は clone のパスを引く関数である。nil なら GhqListForHost(Config の接続先ホスト)（本物の ghq 実行）を使う。
 	GhqList GhqListFunc
 	// SettingsRoot は issue ごとの Claude Code の設定ファイルを置くディレクトリである
-	// （3-12 の `<実行時ディレクトリ>/issues`）。
+	// （3-12 の `<起動したディレクトリ>/.continuo_state/issues`）。
 	//
 	// **片付けが身元ファイルの settings_path を消す前に、このディレクトリの内側かを
 	// 確かめるために持つ。**身元ファイルは worktree の直下にあり、その worktree では

@@ -145,7 +145,7 @@ type Config struct {
 	// SocketPath は hook を受ける socket の絶対パスである（--socket）。
 	SocketPath string
 	// PendingDir は socket へ繋がらなかったときの逃がし先である（--pending-dir）。
-	// <実行時ディレクトリ>/issues/<issue のスラグ>/pending を絶対パスで渡す。
+	// <起動したディレクトリ>/.continuo_state/issues/<issue のスラグ>/pending を絶対パスで渡す。
 	// 空文字なら逃がし先を持たない（socket へ繋がらなければ捨てる）。
 	PendingDir string
 	// Stdin は hook の JSON の入力元である。nil なら空の入力として扱う。
@@ -501,7 +501,7 @@ func sendToSocket(cfg Config, line []byte) error {
 // 戻り値: 書いたファイルの絶対パスと、書けなかった場合のエラー。
 func spill(cfg Config, eventName string, line []byte) (string, error) {
 	// **相対パスでは書かない。**hook の cwd は worktree なので（設計 1-5）、相対パスだと
-	// 逃がし先が worktree の中に掘られる。continuo は <実行時ディレクトリ>/issues/*/pending しか
+	// 逃がし先が worktree の中に掘られる。continuo は <起動したディレクトリ>/.continuo_state/issues/*/pending しか
 	// 走査しないので、そこへ書いたものは永久に読まれない（worktree も汚れる）。
 	// 受け口の側（hookserver.New）も同じ理由で絶対パスを要求している。
 	if !filepath.IsAbs(cfg.PendingDir) {

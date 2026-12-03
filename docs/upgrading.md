@@ -137,7 +137,7 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 > **この節の版の番号は、出すときに決める。**（リリースの手順で、見出しと下のコマンドの版を書き換える）
 
 **この版で、continuo の担当の持ち方と、状態の置き場所が変わります。既定の動きが変わります。**
-**上げる前に、走っている run を全部止めてください。**前の版で始まった run は、新しい版では引き取れません（hook の宛先・逃がし先・worktree の場所が違うため）。止めずに上げると、その run は In Progress のまま進まず、stall の時間が来ると打ち切られます。
+**上げる前に、走っている run を全部止めてください。**前の版で始まった run は、新しい版では引き取れません（hook の宛先・逃がし先・worktree の場所が違うため）。止めずに上げると、その issue は In Progress のまま進みません。前の版の worktree に同じ branch が出たままなので、新しい版はその issue の着手を見送り続けます（下の「上げたあとに前の版の worktree が残っていたとき」）。
 
 | 何が変わったか | あなたがすること |
 | --- | --- |
@@ -172,6 +172,8 @@ curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | 
 git -C <clone のパス> status --short          # 変更が残っていないかを先に見る（clone のパスは WARN に出る）
 git -C <clone のパス> worktree remove <worktree のパス>
 ```
+
+**前の版が閉じ残した statusline取得の workspace（label が ULID の付かない `continuo statusline fetch`）は、herdr の画面から閉じてかまいません。**新しい版は、自分の ULID の付いた label（`continuo statusline fetch <ULID>`）の workspace しか閉じ直さないので、前の版の閉じ残しには触りません。
 
 ### 無くなったキー
 
@@ -208,6 +210,7 @@ grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge|listen:' ~/continuo
 | **自分の選択肢** | 自分の担当（他の continuo の hold が生きていれば、それが外れるまで待つ） |
 | **他の continuo の選択肢** | 触らない。走っている run があれば、turn の終わりで commit と push を頼んでから止まる（引き継ぎ） |
 | **空** | 生きた hold があれば、その持ち主の担当。無ければ入札で決める |
+| **continuo の選択肢ではない値**（人間が画面で足した選択肢など。名前の末尾が ULID の形でないもの） | 触らない（新しく着手もしない）。走っている run はそのまま続き、エージェントもいまの担当のまま進む |
 
 **欄を空にしても、生きた hold のある担当は止まりません。**止めるには Status を動かすか、別の continuo を選んでください（前の版で assignee を外すと止まっていたのとは違います）。
 

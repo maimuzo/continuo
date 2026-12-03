@@ -115,7 +115,7 @@ func (o *Orchestrator) splitDirectChatCandidates(candidates []tracker.Issue) ([]
 //
 //	門1 既に印を持っている                 … 何も出さない（巡回の側が direct chat へ入れる）
 //	門2 draft issue である                  … Debug
-//	門3 担当者が自分1人ではない             … 0人か2人以上なら `failure_state` を書く。1人で他人なら Debug
+//	門3 担当continuo が自分ではない          … 巡回2回続けて空なら `failure_state` を書く。別の continuo なら Debug
 //	門4 この worktree に pane が1枚でもある  … Debug（「Claude Code が居るか」は判定しない）
 //	門7 用意の失敗が上限を超えた            … 用意せず、書く経路だけを走らせる（門5 より前で見る）
 //	門5 空きスロットが無い                  … Debug（人間の決定で、専用の知らせは作らない）
@@ -166,7 +166,7 @@ func (o *Orchestrator) prepareDirectChatPanes(ctx context.Context, candidates []
 			o.clearGate(issue.ID)
 			continue
 		}
-		// 門3: 担当者が自分1人ではない（設計 3-83h）。
+		// 門3: 担当continuo が自分ではない（設計 3-83h）。
 		switch o.judgeDirectChatAssignees(ctx, issue) {
 		case assigneeEmptyRepeated:
 			o.writeDirectChatAssigneeFailureAsync(ctx, issue)
@@ -336,7 +336,7 @@ const (
 	setupReturned
 	// setupLost は印がもうこの run のものではないことを表す（自分で開いた pane を閉じる）。
 	setupLost
-	// setupAbandon は、担当者が自分1人ではなくなった・作業中でも direct chat でもない Status になった・
+	// setupAbandon は、担当continuo が自分ではなくなった・作業中でも direct chat でもない Status になった・
 	// カードを取り直せなかった、のどれかである（自分で開いた pane を閉じ、印を外す）。
 	setupAbandon
 )
@@ -358,7 +358,7 @@ const (
 // busy: 用意の段2 が「Claude Code は既に動いている」（`ErrStartupBusy`）に着地したなら true。
 // 作業中へ戻されていたとき、1回目の本文を送る前に走っている turn の終わりを待つかをこれで決める。
 func (o *Orchestrator) finishDirectChatSetup(ctx context.Context, rs *runState, issue tracker.Issue, busy bool) {
-	// **「誰が Status を書いたか」は取らない**（設計 3-61）。見るのは Status と担当者だけである。
+	// **「誰が Status を書いたか」は取らない**（設計 3-61）。見るのは Status と担当continuo の値だけである。
 	fetched, err := o.tracker.FetchIssuesByIDsWithoutTimeline(ctx, []string{issue.ID})
 	ownAt := o.now()
 	var current tracker.Issue
@@ -410,11 +410,6 @@ func (o *Orchestrator) finishDirectChatSetup(ctx context.Context, rs *runState, 
 		}
 	}
 	o.mu.Unlock()
-	if haveCurrent && (outcome == setupLost || outcome == setupAbandon) {
-		// **閉じる前に、控えの担当者を取り直したものへ差し替える**（設計 3-85）。閉じた記録を書くかは
-		// 控えの担当者で決めるので、古いままだと、担当者が他人へ替わったのに記録を書いてしまう。
-		rs.setAssigneesFrom(current)
-	}
 
 	switch outcome {
 	case setupEnter:
@@ -788,7 +783,7 @@ func (o *Orchestrator) statusesOtherThan(allowed ...string) ([]string, bool) {
 	return append(blocked, ""), true
 }
 
-// letGoOfDirectChatAsync は、担当者が別の1人に替わった direct chat の run から手を離す
+// letGoOfDirectChatAsync は、担当continuo が別の continuo に替わった direct chat の run から手を離す
 // （設計 3-83h の「手を離す経路」）。
 //
 //	段1 direct chat を抜けさせる（印を下ろし、捨てるもの3つと時計を処理する）
@@ -797,7 +792,7 @@ func (o *Orchestrator) statusesOtherThan(allowed ...string) ([]string, bool) {
 //	段3 巡回のループの外で行う
 //
 // **抜けたあとは direct chat の run ではないので、`stopWorker` の門は開く。**
-// **`after_run` を走らせない理由。**外された機械が push すると、新しい担当者の続きと衝突する（3-77c）。
+// **`after_run` を走らせない理由。**外された機械が push すると、新しい担当の continuo の続きと衝突する（3-77c）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run（用意中ではないもの）。
@@ -989,13 +984,8 @@ func (o *Orchestrator) postDirectChatHold(ctx context.Context, issue tracker.Iss
 	if nodeID == "" {
 		return
 	}
-	body := handoff.FormatDirectChatHold(handoff.Hold{
-		OwnerID: o.selfID(),
-		Owner:   o.selfDisplayName(),
-		Branch:  o.branchNameFor(issue),
-		At:      o.now(),
-	})
-	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
+	// **入札の hold と同じ道で書く**（postHoldWith）。書けたら released.json の控えを消す。
+	if err := o.postHoldWith(ctx, issue, nodeID, handoff.FormatDirectChatHold); err != nil {
 		o.logger.Warn("direct chat から戻したことを hold に書けませんでした（run は続けます）",
 			"identifier", issue.Identifier, "error", err)
 	}

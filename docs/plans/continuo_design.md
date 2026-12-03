@@ -13619,10 +13619,11 @@ sequenceDiagram
 | キー | 何を決めるか | 検査 |
 | --- | --- | --- |
 | `continuo_local_name` | 担当continuo の欄の表示名の頭に付ける呼び名。表示名は `<呼び名>_<ULID>`、書かなければ ULID だけ（3-77b） | `[a-z0-9][a-z0-9-]*` で、32文字まで。**公開のコメントとカンバンに出るので、人や機械の名前を書かない**（雛形の頭書きと FAQ に書く） |
-| `claude.config_dir` | この continuo だけ別の Claude アカウントで動かすときの Claude Code の設定ディレクトリ。書いたときだけ pane に `CLAUDE_CONFIG_DIR` を渡し（4-5）、会話の記録の根（3-15）・`.claude.json`（3-33）・`session-env` の検査・ステータスラインの転送先（3-84a）をそこから決める | `~` を展開したあとの絶対パスで、在るディレクトリで、`'`・改行・NUL を含まない。`rate_limit.source: oauth_usage_api` との組は誤り（`statusline` か `none` を案内する）。`claude.env` に `CLAUDE_CONFIG_DIR` を書いていたら誤り（設定ファイルの `env` は Claude Code が設定を読んだあとにしか効かず、アカウントは切り替わらない。`claude.config_dir` へ移すよう案内する） |
+| `claude.config_dir` | この continuo だけ別の Claude アカウントで動かすときの Claude Code の設定ディレクトリ。書いたときだけ pane に `CLAUDE_CONFIG_DIR` を渡し（4-5）、会話の記録の根（3-15）・`.claude.json`（3-33）・ステータスラインの転送先（3-84a）をそこから決める。**`session-env` の検査（6-11）は `~/.claude/session-env` のまま触らない**（`CLAUDE_CONFIG_DIR` を変えたときに `session-env` が設定ディレクトリの下へ移るかを、Claude Code を対話で起動せずには測れなかったため。`internal/claudedir/claudedir.go`） | `~` を展開したあとの絶対パスで、在るディレクトリで、`'`・改行・NUL を含まない。`rate_limit.source: oauth_usage_api` との組は誤り（`statusline` か `none` を案内する）。`claude.env` に `CLAUDE_CONFIG_DIR` を書いていたら誤り（設定ファイルの `env` は Claude Code が設定を読んだあとにしか効かず、アカウントは切り替わらない。`claude.config_dir` へ移すよう案内する） |
 
 **どちらも読み直さない**（3-24）。書き換えを見つけたら WARN を出し、反映は再起動のあと。`claude.config_dir` を変えるときは、走っている run を止めてから再起動する（既に走っている Claude Code は前の値のまま動く）。
 **`claude.config_dir` を使う前の手順**は、(1) `CLAUDE_CONFIG_DIR=<パス> claude` で1度起動してログインする、(2) `WORKFLOW.local.md` に `claude.config_dir` を書き、`rate_limit.source` を `statusline` か `none` にする、(3) `continuo trust` でリポジトリを信頼に入れる、(4) 起動する、の順である（雛形と FAQ）。新しい設定ディレクトリで起動した Claude Code は、既定のアカウントの資格情報を使わずログイン方法を選ぶ画面を出す（2026-12-02 に測った）。
+**Claude Code が `<config_dir>/projects` に会話の記録を書くことは、まだ測っていない。**2つ目のアカウントでの実機の確認で確かめる。外れていれば、hook が渡す `transcript_path` が根の外になり、「`CLAUDE_CONFIG_DIR` が pane に届いていない」の WARN が出る（3-15。`internal/orchestrator/hookinput.go`。run は失敗にしない）。
 **`.continuo_state/` は `WORKFLOW.local.md` と違い、利用者が書くファイルではない。**continuo だけが書き、利用者が書いた WORKFLOW のファイルは書き換えない。
 
 **比べて捨てた案。**YAML の木のまま深く重ねて書き出し直す案は捨てた。
@@ -15260,7 +15261,9 @@ ULID は issue から来た文字列ではなく continuo 自身の値で、`gh`
 | --- | --- |
 | 担当は自分です。進めます | 進める |
 | 担当continuo は空ですが、いちばん新しい hold は自分のものです。進めます | 進める（選択肢が一瞬消えた空。持ち主の continuo が書き戻す） |
-| 担当が外れました（担当continuo が空で、…）。push しません | push せずに止まる |
+| 担当continuo は空で、hold もありません。進めます | 進める（数えられる hold が1件も無い。前の版で着手した run など。本体も印を付けずに run を続ける。3-77c） |
+| 担当continuo の値 <値> は continuo の選択肢ではありません。いまの担当のまま進めます | 進める（名前の末尾が ULID の形でない値。本体の `tracker.OptionULID` と同じ判定で、本体も印を動かさず run を続ける。hold は読まない） |
+| 担当が外れました（担当continuo が空で、…）。push しません | push せず commit だけし、branch と短い hash を issue に書き、`CONTINUO-STATUS: working` で終える |
 | 担当が移りました。いちばん新しい hold は自分のものです（push してよい）。… | commit して push し、手元の判断票を issue へ貼り（開いた pull request が在ればそちらへ）、続きを issue に書き、`CONTINUO-STATUS: working` で終える |
 | 担当が移りました。いちばん新しい hold は自分のものではありません（push しない）。… | push せずに commit だけし、branch と短い hash を issue に書き、`CONTINUO-STATUS: working` で終える |
 | 確かめられませんでした（…） | 下の表の「確かめられなかったら」 |
@@ -15271,7 +15274,8 @@ ULID は issue から来た文字列ではなく continuo 自身の値で、`gh`
 | --- | --- |
 | **いつ確かめるか** | 着手と再開のとき（3-1 の最初）と、push の前（3-4。5-3 では、コメントを書く前） |
 | **別の continuo が担当になっていたら** | 上の表のとおり、いちばん新しい hold が自分のものなら push して `working`、そうでなければ commit だけして `working`。**`blocked` にしない**（Blocked へ動くと、新しい担当が候補に取らない。手順は `starting-run`・`implementing-and-pushing`・`reporting-progress`・`finishing-run`・`posting-review-verdict` の「担当が移ったとき」） |
-| **担当continuo が空だったら** | **いちばん新しい hold が自分のもので released が付いていなければ止めない。push もする**（3-77b・3-77d。本体もそう動く）。そうでなければ「担当が外れました」として push せずに止まる |
+| **担当continuo が空だったら** | **いちばん新しい hold が自分のもので released が付いていなければ止めない。push もする**（3-77b・3-77d。本体もそう動く）。**数えられる hold が1件も無いときも止めない**（本体が印を付けないので、止めると turn ごとに止まり続ける）。いちばん新しい hold が自分のものでないか、自分の hold に released が付いていれば「担当が外れました」として push せず commit だけして `working` で終える |
+| **値が continuo の選択肢ではなかったら** | **止めない。push もする。**本体はその値では印を動かさず run を続けるので、エージェントだけが止まると、turn ごとに止まり続ける。判定は本体の `tracker.OptionULID`（名前が ULID そのものか、2文字以上の頭の最後が `_` で、そのあとの26文字が Crockford の base32）と同じ形で、スクリプトはバイトで比べる（`LC_ALL=C`。bash 3.2 は UTF-8 のロケールで文字の範囲を緩く解釈する） |
 | **確かめられなかったら** | 1回だけ叩き直す。着手のときと終わりの push の前なら、push せずに `blocked`。**途中の push（5-3）の前なら、その回を見送って作業を続ける。**「担当が移った」とは書かせない |
 | **見本の道具** | `gh` 内蔵の `--jq` とシェルの `case` だけ。**単体の `jq` は使わない**（組み込みのプロンプトは、ほかでも使っていない） |
 | **pull request を作る時機・途中の本文** | 5-3zf が置き換えた。途中の目印 `<!-- continuo:pull-request-in-progress -->` は、旧い版が作った pull request にだけ付いている |

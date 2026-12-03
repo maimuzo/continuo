@@ -372,7 +372,17 @@ func brokenWorktreeResult(opts Options, cfg loadedConfig, root string) Result {
 		Detail: i18n.T(i18n.KeyDoctorWorkspaceRootOK, root),
 	}
 
-	manager, err := workspace.New(workspace.Options{Config: cfg.Config, HomeDir: opts.HomeDir})
+	// **起動済みなら、その continuo の ULID の段（`<workspace.root>/<ULID>/`）の下を見る**（issue #369）。
+	// 常駐は worktree をその段の下に置くので、段を入れずに掘ると1件も見つからない。
+	// **doctor は何も作らない。**workspace.New は段を作るので、段がまだ無ければ掘る前に「無い」で終える。
+	// state.json が無い・読めないときは段を入れずに掘る（仮の ULID は渡さない。段は在りえない）。
+	ulid := doctorStateULID(opts.ConfigPath)
+	if ulid != "" {
+		if _, err := os.Stat(instance.WorktreeRootFor(root, ulid)); errors.Is(err, fs.ErrNotExist) {
+			return ok
+		}
+	}
+	manager, err := workspace.New(workspace.Options{Config: cfg.Config, HomeDir: opts.HomeDir, InstanceULID: ulid})
 	if err != nil {
 		ok.Notes = append(ok.Notes, i18n.T(i18n.KeyDoctorWorkspaceRootBrokenScanFailed, root, err))
 		return ok
@@ -400,6 +410,22 @@ func brokenWorktreeResult(opts Options, cfg loadedConfig, root string) Result {
 	ok.Symbol = SymbolMissing
 	ok.Detail = i18n.T(i18n.KeyDoctorWorkspaceRootBrokenStop, root, len(broken))
 	return ok
+}
+
+// doctorStateULID は、起動したディレクトリの state.json に書かれた ULID を返す（読むだけ。何も作らない）。
+//
+// configPath: WORKFLOW.md の絶対パス。
+// 戻り値: ULID。まだ起動していない・読めない・形が合わないときは空文字。
+func doctorStateULID(configPath string) string {
+	paths, err := instance.PathsForConfig(configPath)
+	if err != nil {
+		return ""
+	}
+	st, err := instance.ReadState(paths)
+	if err != nil || !instance.ValidULID(st.ContinuoID) {
+		return ""
+	}
+	return st.ContinuoID
 }
 
 // daemonEnvRuntimeDir は socket の置き場所を差し替える環境変数である。

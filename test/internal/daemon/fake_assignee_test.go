@@ -33,6 +33,8 @@ type fakeAssigneeField struct {
 	Values map[string]string
 	// nextID は ID の採番の連番である。
 	nextID int
+	// RefuseWrites が真なら、欄の作成と選択肢の書き込みを GraphQL の誤りで断る（GitHub Enterprise Server の古い版の真似）。
+	RefuseWrites bool
 }
 
 // assigneeFieldPrefix は偽の担当continuo の欄の ID の接頭辞である（Status の欄 `PVTSSF_status` と見分ける）。
@@ -69,6 +71,8 @@ func (fg *fakeGitHub) respondAssignee(query string, vars map[string]any) (string
 		return "assignee_items", fg.assigneeItemsPayload(), nil, true
 	case strings.Contains(query, "assigneeNodes: nodes("):
 		return "assignee_by_ids", fg.assigneeByIDsPayload(vars), nil, true
+	case fa.RefuseWrites && (strings.Contains(query, "createProjectV2Field") || strings.Contains(query, "updateProjectV2Field(")):
+		return "assignee_write_refused", nil, gqlErr("Field 'createProjectV2Field' doesn't exist on type 'Mutation'"), true
 	case strings.Contains(query, "createProjectV2Field"):
 		d, e := fa.create(vars)
 		return "assignee_create_field", d, e, true

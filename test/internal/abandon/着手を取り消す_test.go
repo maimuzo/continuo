@@ -2235,7 +2235,7 @@ func Test_着手を取り消す_P031_写したcontinuo_stateなら止まる(t *t
 	if err := orig.EnsureStateDir(); err != nil {
 		t.Fatalf("EnsureStateDir: %v", err)
 	}
-	if _, err := instance.LoadOrCreateState(orig, filepath.Join(other, "wt")); err != nil {
+	if _, err := instance.LoadOrCreateState(orig, filepath.Join(other, "wt"), ".continuo.json"); err != nil {
 		t.Fatalf("LoadOrCreateState: %v", err)
 	}
 	raw, err := os.ReadFile(orig.StatePath())

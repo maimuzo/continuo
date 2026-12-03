@@ -101,8 +101,8 @@ func (m *Manager) RecordBranch(repoDir, branch string) error {
 	defer m.branchesMu.Unlock()
 	file, err := m.readBranches()
 	if err != nil {
-		// **読めない控えを上書きしない。**上書きすると、控えていた他の branch が全部消えずに残るだけでなく、
-		// 壊れた原因を人間が調べる手掛かりも消える。
+		// **読めない控えを上書きしない。**上書きすると、控えていた他の branch が控えから全部落ち
+		// （孤児の掃除にも `continuo abandon` にも消されなくなる）、壊れた原因を人間が調べる手掛かりも消える。
 		return err
 	}
 	repo := resolveOrClean(repoDir)

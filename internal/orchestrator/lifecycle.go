@@ -96,7 +96,7 @@ func (o *Orchestrator) decideAfterTurn(
 		// **pane を閉じる。**カードを動かしてから話しかけた利用者が、そのまま踏む。
 		//
 		// **ここでは direct chat へ入れない**（設計 3-83b）。turn の後始末をせずに戻るだけで、
-		// **入れるのは次の巡回の段1 である。**担当者の判定（3-83h）を当てる場所を1つに保つためである。
+		// **入れるのは次の巡回の段1 である。**担当continuo の判定（3-83h）を当てる場所を1つに保つためである。
 		//
 		// **送る印は立てておく。**ここで turn ループは終わるので、次の巡回より先に人間が作業中の Status へ
 		// 戻すと、ループも送る印も無い run が残り、戻しても指示が1つも届かない。
@@ -598,7 +598,7 @@ func lookupSignalTarget(m map[string]*string, value string) (*string, bool) {
 // 戻り値の2つ目: カンバンから見えていれば true。
 // 戻り値の3つ目: **本当に GitHub から取り直せたなら true。**
 //
-//	**偽のときの1つ目は、着手したときの写しである。**担当者もラベルも Status も、そのあと動いている見込みがある。
+//	**偽のときの1つ目は、着手したときの写しである。**担当continuo もラベルも Status も、そのあと動いている見込みがある。
 //	**見るのは `verifyHandoff` だけである。**あそこは「担当が自分から他人へ移ったか」を答えるので、
 //	古い写しから答えると、担当を外された run が push まで走り切る（設計 3-77c）。
 //	**`handleTurnEnd` と `finishRunClaimed` は、取り直せなくても古い写しで続ける。**
@@ -1183,7 +1183,7 @@ func (o *Orchestrator) stopWorker(ctx context.Context, rs *runState, mode closed
 	// `finishRunClaimed` / `failRun` / `abandonRunClaimed` / `stopAndReleaseAsync` /
 	// `ensureAgentComment` の段2 / `failCommentRecovery` / `failCommentRecoveryBusy` /
 	// コメントが書けたので閉じる道 / 知らない Status / 担当が移った（`leaveForHandoffClaimed`）/
-	// direct chat の担当者が替わった（`letGoOfDirectChatAsync`）/
+	// direct chat の担当continuo が替わった（`letGoOfDirectChatAsync`）/
 	// 枠の上限で担当を手放した（`releaseBecauseQuotaWaitClaimed`。設計 3-27）/ 着手をやめた）。
 	// **direct chat の用意に失敗した道は、ここを通らない**（`closeDirectChatSetupPane` が
 	// pane ID を直接閉じる。設計 3-83）。

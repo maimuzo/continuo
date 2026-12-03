@@ -306,15 +306,16 @@ func ReadState(p Paths) (State, error) {
 //  1. 記録した場所といまの場所が同じ（os.SameFile）なら続ける
 //  2. 記録した場所に `.continuo_state/` がまだ在り、その state.json の ULID が同じなら、
 //     写したものとして止める（*CopiedError）。ULID が違えば 3 へ進む
-//  3. 移しただけのとき、`<workspace.root>/<ULID>/` に何か残っていれば止める（*MovedWithWorktreesError）。
+//  3. 移しただけのとき、`<workspace.root>/<ULID>/` の下に worktree が残っていれば止める（*MovedWithWorktreesError）。
 //     残っていなければ、記録をいまの場所へ書き直して続ける
 //
 // **別の機械へ写したものは見分けない**（ホスト名はネットワークで変わり、重複もする）。
 //
 // p: 起動したディレクトリの Paths（EnsureStateDir を通したもの）。
 // workspaceRoot: 設定の `workspace.root`（展開済みの絶対パス）。照合の 3 に使う。
+// identityFile: 設定の `workspace.identity_file`。照合の 3 で worktree を見分けるのに使う。
 // 戻り値: 使う State と、作れない・読めない・照合が通らないときのエラー。
-func LoadOrCreateState(p Paths, workspaceRoot string) (State, error) {
+func LoadOrCreateState(p Paths, workspaceRoot, identityFile string) (State, error) {
 	st, err := ReadState(p)
 	if errors.Is(err, ErrNotStarted) {
 		id, gerr := NewULID(time.Now())
@@ -337,7 +338,7 @@ func LoadOrCreateState(p Paths, workspaceRoot string) (State, error) {
 		return st, nil
 	}
 	// 3: 移しただけ。
-	has, err := HasWorktrees(workspaceRoot, st.ContinuoID)
+	has, err := HasWorktrees(workspaceRoot, st.ContinuoID, identityFile)
 	if err != nil {
 		return State{}, err
 	}
@@ -360,7 +361,8 @@ func LoadOrCreateState(p Paths, workspaceRoot string) (State, error) {
 //
 // p: いまの Paths。
 // st: いまの場所の state.json の中身。
-// 戻り値: 写したものなら *CopiedError、そうでなければ nil。
+// 戻り値: 写したものなら *CopiedError。記録した場所の state.json が在るのに読めない・壊れているときは
+// 止めるためのエラー（移したものとは見なさない）。それ以外は nil。
 func CheckCopied(p Paths, st State) error {
 	if sameDir(st.StateDir, p.stateDir) {
 		return nil
@@ -371,9 +373,14 @@ func CheckCopied(p Paths, st State) error {
 	}
 	// 記録した場所の `.continuo_state/` がいまの自分と同じ実体なら、それは (1) である。
 	theirs, err := ReadState(other)
-	if err != nil {
-		// 記録した場所に無い・読めない → 移しただけ（3 へ）。
+	if errors.Is(err, ErrNotStarted) {
+		// 記録した場所に state.json が無い（`.continuo_state/` ごと無いときも同じ）→ 移しただけ（3 へ）。
 		return nil
+	}
+	if err != nil {
+		// **読めない・壊れているときは「移した」に流さない。**元の場所に同じ ULID の continuo が
+		// 残っているかを決められないので、写したものを移したものと取り違えて二重に動かしうる。
+		return i18n.Errorf(i18n.KeyInstanceOriginStateUnreadable, other.StatePath(), err)
 	}
 	if theirs.ContinuoID == st.ContinuoID {
 		return &CopiedError{From: st.StateDir, Here: p.stateDir}
@@ -420,26 +427,64 @@ func WorktreeRootFor(workspaceRoot, ulid string) string {
 	return filepath.Join(workspaceRoot, ulid)
 }
 
-// HasWorktrees は `<workspace.root>/<ULID>/` に何か1つでも在るかを返す（照合の (3)）。
+// worktreeDepth は `<workspace.root>/<ULID>/` から worktree までの深さである。
 //
-// **中身を worktree かどうかまで確かめない。**残っているものがあれば、人間に片付けてもらう側へ倒す。
+// `<host>/<owner>/<repo>/<スラグ>` の**固定の4階層**で、internal/workspace の scanDepth と同じ値である
+// （instance は workspace を import しないので、値だけを揃えている）。
+const worktreeDepth = 4
+
+// HasWorktrees は `<workspace.root>/<ULID>/` の下に worktree が1つでも残っているかを返す（照合の (3)）。
+//
+// **固定の4階層の末端で、`.git` か身元ファイルを持つディレクトリだけを数える。**
+// 片付けたあとも `<host>/<owner>/<repo>` の空の段は残るので、直下の項目の数で決めると、
+// 片付け済みの `.continuo_state/` を移しただけで永久に止まる。
 //
 // workspaceRoot: 設定の `workspace.root`。空なら偽。
 // ulid: continuo の ULID。
-// 戻り値: 何か在れば真。ディレクトリが無ければ偽。読めないときのエラー。
-func HasWorktrees(workspaceRoot, ulid string) (bool, error) {
+// identityFile: 設定の `workspace.identity_file`（既定 `.continuo.json`）。空なら `.git` だけを見る。
+// 戻り値: 1つでも在れば真。ディレクトリが無い・空の段だけなら偽。根を読めないときのエラー。
+func HasWorktrees(workspaceRoot, ulid, identityFile string) (bool, error) {
 	root := WorktreeRootFor(workspaceRoot, ulid)
 	if root == "" {
 		return false, nil
 	}
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.ReadDir(root); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return false, i18n.Errorf(i18n.KeyInstanceWorktreeRootReadFailed, root, err)
 	}
-	return len(entries) > 0, nil
+	return hasWorktreeBelow(root, worktreeDepth, identityFile), nil
+}
+
+// hasWorktreeBelow は dir の depth 階層下に、`.git` か身元ファイルを持つディレクトリがあるかを返す。
+//
+// **途中の段が読めないときは「在る」と見る。**読めない段の下に worktree が残っているかもしれないので、
+// 人間に片付けてもらう側へ倒す。symlink のディレクトリは辿らない（DirEntry.IsDir は symlink を偽とする）。
+func hasWorktreeBelow(dir string, depth int, identityFile string) bool {
+	if depth == 0 {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		if identityFile != "" {
+			if _, err := os.Lstat(filepath.Join(dir, identityFile)); err == nil {
+				return true
+			}
+		}
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if hasWorktreeBelow(filepath.Join(dir, e.Name()), depth-1, identityFile) {
+			return true
+		}
+	}
+	return false
 }
 
 // Instance は ULID が決まった continuo 1つである。
