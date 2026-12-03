@@ -2231,22 +2231,29 @@ herdr が無ければ静かに飛びます。開発とテストの全体は [CON
 
 **版ごとの詳しい説明は [upgrading.md](upgrading.md) にあります。**ここには、上げる前に知っておかないと止まるものだけを置きます。
 
-### v0.3.4 から次の版へ上げるとき
+### v0.3.4 から v0.4.0 へ上げるとき
 
-#### 次の版で、何もしないと動かなくなるものは？
+#### v0.4.0 で、何もしないと動かなくなるものは？
 
-**手順の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。**止まるのは次の4つです。
+**手順の全体は [upgrading.md](upgrading.md) の「v0.3.4 から v0.4.0 へ」にあります。**止まるのは次の5つです。
 
 | 何 | どうなるか | どうするか |
 | --- | --- | --- |
 | **無くなった3つのキー**（`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge`） | 「このキーは無くなりました。この行を消してください」で起動を止めます | `WORKFLOW.md` と `WORKFLOW.local.md` から、その行を消す（「…: このキーは無くなりました。この行を消してください」で起動できなくなった） |
+| **`claude.env` に書いた `CLAUDE_CONFIG_DIR`** | 「claude.env に CLAUDE_CONFIG_DIR を書いても Claude アカウントは切り替わりません」で起動を止めます | 前の版と同じに動かすなら、その行を消す。別の Claude アカウントで動かすなら `WORKFLOW.local.md` の `claude.config_dir` へ移し、`rate_limit.source` を `statusline` か `none` にする（「continuo ごとに別の Claude アカウントを使いたい」） |
 | **`--id <名前>`** | 起動しません | 外す。2つ目の continuo は別のディレクトリで起動する（「同じ PC で continuo を複数動かしたい」） |
 | **前の版で残った worktree** | その issue の着手を見送り続けます | 上げる前に前の版の `continuo abandon` で片付ける（「新しい版へ上げたら「前の版の worktree か、別の `workspace.root` を使う continuo の worktree です」で着手しない」） |
 | **前の版と新しい版を同時に動かす** | 互いを止めず、同じ issue に両方が着手しえます | **全部の機械を同時に上げ、前の版を止めてから新しい版を起動する**（「前の版と新しい版を、同時に動かしてしまった」） |
 
 **上げる前に、走っている run を全部止めてください。**前の版で始まった run は、新しい版では引き取れません（hook の宛先・逃がし先・worktree の場所が違うため）。
 
-#### 次の版で、変わることは？
+```bash
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.4.0
+```
+
+**`--version v0.4.0` を落とさないでください。**インストーラーは既定で、公開から 168 時間（7日）経った版だけを入れます。付けないと、そのあいだはそれより前の版が選ばれ、v0.3.4 を入れている機械では入れ替えが断られます。
+
+#### v0.4.0 で、変わることは？
 
 | 何が変わるか | 気をつけること |
 | --- | --- |
@@ -2257,10 +2264,15 @@ herdr が無ければ静かに飛びます。開発とテストの全体は [CON
 | **欄を空にしても、生きた hold のある担当は止まりません** | 前の版で assignee を外すと止まっていたのとは違います（「担当continuo の欄を空にしたのに、前の continuo が作業を続ける」） |
 | **`WORKFLOW.local.md` に `continuo_local_name` と `claude.config_dir` を書けます** | 書かなければ今までと同じです（「`continuo_local_name` に何を書けばいい？」「continuo ごとに別の Claude アカウントを使いたい」） |
 
-#### 次の版から v0.3.4 へ戻すには？
+#### v0.4.0 から v0.3.4 へ戻すには？
 
-**[upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」の「戻したいとき」の手順で戻してください。**新しい版の worktree を新しい版の `continuo abandon` で片付け、
+**[upgrading.md](upgrading.md) の「v0.3.4 から v0.4.0 へ」の「戻したいとき」の手順で戻してください。**新しい版の worktree を新しい版の `continuo abandon` で片付け、
 `WORKFLOW.local.md` から `continuo_local_name` と `claude.config_dir` の行を消してから（前の版は未知のキーで起動しません）、前の版を入れ直します。
+名指しした版は、いまより古くても `--force` 無しで入ります。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.3.4
+```
 
 ### v0.3.3 から v0.3.4 へ上げるとき
 
@@ -2822,10 +2834,10 @@ runtime:
 **直し方。`WORKFLOW.md` と `WORKFLOW.local.md` から、その行を消してください。**`claude.hook_bridge` は、`hook_bridge:` の行と、その下に字下げした行（`listen:` など）を全部消します。
 
 ```bash
-grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge' ~/continuo-work/WORKFLOW.md ~/continuo-work/WORKFLOW.local.md
+grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge|listen:' ~/continuo-work/WORKFLOW.md ~/continuo-work/WORKFLOW.local.md
 ```
 
-**上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。**
+**上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から v0.4.0 へ」にあります。**
 
 #### 「front matter が不正です: unknown field "…"」で止まる
 
@@ -5221,7 +5233,7 @@ git -C <clone のパス> worktree remove ~/worktrees/github.com/octocat/hello-wo
 （パスは WARN に出たものに読み替えてください。`<clone のパス>` は WARN の `git -C` のあとの値です。）
 
 **上げる前なら、前の版の `continuo abandon` で片付けるのが確かです**（前の版の実行ファイルは、上げたあとには残りません）。
-上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から次の版へ」にあります。
+上げ方の全体は [upgrading.md](upgrading.md) の「v0.3.4 から v0.4.0 へ」にあります。
 
 #### `continuo abandon` が「この continuo が作った branch ではないので消しません」と出す
 

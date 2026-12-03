@@ -132,9 +132,7 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 
 ---
 
-## v0.3.4 から次の版へ
-
-> **この節の版の番号は、出すときに決める。**（リリースの手順で、見出しと下のコマンドの版を書き換える）
+## v0.3.4 から v0.4.0 へ
 
 **この版で、continuo の担当の持ち方と、状態の置き場所が変わります。既定の動きが変わります。**
 **上げる前に、走っている run を全部止めてください。**前の版で始まった run は、新しい版では引き取れません（hook の宛先・逃がし先・worktree の場所が違うため）。止めずに上げると、その issue は In Progress のまま進みません。前の版の worktree に同じ branch が出たままなので、新しい版はその issue の着手を見送り続けます（下の「上げたあとに前の版の worktree が残っていたとき」）。
@@ -162,9 +160,10 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 | 6 | **作業中だった issue の担当を決め直す。**担当continuo の欄から continuo を選ぶか、空のまま `Ready` に置いて入札に任せる | 前の版が付けた assignee も、前の版の入札と hold も読まないので、担当continuo が空の issue として扱う |
 
 ```bash
-# 版の番号は入れたい版に替える
-curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version <版>
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.4.0
 ```
+
+**`--version v0.4.0` を落とさないでください。**インストーラーは既定で、公開から 168 時間（7日）経った版だけを入れます。付けないと、そのあいだはそれより前の版が選ばれ、v0.3.4 を入れている機械では入れ替えが断られます。
 
 **上げたあとに前の版の worktree が残っていたとき。**新しい版は、その issue の着手を見送り、WARN に「前の版の worktree か、別の `workspace.root` を使う continuo の worktree です」とパスを出します。手で片付けてください（push していない変更があれば、先に確かめる）。
 
@@ -190,6 +189,15 @@ grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge|listen:' ~/continuo
 ```
 
 **1行も出なければ、消すものはありません。**
+
+**`claude.env` に `CLAUDE_CONFIG_DIR` を書いていた設定も、起動しなくなりました。**こちらはキーが無くなったのではなく、出る文も「claude.env に CLAUDE_CONFIG_DIR を書いても Claude アカウントは切り替わりません」です。前の版でも、そこに書いた値で Claude アカウントは切り替わっていませんでした（設定ファイルの `env` は、Claude Code が設定を読んだあとにしか効かないためです）。
+
+- **前の版と同じに動かすなら、`claude.env` からその行を消してください。**
+- **別の Claude アカウントで動かしたいなら、`WORKFLOW.local.md` の `claude.config_dir` へ移してください。**そのときは `rate_limit.source` を `statusline` か `none` にします（`claude.config_dir` と既定の `oauth_usage_api` は組み合わせられず、起動を止めます）。使う前にログインと `continuo trust` が要ります（[FAQ.md](FAQ.md) の「continuo ごとに別の Claude アカウントを使いたい」）。
+
+```bash
+grep -n 'CLAUDE_CONFIG_DIR' ~/continuo-work/WORKFLOW.md ~/continuo-work/WORKFLOW.local.md
+```
 
 ### 新しく書けるキー（`WORKFLOW.local.md` に書く）
 
@@ -217,6 +225,12 @@ grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge|listen:' ~/continuo
 ### 戻したいとき
 
 **新しい版を止め、新しい版の worktree（`<workspace.root>/<ULID>/…`）を新しい版の `continuo abandon` で片付けてから、前の版を入れてください。**そのあと `WORKFLOW.local.md` から `continuo_local_name` と `claude.config_dir` の行を消します（前の版は未知のキーで起動しません）。新しい版で着手した issue は、前の版からは担当していないと読まれるので、人間が見て `Ready` へ戻すか担当を付け直してください。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maimuzo/continuo/main/install.sh | sh -s -- --version v0.3.4
+```
+
+**名指しした版は、いまより古くても `--force` 無しで入ります。**
 
 ### worktree の置き場所が gwq の規則から外れます
 
@@ -909,7 +923,7 @@ CI への影響と、途中の本文の扱いは、v0.3.4 で変わりました�
 
 **`tracker.provider.token_source: env` で、`gh` のログインとは別のアカウントのトークンを渡している人は、揃えてください。**
 揃えないと、毎回「別の人が担当になっている」になり、着手の直後に止まります。
-**走っている issue の担当を手で付け替えるときは、先に元の機械の continuo を止めてください。**理由は [FAQ.md](FAQ.md) の「走っている issue の担当を手で付け替えたら、Status が `Blocked` になり、新しい担当の作業も止まった」にありました（v0.3.4 の次の版で担当を担当continuo の欄で持つようになり、その節は無くなりました。いまの付け替え方は FAQ の「担当を別の continuo へ移したい（引き継ぎ）」）。
+**走っている issue の担当を手で付け替えるときは、先に元の機械の continuo を止めてください。**理由は [FAQ.md](FAQ.md) の「走っている issue の担当を手で付け替えたら、Status が `Blocked` になり、新しい担当の作業も止まった」にありました（v0.4.0で担当を担当continuo の欄で持つようになり、その節は無くなりました。いまの付け替え方は FAQ の「担当を別の continuo へ移したい（引き継ぎ）」）。
 
 ### `tracker.automated_state_rewrite` は、人間が動かしたときも戻すようになりました
 
@@ -3919,7 +3933,7 @@ cd ~/continuo-work && continuo doctor
   逆に、その PC の `gh` の持ち主を担当者にしておくと、その PC が着手します
   （チームで持ち場を決める使い方です。[docs/FAQ.md](FAQ.md) の「チームで、issue ごとに担当の PC を決めたい」）
   （v0.1.11 からは、**着手されなくなったこと**を WARN で知らせます。それより前の版では**ログに INFO が1行出るだけ**です。
-  詳しくは [docs/FAQ.md](FAQ.md) の「人間が担当者（assignee）を付けた issue が、着手されない・止まる」を見てください。v0.3.4 の次の版からは、assignee は着手に関係しません）
+  詳しくは [docs/FAQ.md](FAQ.md) の「人間が担当者（assignee）を付けた issue が、着手されない・止まる」を見てください。v0.4.0からは、assignee は着手に関係しません）
 
 ### 足し方
 
