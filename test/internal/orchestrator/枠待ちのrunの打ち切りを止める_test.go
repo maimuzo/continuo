@@ -135,7 +135,7 @@ func Test_枠待ちのrunの打ち切りを止める_P009_担当が移ってい�
 	}, 300, "CONTINUO_TEST_OAUTH_TOKEN_W7", withAfterRunMarker, adoptedWithWorktree(worktree))
 
 	// **待っているあいだに、別の機械が担当を取っていった。**
-	// **`testGHLogin` とは違うアカウントにする。**同じにすると「担当は自分のまま」になる。
+	// **自分の選択肢ではない、別の continuo の選択肢にする。**自分の選択肢にすると「担当は自分のまま」になる。
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 
 	waitForRelease(t, fx, clock, issue.Identifier)

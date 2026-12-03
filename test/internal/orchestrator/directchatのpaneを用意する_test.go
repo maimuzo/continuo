@@ -592,7 +592,7 @@ func Test_directchatのpaneを用意する_P017_担当者が1人で他人の候�
 // 成功条件: 門に当たったことがログに出て、印を付けず、`agent.start` も投げず、Status も動かさないこと。
 func Test_directchatのpaneを用意する_P018_担当continuoを読めない巡回では候補に何もしない(t *testing.T) {
 	fx := newDirectChatFixture(t, nil)
-	fx.AllowLog("担当continuo")
+	fx.AllowLog("担当continuo の値を読めませんでした", "担当continuo の欄の自分の選択肢を確かめられませんでした")
 	issue := sampleIssue(304, humanState)
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)

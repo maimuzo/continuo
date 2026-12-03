@@ -172,7 +172,7 @@ func TestClosedRecord_閉じ損ねたpaneをやり直しで閉じたら記録を
 func TestClosedRecord_担当が移って止めたときは書かない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは、turn の終わりごとに担当continuo の欄を読み直して行う（verifyHandoff）。
 		},
 	})
 	fx.AllowLog("担当が移ったので")
@@ -192,8 +192,8 @@ func TestClosedRecord_担当が移って止めたときは書かない(t *testin
 		return fx.Herdr.CountMethod(herdr.MethodAgentPrompt) >= 1
 	})
 	// **turn が終わる前に、別の continuo が担当を取り上げた状態にする。**
-	// **巡回を1回回して、値の写しを読み直させる。**turn の終わりの確かめは巡回の写しを使うので、
-	// 着手した巡回のうちに終わると、入札の前の写し（空）で判定することになる。
+	// **巡回を1回回して、巡回の段でも担当continuo の値を読ませる**（実際には、移ったことに巡回と turn の終わりの
+	// どちらが先に気づくかは決まっていない）。turn の終わりの確かめ（verifyHandoff）は巡回の写しを使わずに読み直す。
 	fx.Tracker.SetAssigneeValueByName("PVTI_item352", testOtherOption)
 	fx.Orc.Tick(context.Background())
 	fx.Orc.OnHook(stopEvent("session-1", path, "p1"))

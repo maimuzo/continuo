@@ -122,14 +122,27 @@ func (m *Manager) classifyElsewhere(path, clone, branch string) ElsewhereCheckou
 		c.Kind = ElsewhereClone
 		return c
 	}
+	if owner := m.otherInstanceULID(path); owner != "" {
+		c.Kind = ElsewhereOtherInstance
+		c.OwnerULID = owner
+	}
+	return c
+}
+
+// otherInstanceULID は、path が `<workspace.root>/<別の continuo の ULID>/` の下にあれば、その ULID を返す。
+//
+// **パスだけで決める**（classifyElsewhere と repoworkspace.go の引き継ぎが使う）。
+//
+// path: 調べるパス。
+// 戻り値: 別の continuo の ULID。自分の段・段の外・ULID の形でない段なら空文字。
+func (m *Manager) otherInstanceULID(path string) string {
 	rel, err := filepath.Rel(m.baseRoot, resolveOrClean(path))
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return c
+		return ""
 	}
 	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 	if instance.ValidULID(first) && first != m.ulid {
-		c.Kind = ElsewhereOtherInstance
-		c.OwnerULID = first
+		return first
 	}
-	return c
+	return ""
 }

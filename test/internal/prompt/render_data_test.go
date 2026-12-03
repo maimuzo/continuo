@@ -117,7 +117,7 @@ func TestRenderData_組み込みの文面を実際に展開できる(t *testing.
 		name      string
 		attempt   *int
 		rateLimit config.RateLimitConfig
-		socket    string
+		stateDir  string
 	}{
 		{"1回目", nil, config.RateLimitConfig{}, ""},
 		{"やり直し", func() *int { n := 2; return &n }(), config.RateLimitConfig{}, ""},
@@ -125,7 +125,7 @@ func TestRenderData_組み込みの文面を実際に展開できる(t *testing.
 		{"margin-status を書く機械", nil, config.RateLimitConfig{Source: "oauth_usage_api"}, "/work/.continuo_state"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			out, err := frag.Render(prompt.RenderData(issue, c.attempt, 3600000, c.rateLimit, c.socket))
+			out, err := frag.Render(prompt.RenderData(issue, c.attempt, 3600000, c.rateLimit, c.stateDir))
 			if err != nil {
 				t.Fatalf("変数展開に失敗しました: %v", err)
 			}
@@ -215,14 +215,14 @@ func indexOfTemplate(s string) int {
 // システムプロンプトの「どの段でも」の箱のマージンの1文が出ない**（issue #288。手順の節はスキル「reporting-progress」へ移った）。
 // **パスの中の単引用符は `'\\”` に置き換える。**その1文は単引用符で囲んだ `cat` で叩かせるためである。
 //
-// 与える情報: 3つの設定と socket のパス。
+// 与える情報: 3つの設定と `.continuo_state/` のパス。
 // 成功条件: 値と、システムプロンプトにマージンの1文（`cat '<パス>'; date +%s`）が出るかどうかが期待どおりであること。
 func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *testing.T) {
 	frag := prompt.Build("", "/dev/null/WORKFLOW.md")
 	for _, c := range []struct {
 		name      string
 		rateLimit config.RateLimitConfig
-		socket    string
+		stateDir  string
 		want      string
 		show      bool
 	}{
@@ -232,7 +232,7 @@ func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *te
 		{"単引用符を含むパス", config.RateLimitConfig{Source: "statusline"}, "/tmp/it's/.continuo_state", `/tmp/it'\''s/.continuo_state/margin-status`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, c.rateLimit, c.socket)
+			data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, c.rateLimit, c.stateDir)
 			if data["margin_status_path"] != c.want {
 				t.Errorf("margin_status_path = %#v（%#v を期待）", data["margin_status_path"], c.want)
 			}

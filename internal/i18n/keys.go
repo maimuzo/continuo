@@ -3067,6 +3067,8 @@ const (
 	KeyDoctorInstanceNotStarted Key = "doctor.instance.not_started"
 	// KeyDoctorInstanceUnreadable はdoctor が state.json を読めないときに添える（issue #369）。
 	KeyDoctorInstanceUnreadable Key = "doctor.instance.unreadable"
+	// KeyDoctorInstanceBlocked はdoctor が、常駐が起動を止める .continuo_state/ を見つけたときに出る（issue #369 実装レビュー2周目）。
+	KeyDoctorInstanceBlocked Key = "doctor.instance.blocked"
 	// KeySocketpathPrepareTooLong は socket のパスが長すぎるときに CONTINUO_RUNTIME_DIR を案内する（issue #369）。
 	KeySocketpathPrepareTooLong Key = "socketpath.prepare.too_long"
 	// KeyOrchestratorStateDirNotAbs は orchestrator に渡した .continuo_state/ のパスが絶対パスでないときに出る（issue #369）。
@@ -4269,6 +4271,7 @@ var allKeys = []Key{
 	KeyAbandonErrNotStarted,
 	KeyDoctorInstanceNotStarted,
 	KeyDoctorInstanceUnreadable,
+	KeyDoctorInstanceBlocked,
 	KeySocketpathPrepareTooLong,
 	KeyOrchestratorStateDirNotAbs,
 	KeyWorkspaceNewInstanceULIDInvalid,

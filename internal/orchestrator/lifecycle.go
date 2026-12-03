@@ -718,6 +718,11 @@ func (o *Orchestrator) finishRunClaimed(ctx context.Context, rs *runState, failu
 	o.waitForBackgroundTasks(ctx, rs)
 
 	if failureState != "" {
+		// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+		// 入口のあとの長い待ちのあいだに移っていたら、Status を書かずに手を離す。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, failureState, o.protectedStates())
 		if err != nil {
 			o.logger.Warn("Status を落とせません",
@@ -732,6 +737,12 @@ func (o *Orchestrator) finishRunClaimed(ctx context.Context, rs *runState, failu
 	}
 
 	if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
+		return
+	}
+	// **after_run の直前にも、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	// 移っていたら after_run（利用者の `git push`）を走らせずに手を離す。成果を書かせられなかった道で
+	// 担当が移っていたとき（foreignOwnedForFailure が印を付けた）も、ここで止まる。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	o.runAfterRun(ctx, rs)
@@ -813,6 +824,11 @@ func (o *Orchestrator) failRun(ctx context.Context, rs *runState, reason string)
 	if o.abortTerminalForHuman(ctx, rs, reason) {
 		return
 	}
+	// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	// 入口のあとの長い待ちのあいだに移っていたら、Status を書かずに手を離す。
+	if o.divertIfHandedOff(ctx, rs) {
+		return
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 	if err != nil {
 		o.logger.Warn("Status を落とせません",
@@ -829,6 +845,10 @@ func (o *Orchestrator) failRun(ctx context.Context, rs *runState, reason string)
 	}
 	o.postHandoffComment(ctx, rs, reason, newStatusMove(moved, o.cfg.Tracker.FailureState))
 	if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
+		return
+	}
+	// **after_run の直前にも、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	o.runAfterRun(ctx, rs)
@@ -908,6 +928,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		// 先に ensureAgentComment を呼ぶと、その中の failCommentRecovery が
 		// 「作業を終えたと表明したのに何も書き残さなかった」という別の文面で枠を使い切り、
 		// **stall で打ち切ったという本当の理由が issue に1文字も残らない。**
+		// **Status を書く直前に、担当が他の continuo へ移っていないかを読み直す**（issue #369 実装レビュー2周目）。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		moved, err := o.tracker.UpdateStatus(ctx, rs.IssueID, o.cfg.Tracker.FailureState, o.protectedStates())
 		if err != nil {
 			o.logger.Warn("Status を落とせません", "identifier", snap.Identifier, "error", err)
@@ -923,6 +947,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		if o.ensureAgentComment(ctx, rs) || o.abortTerminalForHuman(ctx, rs, reason) {
 			return
 		}
+		// **after_run の直前にも読み直す**（finishRunClaimed と同じ理由）。
+		if o.divertIfHandedOff(ctx, rs) {
+			return
+		}
 		o.runAfterRun(ctx, rs)
 		o.stopWorker(ctx, rs, closedRecordWrite)
 		if o.abortTerminalForHuman(ctx, rs, reason) {
@@ -932,6 +960,10 @@ func (o *Orchestrator) abandonRunClaimed(ctx context.Context, rs *runState, reas
 		return
 	}
 
+	// **after_run の直前に読み直す**（finishRunClaimed と同じ理由）。移っていれば、リトライも積まずに手を離す。
+	if o.divertIfHandedOff(ctx, rs) {
+		return
+	}
 	o.runAfterRun(ctx, rs)
 	// **リトライが残る枝は `ensureAgentComment` も `release` も通らない**（設計 3-83f）。
 	// **`after_run` のあと、`addRetry` の直前に見る。**当たったら、バックオフへ入れずに
@@ -994,7 +1026,8 @@ func (o *Orchestrator) stopAndReleaseAsync(ctx context.Context, rs *runState) {
 		//
 		// **期限は付ける。**herdr が応答しないときに、停止が永久に返らなくなるのを防ぐ。
 		// **引き継ぎの印が付いた run は、after_run を走らせずに手を離す**（issue #369）。
-		if o.divertForHandoff(ctx, rs) {
+		// **印が無くても、after_run の直前に担当continuo を読み直す**（実装レビュー2周目。finishRunClaimed と同じ理由）。
+		if o.divertIfHandedOff(ctx, rs) {
 			return
 		}
 		cleanupCtx, cancel := context.WithTimeout(

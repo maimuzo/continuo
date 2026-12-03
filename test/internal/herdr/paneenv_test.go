@@ -304,7 +304,7 @@ func TestPaneEnvの既定値はagent_pane_busyのやり直しと同じ(t *testin
 
 // 目的: 送る1行を本物のシェル（sh・bash・zsh・dash のうち手元に在るもの）に実行させ、印の行がそのまま出ることを確認する。
 // **送った文字そのもの（コマンドの行）には印の行が現れない**ことも確かめる（現れると、実行しなくても一致してしまう）。
-// 与える情報: 空白と `:` と英字を含むパス（zsh の `$VAR:` の修飾子に当たらないこと）。
+// 与える情報: 空白と `:` と英字を含むパス（zsh の `$VAR:` の修飾子に当たらないこと）。手元の設定ファイルを読ませない空の環境。
 // 成功条件: どのシェルでも標準出力が印の行と改行だけで、送った行に印の行が含まれないこと。
 func TestPaneEnvExportLine_本物のシェルで印の行が出る(t *testing.T) {
 	const dir = "/tmp/claude config:h/acct-b"
@@ -323,6 +323,10 @@ func TestPaneEnvExportLine_本物のシェルで印の行が出る(t *testing.T)
 		ran++
 		cmd := exec.Command(path)
 		cmd.Stdin = strings.NewReader(line)
+		// **手元の設定ファイルを読ませない。**環境を空にし、HOME と ZDOTDIR を空のディレクトリへ向け、
+		// BASH_ENV を渡さない（利用者の .zshenv などが何かを出すと、印の行と比べる結果が手元しだいになる）。
+		home := t.TempDir()
+		cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "PATH=/usr/bin:/bin"}
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("%s が1行を実行できない: %v", sh, err)

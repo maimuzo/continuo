@@ -588,14 +588,15 @@ func Test_issueの担当を入札で決める_P038_案内は3巡回目に1回だ
 //
 // 目的: **担当者が2人以上という状態は、担当continuo の欄（単一選択）には無い**（issue #369）。
 // 代わりに、continuo の選択肢でない値（人間が足した選択肢）は、どの continuo の担当でもないので触らず WARN を出す。
-// **GitHub の担当者（assignee）が何人付いていても、判定には効かない。**
-// 与える情報: 担当continuo が continuo の選択肢でなく、GitHub の担当者が2人いる issue。
+// **GitHub の担当者（assignee）は判定に使わない**（continuo は読みも書きもせず、tracker.Issue にも担当者を持たせない。
+// だからこの検査は担当者を付けた issue を作れない。担当者の付け外しで判定が変わらないことは、実機の確認で見る）。
+// 与える情報: 担当continuo が continuo の選択肢でない issue。
 // 成功条件: 持ち回りのコメントが1件も増えず、担当continuo が変わらないこと。
 func Test_issueの担当を入札で決める_P043_担当者が2人以上なら触らない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	fx.AllowLog(foreignValueLog)
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", testGHLogin, rivalLogin))
+	fx.Tracker.AddIssue(assignedIssue(188, "In Progress"))
 	fx.Tracker.SetAssigneeValueByName("PVTI_item188", humanOption)
 
 	fx.Orc.Tick(context.Background())

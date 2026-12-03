@@ -155,7 +155,7 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 | 順 | 何をするか | なぜ |
 | --- | --- | --- |
 | 1 | **走っている run を全部終わらせる**（`In Review` か `Blocked` へ落ちるのを待つか、次の段の `continuo abandon` で片付ける） | 前の版の run は新しい版で引き取れない |
-| 2 | **前の版の `continuo abandon` で、前の版の worktree を片付ける**（`continuo abandon <issue の URL> <WORKFLOW.md のディレクトリ>`。push していない変更があれば、先にその pane で push させる） | 前の版の worktree（`<workspace.root>/<host>/…`）が残ると、同じ branch が出ているので、新しい版はその issue の着手を見送り続ける。上げたあとは前の版の実行ファイルが残らない |
+| 2 | **前の版の `continuo abandon` で、前の版の worktree を片付ける**（`continuo abandon <issue の URL> <WORKFLOW.md のディレクトリ>`。push していない変更があれば、先にその pane で push させる。**前の版で `--id` を付けて起動していたなら、前の版の `continuo abandon` にも同じ `--id` を付ける**。付けないと、前の版の abandon は別のロックを見て、その continuo が止まっていると読む） | 前の版の worktree（`<workspace.root>/<host>/…`）が残ると、同じ branch が出ているので、新しい版はその issue の着手を見送り続ける。上げたあとは前の版の実行ファイルが残らない |
 | 3 | **前の版の continuo を止める** | ロックの場所（`~/.continuo/continuo.lock` → `.continuo_state/continuo.lock`）と socket の場所が変わるので、**前の版と新しい版は互いを止めない。**同じ機械で両方が動くと、同じ issue に両方が着手しうる |
 | 4 | **`WORKFLOW.md` と `WORKFLOW.local.md` から、無くなったキーの行を消す** | 書いてあると起動を止める |
 | 5 | **新しい版を入れて、起動する** | |
@@ -208,7 +208,7 @@ grep -n -E 'recheck_interval_ms|on_assignee_gate|hook_bridge|listen:' ~/continuo
 | 担当continuo の欄の値 | どうなるか |
 | --- | --- |
 | **自分の選択肢** | 自分の担当（他の continuo の hold が生きていれば、それが外れるまで待つ） |
-| **他の continuo の選択肢** | 触らない。走っている run があれば、turn の終わりで commit と push を頼んでから止まる（引き継ぎ） |
+| **他の continuo の選択肢** | 触らない。走っている run があれば、turn の終わりで止まる（引き継ぎ）。**いちばん新しい hold が自分のものなら、commit と push を頼んでから止まる。期限切れで外されたあとなら、push を頼まずに手を離す**（新しい担当が既に始めているため） |
 | **空** | 生きた hold があれば、その持ち主の担当。無ければ入札で決める |
 | **continuo の選択肢ではない値**（人間が画面で足した選択肢など。名前の末尾が ULID の形でないもの） | 触らない（新しく着手もしない）。走っている run はそのまま続き、エージェントもいまの担当のまま進む |
 

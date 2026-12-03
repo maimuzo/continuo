@@ -166,7 +166,8 @@ func TestUncleanable_一時的に分からないときは待つ(t *testing.T) {
 	issue, _ = leftoverOrphan(t, fx, 188)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	fx.Tracker.SetAssigneeReadError(errors.New("取れない"))
-	fx.AllowLog("担当continuo")
+	fx.AllowLog("担当continuo の値を読めませんでした", "担当continuo の欄の自分の選択肢を確かめられませんでした",
+		"run の無い worktree の担当continuo を読めないので")
 	tickTimes(fx, 4)
 	if fx.Tracker.CountCall("PostComment") != 0 || fx.Tracker.StateOf(issue.ID) != "Done" {
 		t.Errorf("担当continuo を読めないのに書いている: %q", fx.Tracker.StateOf(issue.ID))

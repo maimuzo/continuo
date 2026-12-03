@@ -305,14 +305,33 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		if err := os.MkdirAll(filepath.Dir(loc.Path), rootDirPerm); err != nil {
 			return nil, i18n.Errorf(i18n.KeyWorkspacePrepareParentDirCreateFailed, filepath.Dir(loc.Path), err)
 		}
-		// **worktree を作る前に控える。**作ったあとに控えると、その間で落ちたとき、この continuo が作った branch が
-		// 控えに無いまま残り、孤児の掃除にも `continuo abandon` にも消されない。先に控えて作れなかったときは、
-		// 控えにだけ在る branch になるが、実在しない branch は掃除が見ないので害は無い（作れた branch は掃除が消してよい）。
-		m.recordPreparedBranch(repoPath, loc.Branch.String())
+		// **branch を新しく作る道だけ、worktree を作る前に控える。**作ったあとに控えると、その間で落ちたとき、
+		// この continuo が作った branch が控えに無いまま残り、孤児の掃除にも `continuo abandon` にも消されない。
+		// **既に在る branch（別の continuo が作った・前の担当が push した branch を引き継ぐ）は、作れてから控える**
+		// （issue #369 実装レビュー2周目）。先に控えて add が失敗すると、他人の branch が控えに入り、孤児の掃除で消えうる。
+		// 在るかを確かめられないときも、在るものとして扱う（他人の branch を控えに入れない側）。
+		branchIsNew := false
+		if exists, err := gitBranchExists(ctx, repoPath, loc.Branch); err == nil && !exists {
+			branchIsNew = true
+			m.recordPreparedBranch(repoPath, loc.Branch.String())
+		}
 		if err := gitWorktreeAdd(ctx, repoPath, loc.Path, loc.Branch, base, m.brokenRefPolicy()); err != nil {
+			// **この呼び出しで新しく作るはずだった branch が実在しなければ、控えから外す**（作れなかった）。
+			// 作られて残っている（孤児を消せなかった）なら、自分が作った branch なので控えたままにする。
+			if branchIsNew {
+				if still, xerr := gitBranchExists(ctx, repoPath, loc.Branch); xerr == nil && !still {
+					if ferr := m.ForgetBranch(repoPath, loc.Branch.String()); ferr != nil {
+						m.logger.Warn("作れなかった branch を控え（branches.json）から外せませんでした",
+							"repo", repoPath, "branch", loc.Branch.String(), "error", ferr)
+					}
+				}
+			}
 			return nil, err
 		}
 		result.Created = true
+		if !branchIsNew {
+			m.recordPreparedBranch(repoPath, loc.Branch.String())
+		}
 	}
 
 	if !result.Created {

@@ -18,13 +18,15 @@ import (
 // 同じ機械の2つの continuo は ghq の clone を共有するので、片方の statusline取得の workspace が
 // その clone で開いている間に、もう片方が `worktree.open` を叩くと、その workspace が issue の親にされる（issue #284）。
 //
-// **取り方は3つである。**
+// **取り方は4つである。**
 //
 //	statusline取得       `workspace.create` の前に待たずに取る（LOCK_EX|LOCK_NB）。取れなければその回は見送る。
 //	                     取れたら workspace を閉じる（CloseStatuslineWorkspace）まで持つ
 //	`worktree.open` の前 loop の外の呼び出し側の goroutine で、待たずに取るのを短い間隔で試し直す。
 //	                     ctx が切れたら諦める。開き終えたらすぐ放す
 //	巡回の中の片付け     待たずに1度だけ取る。取れなければ ErrCloneBusy（後の巡回へ回す）
+//	リポジトリの親 workspace を閉じる（repoworkspace.go の closeRepoWorkspace）
+//	                     待たずに1度だけ取る。取れなければ閉じずに見送る（親 workspace は残る）
 //
 // **待ちの LOCK_EX は使わない。**flock(2) の待ちは ctx を見ないので、諦めたあとにロックを取ったまま漏れる。
 //

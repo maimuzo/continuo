@@ -242,12 +242,8 @@ func (p Paths) EnsureStateDir() error {
 			return i18n.Errorf(i18n.KeyInstanceStateDirFailed, p.stateDir, err)
 		}
 	case errors.Is(err, fs.ErrExist):
-		info, lerr := os.Lstat(p.stateDir)
-		if lerr != nil {
-			return i18n.Errorf(i18n.KeyInstanceStateDirFailed, p.stateDir, lerr)
-		}
-		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-			return i18n.Errorf(i18n.KeyInstanceStateDirNotADirectory, p.stateDir)
+		if err := p.CheckStateDir(); err != nil {
+			return err
 		}
 	default:
 		return i18n.Errorf(i18n.KeyInstanceStateDirFailed, p.stateDir, err)
@@ -259,6 +255,27 @@ func (p Paths) EnsureStateDir() error {
 		}
 	} else if err != nil {
 		return i18n.Errorf(i18n.KeyInstanceStateDirFailed, gi, err)
+	}
+	return nil
+}
+
+// CheckStateDir は、既に在る `.continuo_state/` が使えるか（symlink でもファイルでもないディレクトリか）を
+// 読むだけで確かめる（EnsureStateDir と同じ検査。何も作らない。`continuo doctor` も使う）。
+//
+// 戻り値: 無ければ nil（まだ起動していない）。symlink・ディレクトリでないもの・調べられないときのエラー。
+func (p Paths) CheckStateDir() error {
+	if p.stateDir == "" {
+		return i18n.Errorf(i18n.KeyInstancePathsUnresolved)
+	}
+	info, err := os.Lstat(p.stateDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return i18n.Errorf(i18n.KeyInstanceStateDirFailed, p.stateDir, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+		return i18n.Errorf(i18n.KeyInstanceStateDirNotADirectory, p.stateDir)
 	}
 	return nil
 }
@@ -331,28 +348,46 @@ func LoadOrCreateState(p Paths, workspaceRoot, identityFile string) (State, erro
 	if err != nil {
 		return State{}, err
 	}
-	if err := CheckCopied(p, st); err != nil {
+	if err := CheckStart(p, st, workspaceRoot, identityFile); err != nil {
 		return State{}, err
 	}
 	if sameDir(st.StateDir, p.stateDir) {
 		return st, nil
 	}
-	// 3: 移しただけ。
-	has, err := HasWorktrees(workspaceRoot, st.ContinuoID, identityFile)
-	if err != nil {
-		return State{}, err
-	}
-	if has {
-		return State{}, &MovedWithWorktreesError{
-			From: st.StateDir, Here: p.stateDir,
-			WorktreeRoot: WorktreeRootFor(workspaceRoot, st.ContinuoID),
-		}
-	}
+	// 3: 移しただけで、worktree は残っていない。記録をいまの場所へ書き直す。
 	st.StateDir = p.stateDir
 	if err := writeState(p, st); err != nil {
 		return State{}, err
 	}
 	return st, nil
+}
+
+// CheckStart は、常駐の起動が通す照合（LoadOrCreateState の 1〜3）を、読むだけで行う
+// （記録の書き直しはしない。`continuo doctor` も使う）。
+//
+// p: いまの Paths。
+// st: いまの場所の state.json の中身。
+// workspaceRoot: 設定の `workspace.root`（展開済みの絶対パス）。
+// identityFile: 設定の `workspace.identity_file`。
+// 戻り値: 常駐が起動を止めるときのエラー（*CopiedError・*MovedWithWorktreesError・読めないとき）。通るなら nil。
+func CheckStart(p Paths, st State, workspaceRoot, identityFile string) error {
+	if err := CheckCopied(p, st); err != nil {
+		return err
+	}
+	if sameDir(st.StateDir, p.stateDir) {
+		return nil
+	}
+	has, err := HasWorktrees(workspaceRoot, st.ContinuoID, identityFile)
+	if err != nil {
+		return err
+	}
+	if has {
+		return &MovedWithWorktreesError{
+			From: st.StateDir, Here: p.stateDir,
+			WorktreeRoot: WorktreeRootFor(workspaceRoot, st.ContinuoID),
+		}
+	}
+	return nil
 }
 
 // CheckCopied は照合の (2)（写したもの）だけを行う（`continuo abandon` も使う）。

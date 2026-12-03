@@ -2094,5 +2094,8 @@ func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue
 			"（巡回ごとに書き直します。書けるまで、新しい担当は idle_timeout のあいだ待たされます）",
 			"identifier", issue.Identifier, "error", err)
 		o.notePendingReleased(issue, nodeID, branch, handoff.ReleaseReasonHoldWithdrawn)
+		return
 	}
+	// **書いたことを控える**（releaseOwnValue と同じ。issue #369 実装レビュー2周目）。
+	o.noteReleasedWritten(issue.ID, hold.HoldURL)
 }

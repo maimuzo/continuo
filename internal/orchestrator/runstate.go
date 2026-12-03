@@ -344,7 +344,7 @@ type runState struct {
 	//
 	// **`ClearAssigneeValue` が落ち続ける run は、毎巡回2行の `Warn` を出す**（合計240行）。
 	// **この札が消すのは、そのうち1行ぶん**（120行）**である。**
-	// **もう1行**（`removeOwnAssignee` の側）**は既存のログなので、札を付けていない。**
+	// **もう1行**（`releaseOwnValue` の側。欄を空にできなかった `Warn`）**は既存のログなので、札を付けていない。**
 	quotaReleaseFailedWarned bool
 	// QuotaProbeSeen は、上の連番を1度でも読んだかを表す。
 	//
@@ -1596,7 +1596,7 @@ func (rs *runState) notePaneUnreadable() bool {
 //
 // **`ClearAssigneeValue` が落ち続ける run は、毎巡回2行の `Warn` を出す**
 // （既定の30秒間隔で1時間に240行）。**この札が消すのは、そのうち120行である。**
-// **もう1行**（`removeOwnAssignee` の側）**は `origin/main` から在る既存のログなので、
+// **もう1行**（`releaseOwnValue` の側。欄を空にできなかった `Warn`）**は既存のログなので、
 // 枠の話のために触らない。**
 //
 // 戻り値: この attempt で初めてなら true。

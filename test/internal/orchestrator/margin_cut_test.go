@@ -72,7 +72,7 @@ func TestMarginCut_着手の前に5時間の期間を切っていればBlocked�
 		{"kind": "session", "percent": 93, "resets_at": resets, "severity": "normal"},
 		{"kind": "weekly_all", "percent": 20, "resets_at": time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
 	}, nil)
-	issue := assignedIssue(301, "Ready", testGHLogin)
+	issue := assignedIssue(301, "Ready")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
@@ -109,7 +109,7 @@ func TestMarginCut_着手の前に上限を超えていても動けるなら着�
 		{"kind": "session", "percent": 20, "resets_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
 		{"kind": "weekly_all", "percent": 93, "resets_at": time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
 	}, nil)
-	issue := assignedIssue(302, "Ready", testGHLogin)
+	issue := assignedIssue(302, "Ready")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
@@ -135,7 +135,7 @@ func TestMarginCut_着手の前に上限を超えて動けなければrunを始�
 		{"kind": "session", "percent": 20, "resets_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
 		{"kind": "weekly_all", "percent": 100, "resets_at": time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
 	}, nil)
-	issue := assignedIssue(303, "Ready", testGHLogin)
+	issue := assignedIssue(303, "Ready")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
@@ -320,7 +320,7 @@ func TestMarginCut_1週間の期間で上限を超えたら切り上げてから
 				"state_change_seq": 7},
 		}, nil
 	})
-	issue := assignedIssue(189, "Ready", testGHLogin)
+	issue := assignedIssue(189, "Ready")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
@@ -428,7 +428,7 @@ func TestMarginCut_最初のturnで切っていたら指示書の最後に切り
 	})
 	fx.AllowLog("rate_limit.refresh_interval_ms が polling.interval_ms 以下")
 	prompts := recordPrompts(fx)
-	fx.Tracker.AddIssue(assignedIssue(190, "Ready", testGHLogin))
+	fx.Tracker.AddIssue(assignedIssue(190, "Ready"))
 	fx.Tracker.SetAssigneeValueByName("PVTI_item190", testSelfOption)
 
 	fx.Orc.Tick(context.Background())
@@ -560,7 +560,7 @@ func awaitScenario(t *testing.T, number int) (*fixture, func() []string, func(in
 	fx.AllowLog("rate_limit.refresh_interval_ms が polling.interval_ms 以下")
 	// **画面の連番（`state_change_seq`）は返さない**（既定の偽の herdr のまま）。連番が 0 だと、巡回の手放しは
 	// 止まったと見なさないので、担当を外さない（`noteQuotaProbe`）。
-	issue := assignedIssue(number, "Ready", testGHLogin)
+	issue := assignedIssue(number, "Ready")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	node := fmt.Sprintf("I_node%d", number)
@@ -730,7 +730,7 @@ func TestMarginCut_表でマージンが下がる日があるときだけ早く�
 				cfg.RateLimit.WeeklyWaitLimitMinutes = 0
 				cfg.Tracker.Provider.Handoff.WeeklyMarginPercentByDaysUntilReset = c.table
 			})
-			issue := assignedIssue(331, "Ready", testGHLogin)
+			issue := assignedIssue(331, "Ready")
 			fx.Tracker.AddIssue(issue)
 			fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 

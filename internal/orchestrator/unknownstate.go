@@ -594,7 +594,8 @@ func (o *Orchestrator) stopForUnknownStateAsync(ctx context.Context, rs *runStat
 	go func() {
 		defer o.wg.Done()
 		// **引き継ぎの印が付いた run は、通知も after_run も書かずに手を離す**（issue #369）。
-		if o.divertForHandoff(ctx, rs) {
+		// **印が無くても、通知と after_run の直前に担当continuo を読み直す**（実装レビュー2周目。finishRunClaimed と同じ理由）。
+		if o.divertIfHandedOff(ctx, rs) {
 			return
 		}
 		// **後片付けは「止めろ」と言われても最後までやる**（stopAndReleaseAsync と同じ判断）。
@@ -639,7 +640,8 @@ func (o *Orchestrator) finishRunUnknownState(ctx context.Context, rs *runState, 
 		return
 	}
 	// **引き継ぎの印が付いた run は、引き渡しの通知を書かずに手を離す**（issue #369）。
-	if o.divertForHandoff(ctx, rs) {
+	// **印が無くても、通知の直前に担当continuo を読み直す**（実装レビュー2周目。finishRunClaimed と同じ理由）。
+	if o.divertIfHandedOff(ctx, rs) {
 		return
 	}
 	reason := o.unknownStateReason(rs, state)

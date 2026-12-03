@@ -1526,6 +1526,7 @@ func Test_着手を取り消す_P032_番号を書き換えた身元ファイル�
 // 与える情報: issue 188 の worktree と、選択肢に無い `--to Dnoe`。
 // 成功条件: 終了コードが 1、worktree が残っている、branch も残っている、
 // herdr へ worktree.remove を送っていない、カンバンへの書き込みが0件であること。
+// 止まった理由に「カンバンの選択肢に無い」と、渡した名前が出ていること。
 func Test_着手を取り消す_P022_toがカンバンの選択肢に無ければ消す前に止まる(t *testing.T) {
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 188)
@@ -1533,6 +1534,9 @@ func Test_着手を取り消す_P022_toがカンバンの選択肢に無けれ�
 	code := fx.Run(t, 188, func(opts *abandon.Options) { opts.ToState = "Dnoe" })
 
 	assertExit(t, fx, code, abandon.ExitStopped)
+	// **止まった理由が「カンバンに無い Status」であることを確かめる**（別の理由で止まっても通らないように）。
+	assertContains(t, fx, i18n.T(i18n.KeyAbandonErrUnknownState, ""))
+	assertContains(t, fx, "Dnoe")
 	assertWorktreeExists(t, fx, prepared.Path)
 	assertNoRemoval(t, fx)
 	if !branchExists(t, fx, prepared.Branch.String()) {
@@ -1937,6 +1941,7 @@ func Test_着手を取り消す_P028_残ったbranchを消せなかった理由�
 // 移した先には push していない成果が載っており、登録を落とすと `git branch -D` が通る。
 // 与える情報: 着手で作った worktree を置き場所の外へ移した状態と `--force`。
 // 成功条件: 終了コードが 1、branch が残っている、移した先の成果も残っていること。
+// 消さなかった理由（その branch がまだ worktree に登録されている）と、その branch の名前が出ていること。
 func Test_着手を取り消す_P028_移されたworktreeのbranchを消さない(t *testing.T) {
 	fx := newFixture(t)
 	prepared := fx.Prepare(t, 999)
@@ -1952,6 +1957,9 @@ func Test_着手を取り消す_P028_移されたworktreeのbranchを消さな�
 	code := fx.Run(t, 999, func(opts *abandon.Options) { opts.Force = true })
 
 	assertExit(t, fx, code, abandon.ExitStopped)
+	// **消さなかった理由（その branch が別の場所の worktree に出ていて、git が消さなかった）が出ていることを確かめる。**
+	assertContains(t, fx, prepared.Branch.String())
+	assertContains(t, fx, "worktree prune")
 	if !branchExists(t, fx, prepared.Branch.String()) {
 		t.Fatalf("移しただけの worktree の branch %s を消してしまった", prepared.Branch.String())
 	}
@@ -2214,7 +2222,7 @@ func Test_着手を取り消す_P031_まだ起動していなければ作らず�
 // **写した側で片付けると、本物が動かしている同じ ULID の worktree を消しうる。**
 //
 // 与える情報: 別のディレクトリで作った state.json を、この起動したディレクトリへ写したもの。
-// 成功条件: 終了コードが ExitStopped で、worktree の削除を送っていないこと。
+// 成功条件: 終了コードが ExitStopped で、worktree の削除を送っていないこと。止まった理由が写しの検出の文面であること。
 func Test_着手を取り消す_P031_写したcontinuo_stateなら止まる(t *testing.T) {
 	fx := newFixture(t)
 	abandonHome(t)
@@ -2250,6 +2258,8 @@ func Test_着手を取り消す_P031_写したcontinuo_stateなら止まる(t *t
 	code := fx.Run(t, 999, func(opts *abandon.Options) { opts.Deps.LockPath = "" })
 
 	assertExit(t, fx, code, abandon.ExitStopped)
+	// **止まった理由が写しの検出（照合の (2)）であることを確かめる**（ロックや設定の誤りで止まっても通らないように）。
+	assertContains(t, fx, i18n.T(i18n.KeyInstanceCopied, here.StateDir(), orig.StateDir()))
 	assertNoRemoval(t, fx)
 }
 

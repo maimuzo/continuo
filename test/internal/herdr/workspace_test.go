@@ -248,11 +248,6 @@ func TestWorkspaceCreate_cwdとlabelとfocusを送りroot_paneのIDを読む(t *
 	assertSchemaKeys(t, params, herdr.MethodWorkspaceCreate, workspaceCreateSchemaKeys)
 }
 
-// 目的: statusline取得の workspace に貼る label が、閉じ残しの片付けで照合する値と同じ
-// 固定の文字列であることを確認する（issue #284。label が変わると、前の版が残した
-// 閉じ残しを「別の workspace」と見なして閉じずに一覧から外してしまう）。
-// 与える情報: なし。
-// 成功条件: herdr.StatuslineFetchLabel が "continuo statusline fetch" であること。
 // 目的: statusline取得の label に ULID を足す関数が、`continuo statusline fetch <ULID>` を返し、ULID が空なら
 // 固定の文字列のままにすることを確かめる（issue #369。閉じ残しの片付けが自分の label だけを見るため）。
 // 与える情報: ULID と空文字。
@@ -267,6 +262,11 @@ func TestStatuslineFetchLabelFor_ULIDを後ろに足す(t *testing.T) {
 	}
 }
 
+// 目的: statusline取得の workspace に貼る label が、閉じ残しの片付けで照合する値と同じ
+// 固定の文字列であることを確認する（issue #284。label が変わると、前の版が残した
+// 閉じ残しを「別の workspace」と見なして閉じずに一覧から外してしまう）。
+// 与える情報: なし。
+// 成功条件: herdr.StatuslineFetchLabel が "continuo statusline fetch" であること。
 func TestStatuslineFetchLabel_固定の文字列である(t *testing.T) {
 	if herdr.StatuslineFetchLabel != "continuo statusline fetch" {
 		t.Fatalf("StatuslineFetchLabel = %q, want %q", herdr.StatuslineFetchLabel, "continuo statusline fetch")

@@ -226,8 +226,9 @@ func Run(ctx context.Context, opts Options) Report {
 	//
 	// **ULID は起動したディレクトリの `.continuo_state/state.json` から読む**（issue #369。作らない）。
 	// まだ起動していなければ、このプロセスだけの仮の ULID で確かめ、作った段のディレクトリは検査のあとに消す。
-	inst, instNotes := openDoctorInstance(opts.ConfigPath, cfg)
-	report.add(checkRuntimeDir(inst, instNotes))
+	// **常駐が起動を止める状態（写した `.continuo_state/` など）なら、ここで ✗ を出す**（実装レビュー2周目）。
+	inst, instNotes, instBlocked := openDoctorInstance(opts.ConfigPath, cfg)
+	report.add(checkRuntimeDir(inst, instNotes, instBlocked))
 	// **Claude Code の設定ディレクトリに書けるかを、設定が読めていなくても確かめる。**
 	// Claude Code は SessionStart hook を走らせる前に `~/.claude/session-env/<session_id>/`
 	// を作り、continuo はその hook を必ず張る。**ここが書けないと issue は1件も始まらない**

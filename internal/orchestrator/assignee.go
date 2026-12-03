@@ -339,14 +339,16 @@ func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
 		if !v.Empty() {
 			continue
 		}
-		// **他の continuo が期限切れで外した item には書き戻さない**（issue #369。impl-brief の own-items の決まり）。
-		// 自分のいちばん新しい hold より後に、自分を `from` に持つ released があれば、控えから外す。
+		// **自分の担当が外れた item には書き戻さない**（issue #369。impl-brief の own-items の決まりと、実装レビュー2周目）。
+		// いちばん新しい hold が他の continuo のもの（期限切れで外したあと入札し直した・別の continuo が取った）か、
+		// 自分の hold に released が付いていれば、控えから外す。hold が1件も無いときだけ従来どおり書き戻す。
 		// 読めなければ書き戻さず、次の巡回で見直す（外されたのに書き戻すと、担当を奪い返すことになる）。
-		if released, known := o.releasedAfterOwnHold(ctx, v); !known {
+		if restore, known := o.mayRestoreOwnItem(ctx, v); !known {
 			continue
-		} else if released {
+		} else if !restore {
 			o.forgetOwnItem(v.ItemID)
-			o.logger.Info("自分の hold のあとに released が書かれているので、この item へは書き戻さず控えから外します",
+			o.logger.Info("いちばん新しい hold が自分のものでないか、自分の hold のあとに released が書かれているので、"+
+				"この item へは書き戻さず控えから外します",
 				"identifier", v.Identifier)
 			continue
 		}
@@ -358,12 +360,16 @@ func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
 	}
 }
 
-// releasedAfterOwnHold は、その item の issue で、自分のいちばん新しい hold より後に自分を `from` に持つ released が
-// あるかを読む（restoreOwnItems から呼ぶ）。
+// mayRestoreOwnItem は、値が空になった控えの item へ自分の値を書き戻してよいかを hold から読む（restoreOwnItems から呼ぶ）。
 //
-// 戻り値の1つ目: あれば true。
+//	hold が1件も無い                                         書き戻す（従来どおり）
+//	いちばん新しい hold が自分のもので、その後に released が無い  書き戻す（選択肢が消えて空になっただけ）
+//	いちばん新しい hold が他の continuo のもの                  書き戻さない（担当を奪う）
+//	自分の hold のあとに released がある                       書き戻さない（期限切れで外された・自分で手放した）
+//
+// 戻り値の1つ目: 書き戻してよいなら true。
 // 戻り値の2つ目: 読めたなら true（draft issue・コメントや立場を読めないときは偽）。
-func (o *Orchestrator) releasedAfterOwnHold(ctx context.Context, v tracker.AssigneeItemValue) (bool, bool) {
+func (o *Orchestrator) mayRestoreOwnItem(ctx context.Context, v tracker.AssigneeItemValue) (bool, bool) {
 	if v.IssueNodeID == "" {
 		return false, false
 	}
@@ -382,7 +388,7 @@ func (o *Orchestrator) releasedAfterOwnHold(ctx context.Context, v tracker.Assig
 	if !known {
 		return false, false
 	}
-	return hold.Found && hold.Hold.OwnerID == o.selfID() && hold.Released, true
+	return !hold.Found || hold.LatestOwnedBy(o.selfID()), true
 }
 
 // ownOptionID は自分の選択肢の ID を返す（まだ分からなければ空文字）。
@@ -768,7 +774,11 @@ func (o *Orchestrator) releaseOwnValue(ctx context.Context, issue tracker.Issue,
 			"次に拾う continuo は remote から作り直します。push していない commit は、この機械の worktree にだけ残ります）",
 			"identifier", issue.Identifier, "error", err)
 		o.notePendingReleased(issue, nodeID, branch, reason)
+		return true
 	}
+	// **書いたことを控える**（issue #369 実装レビュー2周目）。控えないと、次の巡回で run の無い worktree の道が
+	// 「自分の hold に released が付いた」を「取られた」と読み、2通目の released を書いて worktree を片付けうる。
+	o.noteReleasedWritten(issue.ID, "")
 	return true
 }
 
@@ -928,6 +938,10 @@ func (o *Orchestrator) noteBranchElsewhereWarn(issueID string) bool {
 //
 // **同じ巡回で2度数えない。**用意の門と巡回の段の両方から呼ばれうる。
 //
+// **続けて数える。**前に空を数えた巡回が1つ前の巡回でなければ（そのあいだに値を読めなかった・カードが
+// direct chat の外にいた・判定しなかった巡回がある）、1から数え直す（issue #369 実装レビュー2周目）。
+// 数え直さないと、離れた2回の空で failure_state へ落とす。
+//
 // issueID: project item の ID。
 // 戻り値: 続けて上限に達したら true。
 func (o *Orchestrator) noteDirectChatEmpty(issueID string) bool {
@@ -940,14 +954,21 @@ func (o *Orchestrator) noteDirectChatEmpty(issueID string) bool {
 		o.assignees.directChatEmpty = map[string]int{}
 		o.assignees.directChatEmptyTick = map[string]int{}
 	}
-	if last, ok := o.assignees.directChatEmptyTick[issueID]; !ok || last != tick {
+	last, ok := o.assignees.directChatEmptyTick[issueID]
+	switch {
+	case ok && last == tick:
+		// 同じ巡回で既に数えた。
+	case ok && last == tick-1:
 		o.assignees.directChatEmpty[issueID]++
+		o.assignees.directChatEmptyTick[issueID] = tick
+	default:
+		o.assignees.directChatEmpty[issueID] = 1
 		o.assignees.directChatEmptyTick[issueID] = tick
 	}
 	return o.assignees.directChatEmpty[issueID] >= directChatEmptyLimit
 }
 
-// clearDirectChatEmpty は、direct chat のカードの担当continuo が空ではなかったので数えを戻す。
+// clearDirectChatEmpty は、direct chat のカードの担当continuo が空ではなかった（か読めなかった）ので数えを戻す。
 func (o *Orchestrator) clearDirectChatEmpty(issueID string) {
 	o.assignees.mu.Lock()
 	defer o.assignees.mu.Unlock()

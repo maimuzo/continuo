@@ -683,7 +683,7 @@ func (fg *fakeGitHub) commentsPayload(vars map[string]any) map[string]any {
 	nodes := make([]any, 0, len(list))
 	for i := len(list) - 1; i >= 0; i-- {
 		nodes = append(nodes, map[string]any{
-			"id":        fmt.Sprintf("IC_%d", i),
+			"id":        fmt.Sprintf("IC_%d", i+1),
 			"url":       fmt.Sprintf("https://github.com/%s/hello-world/issues/1#issuecomment-%d", fg.Owner, i+1),
 			"body":      list[i].Body,
 			"createdAt": list[i].CreatedAt.UTC().Format(time.RFC3339Nano),
@@ -708,7 +708,7 @@ func (fg *fakeGitHub) relayCommentsPayload(vars map[string]any) map[string]any {
 	nodes := make([]any, 0, len(list))
 	for i := len(list) - 1; i >= 0; i-- {
 		nodes = append(nodes, map[string]any{
-			"id":                fmt.Sprintf("IC_%d", i),
+			"id":                fmt.Sprintf("IC_%d", i+1),
 			"url":               fmt.Sprintf("https://github.com/octocat/hello-world/issues/1#issuecomment-%d", i+1),
 			"body":              list[i].Body,
 			"createdAt":         list[i].CreatedAt.UTC().Format(time.RFC3339Nano),

@@ -59,9 +59,8 @@ func itoa(n int) string {
 //
 // number: issue 番号。
 // state: Status の値。
-// _: かつての担当者のログイン名（読まない）。
 // 戻り値: issue。
-func assignedIssue(number int, state string, _ ...string) tracker.Issue {
+func assignedIssue(number int, state string) tracker.Issue {
 	return sampleIssue(number, state)
 }
 

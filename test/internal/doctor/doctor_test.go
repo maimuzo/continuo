@@ -777,3 +777,63 @@ func TestDoctor_claudeの版を読めなければ注意だけ添える(t *testin
 		t.Errorf("版を読めなかったことの注意が出ていない: %+v", res)
 	}
 }
+
+// 目的: 起動が止まる `.continuo_state/` を、doctor が `✗` で知らせることを確かめる（issue #369 実装レビュー2周目）。
+//
+// **doctor が `✓` を出したのに起動が止まると、利用者は doctor を信じて起動し、そこで初めて止まる。**
+// 起動と同じ照合（写しの検出・置き場所の形）を doctor も通す。
+//
+// 与える情報: (a) 別のディレクトリで作った state.json を、WORKFLOW.md の隣の `.continuo_state/` へ写したもの。
+// (b) `.continuo_state` を別のディレクトリへのシンボリックリンクにしたもの。
+// 成功条件: どちらも `hook の置き場所` の行が `✗` で、説明に起動を止める旨が出ること。
+func TestDoctor_起動が止まるcontinuo_stateならばつを出す(t *testing.T) {
+	blocked := i18n.T(i18n.KeyDoctorInstanceBlocked, "")
+	t.Run("写した", func(t *testing.T) {
+		fx := newFixture(t)
+		other := t.TempDir()
+		orig, err := instance.PathsFor(other)
+		if err != nil {
+			t.Fatalf("PathsFor: %v", err)
+		}
+		if err := orig.EnsureStateDir(); err != nil {
+			t.Fatalf("EnsureStateDir: %v", err)
+		}
+		if _, err := instance.LoadOrCreateState(orig, filepath.Join(other, "wt"), ".continuo.json"); err != nil {
+			t.Fatalf("LoadOrCreateState: %v", err)
+		}
+		raw, err := os.ReadFile(orig.StatePath())
+		if err != nil {
+			t.Fatalf("state.json を読めません: %v", err)
+		}
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.WriteFile(here.StatePath(), raw, 0o600); err != nil {
+			t.Fatalf("state.json を写せません: %v", err)
+		}
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, blocked) {
+			t.Errorf("起動を止める旨が説明に無い: %q", res.Detail)
+		}
+	})
+	t.Run("シンボリックリンク", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.Symlink(t.TempDir(), here.StateDir()); err != nil {
+			t.Fatalf("シンボリックリンクを作れません: %v", err)
+		}
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, blocked) {
+			t.Errorf("起動を止める旨が説明に無い: %q", res.Detail)
+		}
+	})
+}

@@ -1168,6 +1168,7 @@
   "abandon.err_not_started": "このディレクトリ（%s）の continuo はまだ起動していません（片付けるものはありません）",
   "doctor.instance.not_started": "まだ起動していません（ULID はまだ決まっていません）。この検査は、この doctor だけの仮の ULID で確かめました",
   "doctor.instance.unreadable": ".continuo_state/state.json を読めません（%v）。この検査は、この doctor だけの仮の ULID で確かめました",
+  "doctor.instance.blocked": "このディレクトリの continuo は起動を止めます: %v",
   "socketpath.prepare.too_long": "%w。CONTINUO_RUNTIME_DIR に短いディレクトリ（例: /tmp/cr）を指定して起動し直してください",
   "orchestrator.new.state_dir_not_abs": ".continuo_state/ のパス %q が絶対パスではありません",
   "workspace.new.instance_ulid_invalid": "continuo の ULID %q が ULID の形ではありません（.continuo_state/state.json を確かめてください）",

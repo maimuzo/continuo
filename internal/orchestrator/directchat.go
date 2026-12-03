@@ -74,6 +74,8 @@ func (o *Orchestrator) judgeDirectChatAssignees(ctx context.Context, issue track
 // 戻り値: 表のどの行に当たったか。
 func (o *Orchestrator) judgeDirectChatValue(issueID string, value tracker.AssigneeItemValue, ok bool) assigneeVerdict {
 	if !ok {
+		// **読めなかった巡回で数えを戻す**（実装レビュー2周目）。続けて2回の空を、本当に続けて数える。
+		o.clearDirectChatEmpty(issueID)
 		return assigneeUnreadable
 	}
 	if value.Empty() {

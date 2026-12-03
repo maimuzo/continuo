@@ -396,7 +396,7 @@ type handOverTarget struct {
 //  3. 先端の短い hash を取る
 //  4. push 済みで手元に変更が無ければ worktree を片付ける（設定の require_* は見ず、`Inspect` で確かめる）
 //  5. released を書く（push していない変更が残れば、branch・hash・worktree を残したこと・abandon の案内）
-//  6. released.json に控え、branch の控えと own-items.json から外す
+//  6. released.json に控え、branch の控え（worktree を片付けたときだけ）と own-items.json から外す
 //
 // **Status は書かない。**
 //
@@ -479,8 +479,13 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 		holdURL = hold.HoldURL
 	}
 	o.noteReleasedWritten(itemID, holdURL)
-	if err := o.ws.ForgetBranch(clonePath, branch); err != nil {
-		o.logger.Warn("branch の控えから外せませんでした", "identifier", t.Issue.Identifier, "branch", branch, "error", err)
+	// **worktree を残したときは、branch を控えから外さない**（issue #369 実装レビュー2周目）。
+	// 残した worktree は、released が案内するとおり人間がこの continuo の `continuo abandon` で片付ける。
+	// 控えから外すと、abandon がその branch を「この continuo が作った branch ではない」と読んで消さない。
+	if r.Worktree != handoff.WorktreeKept {
+		if err := o.ws.ForgetBranch(clonePath, branch); err != nil {
+			o.logger.Warn("branch の控えから外せませんでした", "identifier", t.Issue.Identifier, "branch", branch, "error", err)
+		}
 	}
 	o.forgetOwnItem(itemID)
 	o.logger.Info("担当が別の continuo へ移ったので、released を書いて手を離しました",
@@ -564,8 +569,13 @@ func worktreeHead(ctx context.Context, path string) string {
 // （`reconcileWorktrees` から呼ぶ）。
 //
 //	値が他の continuo の選択肢                        手を離す
-//	値が空 ＋ 自分の hold が外れている（emptyValueTakenFromSelf。verifyHandoff と同じ判定） 手を離す
+//	値が空 ＋ 自分の hold が外れている（emptyValueStateOf が「取られた」） 手を離す
+//	値が空 ＋ 自分から手放した（emptyValueStateOf が「自分から手放した」） 何もしないが true（worktree にも触らない）
 //	それ以外（自分の値・continuo の選択肢でない値・空で自分の hold・読めない） 何もしない
+//
+// **自分から手放した issue（着手の取りやめ・1週間の手放し・取り下げ）には、2通目の released を書かない**
+// （issue #369 実装レビュー2周目）。手放した道が released を書き終えていて、worktree を残すと決めている。
+// 「欄が空になり別の continuo が取りました」と書くと事実と違い、残すと言った worktree を消しうる。
 //
 // **値が空の道も入れる。**run から手を離したあとで released を書き損ねたとき（handover.go の
 // 「次の巡回でやり直します」）、値が空のままだと、ここが拾わなければ誰もやり直さない。
@@ -591,9 +601,16 @@ func (o *Orchestrator) handOverIdleWorktree(
 			// 既に手を離して released を書いた。コメントを読み直さない（巡回ごとの読み取りを増やさない）。
 			return true
 		}
-		taken, known := o.emptyValueTakenFromSelf(ctx, issue)
-		if !known || !taken {
+		st, known := o.emptyValueStateOf(ctx, issue)
+		if !known {
 			return false
+		}
+		switch st {
+		case emptyValueOwn:
+			return false
+		case emptyValueReleasedBySelf:
+			// 自分から手放した。released は書き終えている。Status で決める片付けもしない（releasedWritten と同じ扱い）。
+			return true
 		}
 	default:
 		return false
@@ -635,15 +652,60 @@ func (o *Orchestrator) orphanAssigneeValues(ctx context.Context, ids []string) (
 //
 // **読めないときは偽を返す**（いまの振る舞いを変えない）。
 func (o *Orchestrator) foreignOwnedNow(ctx context.Context, issue tracker.Issue) bool {
+	_, foreign := o.foreignValueNow(ctx, issue)
+	return foreign
+}
+
+// foreignValueNow は foreignOwnedNow と同じ判定で、他の continuo の選択肢だったときの値も返す。
+//
+// 戻り値の1つ目: 読み直した値（2つ目が偽なら空）。
+// 戻り値の2つ目: 他の continuo の選択肢なら true。**読めないときは偽**（止めない側）。
+func (o *Orchestrator) foreignValueNow(ctx context.Context, issue tracker.Issue) (tracker.AssigneeItemValue, bool) {
 	if issueNodeID(issue) == "" {
-		return false
+		return tracker.AssigneeItemValue{}, false
 	}
 	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
-		return false
+		return tracker.AssigneeItemValue{}, false
 	}
 	set, owner := valueOwner(value)
-	return set && owner != "" && owner != o.selfID()
+	if set && owner != "" && owner != o.selfID() {
+		return value, true
+	}
+	return tracker.AssigneeItemValue{}, false
+}
+
+// divertIfHandedOff は、終わらせる標識を確保済みの run で、Status・通知を書く直前と after_run の直前に、
+// 担当が他の continuo へ移っていないかを見る（issue #369 実装レビュー2周目）。
+//
+// **入口の divertForHandoff だけでは足りない。**終わり処理はバックグラウンド処理の待ち・`ensureAgentComment`・
+// `after_run` で長く待つ。そのあいだに欄が他の continuo の選択肢へ書き換えられても、巡回の
+// observeRunAssignees は終わらせている run を飛ばすので、印が付かない。印の無いまま Status を書くと、
+// 新しい担当の issue を横から書き換え、after_run の `git push` は新しい担当の branch と食い違う。
+//
+//	印が付いている                 divertForHandoff と同じ（手を離す道へ入る）
+//	欄を読み直すと他の continuo の選択肢  印を付けて、手を離す道へ入る（Status を書かず、after_run を走らせず、released）
+//	それ以外・読めない             何もしない（止めない側。foreignOwnedNow と同じ倒し方）
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+// 戻り値: 手を離す道へ入ったなら true（呼び出し側はそのまま戻る）。
+func (o *Orchestrator) divertIfHandedOff(ctx context.Context, rs *runState) bool {
+	if o.divertForHandoff(ctx, rs) {
+		return true
+	}
+	issue := rs.issue()
+	value, foreign := o.foreignValueNow(ctx, issue)
+	if !foreign {
+		return false
+	}
+	if rs.markHandoffMoved(describeValue(value)) {
+		o.logger.Info("終わらせている途中で担当continuo が別の continuo の選択肢になったので、引き継ぎの印を付けます"+
+			"（この run は Status を書きません）",
+			"identifier", issue.Identifier, "いまの値", describeValue(value))
+	}
+	o.leaveForHandoffClaimed(ctx, rs)
+	return true
 }
 
 // postDirectChatHandedOver は、direct chat の手を離す経路（設計 3-83h）のあとで、released を1度だけ書く
@@ -800,7 +862,7 @@ func (o *Orchestrator) releasePending(itemID string) bool {
 
 // retryPendingReleased は、書き直し待ちの released を書き直す（巡回ごと）。
 //
-// **書けたら控えを外す。**書けなければ控えたまま次の巡回でやり直す。
+// **書けたら、書き直し待ちを「書いた」の控えへ置き換える。**書けなければ控えたまま次の巡回でやり直す。
 // 控えの間に自分の新しい hold を書いたら（postHold → clearReleasedWritten）、控えは消えている。
 // その released は古い hold を手放す知らせなので、新しい hold のあとに書いてはならない。
 //
@@ -820,15 +882,23 @@ func (o *Orchestrator) retryPendingReleased(ctx context.Context) {
 	}
 	o.assignees.mu.Unlock()
 	for _, p := range list {
+		// **投稿の直前に、錠の中で控えを読み直す。**一覧を取ってからここまでに自分の新しい hold を書いていれば
+		// （postHoldWith → clearReleasedWritten）、控えは消えている。その released は古い hold を手放す知らせなので、
+		// 新しい hold のあとに書くと、新しい hold まで手放したと読まれる（issue #369 実装レビュー2周目）。
+		if !o.releasePending(p.itemID) {
+			continue
+		}
 		if err := o.postReleased(ctx, p.entry.NodeID, o.selfID(), p.entry.Branch, p.entry.Reason); err != nil {
 			o.logger.Warn("担当continuo の値を空にしたあとの released を、まだ書けません"+
 				"（書けるまで、この issue には着手しません。他の continuo は idle_timeout のあいだ待ちます。次の巡回でやり直します）",
 				"identifier", p.entry.Identifier, "error", err)
 			continue
 		}
+		// **書き直し待ちを「書いた」の控えへ置き換える**（releaseOwnValue と同じ。消すだけにすると、次の巡回で
+		// run の無い worktree の道が自分の released を「取られた」と読み、2通目を書く）。
 		o.assignees.mu.Lock()
 		if e, ok := o.assignees.released[p.itemID]; ok && e.Pending {
-			delete(o.assignees.released, p.itemID)
+			o.assignees.released[p.itemID] = releasedEntry{At: o.now().UTC()}
 			o.saveReleasedLocked()
 		}
 		o.assignees.mu.Unlock()

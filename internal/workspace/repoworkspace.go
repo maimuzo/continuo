@@ -116,6 +116,19 @@ func (m *Manager) closeRepoWorkspace(ctx context.Context, repoDir string, identi
 	// 間に別の `worktree.open` が挟まると、herdr 0.8.x では走っている issue の pane まで消える。
 	// **引き継ぎを身元ファイルへ書く handOverRepoWorkspace は仕事の外で行う**（git を呼ぶので、
 	// loop を長く止めない）。
+	//
+	// **clone のロック（clonelock.go）も取る**（issue #369 実装レビュー2周目）。loop は1つのプロセスの中でしか
+	// 効かないので、同じ clone を共有する別の continuo の `worktree.open` が、一覧を引いてから閉じるまでの間に
+	// 挟まりうる。**待たずに1度だけ取り（tryRunOpen と同じ取り方）、取れなければ閉じずに見送る。**
+	// 閉じ残しは「herdr の画面が見づらい」で済むが、閉じ間違いは走り出した run の pane を消す。
+	lock, lerr := m.tryCloneLock(ctx, repoDir)
+	if errors.Is(lerr, errCloneLocked) {
+		m.logger.Info("clone のロックを別の仕事（同じ機械の別の continuo の着手や statusline取得など）が持っているので、"+
+			"リポジトリの親 workspace は閉じずに残します",
+			"repo", repoDir, "workspace_id", target)
+		return
+	}
+	defer lock.release()
 	var handOver []herdr.Workspace
 	// **仕事が1度も走らずに返ったとき（順番待ちの間に取り消された・loop が閉じた）も黙らない。**
 	if err := m.run(ctx, "", func(ctx context.Context) error {
@@ -223,6 +236,13 @@ func (m *Manager) handOverRepoWorkspace(
 			continue
 		}
 		if !samePath(ws.Worktree.RepoRoot, repoDir) || samePath(ws.Worktree.CheckoutPath, repoDir) {
+			continue
+		}
+		if owner := m.otherInstanceULID(ws.Worktree.CheckoutPath); owner != "" {
+			// **同じ機械の別の continuo の worktree である**（issue #369 実装レビュー2周目）。
+			// 置き場所の外側ではないので WARN にしない。他の continuo の身元ファイルへは書かず、数えもしない。
+			m.logger.Debug("別の continuo の worktree には親 workspace の引き継ぎを書きません",
+				"repo", repoDir, "worktree", ws.Worktree.CheckoutPath, "持ち主の ULID", owner)
 			continue
 		}
 		path, err := CheckContainmentResolved(m.resolvedRoot, ws.Worktree.CheckoutPath)

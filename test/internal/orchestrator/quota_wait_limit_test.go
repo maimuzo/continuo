@@ -149,7 +149,7 @@ func weeklyWaitFixtureAdopted(
 	})
 
 	// **担当continuo を自分の選択肢にした issue を、印へ入れる。**
-	issue := assignedIssue(188, "In Progress", testGHLogin)
+	issue := assignedIssue(188, "In Progress")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	run := orchestrator.AdoptedRun{
@@ -862,7 +862,7 @@ func TestQuota_打ち切りを切っていても巡回は落ちない(t *testing
 		},
 	})
 
-	issue := assignedIssue(188, "In Progress", testGHLogin)
+	issue := assignedIssue(188, "In Progress")
 	fx.Tracker.AddIssue(issue)
 	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	fx.Orc.Adopt(issue, orchestrator.AdoptedRun{

@@ -448,10 +448,17 @@ const runtimeDirDialTimeout = 2 * time.Second
 // （固定の値にすると、同時に走る2つの doctor が同じ socket の置き場所を取り合う）。
 // 設定を読めていなくても走る（起動したディレクトリは WORKFLOW.md のパスだけで決まる）。
 //
+// **常駐が起動を止める状態なら、3つ目の戻り値で返す**（issue #369 実装レビュー2周目）。常駐と同じ照合を、
+// 何も作らず何も書かずに通す: `.continuo_state/` が symlink やファイルでないか（Paths.CheckStateDir）、
+// 別の場所から写したものでないか・移したのに worktree が残っていないか（instance.CheckStart。
+// worktree の検査は設定が読めたときだけ）。EnsureStateDir と LoadOrCreateState は作る・書くので呼ばない。
+//
 // configPath: WORKFLOW.md の絶対パス（空のこともある）。
 // cfg: 設定。読めていれば `continuo_local_name` を使う。
-// 戻り値: 使う Instance と、記号の下に添える内訳。
-func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance, []string) {
+// 戻り値の1つ目: 使う Instance。
+// 戻り値の2つ目: 記号の下に添える内訳。
+// 戻り値の3つ目: 常駐が起動を止める理由（常駐と同じ文面）。止めないなら nil。
+func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance, []string, error) {
 	localName := ""
 	if cfg.OK {
 		localName = cfg.Config.ContinuoLocalName
@@ -459,10 +466,23 @@ func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance
 	var notes []string
 	paths, err := instance.PathsForConfig(configPath)
 	if err == nil {
+		if derr := paths.CheckStateDir(); derr != nil {
+			inst, perr := instance.Provisional(paths, localName)
+			if perr != nil {
+				return nil, []string{perr.Error()}, derr
+			}
+			return inst, nil, derr
+		}
 		st, rerr := instance.ReadState(paths)
 		if rerr == nil {
 			if inst, nerr := instance.New(paths, st, localName); nerr == nil {
-				return inst, nil
+				var blocked error
+				if cfg.OK {
+					blocked = instance.CheckStart(paths, st, cfg.Config.Workspace.Root, cfg.Config.Workspace.IdentityFile)
+				} else {
+					blocked = instance.CheckCopied(paths, st)
+				}
+				return inst, nil, blocked
 			}
 		}
 		if errors.Is(rerr, instance.ErrNotStarted) {
@@ -476,9 +496,9 @@ func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance
 	inst, perr := instance.Provisional(paths, localName)
 	if perr != nil {
 		// **乱数を引けない機械では仮の ULID も作れない。**そのときは検査の側が誤りとして出す。
-		return nil, append(notes, perr.Error())
+		return nil, append(notes, perr.Error()), nil
 	}
-	return inst, notes
+	return inst, notes, nil
 }
 
 // checkRuntimeDir は、hook を受ける socket を実際に置けるかを検査する。
@@ -500,10 +520,23 @@ func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance
 // ディレクトリでは仮の ULID で確かめ、作った `<ULID>/` は検査のあとに空のときだけ消す
 // （同時に走る別の doctor の socket を消さない）。
 //
+// **常駐が起動を止める状態（blocked）なら、socket を確かめずに ✗ を出す**（issue #369 実装レビュー2周目）。
+// 写した `.continuo_state/` で ✓ を出すと、起動だけが落ちる（issue #9 と同じ形）。
+// 文面は常駐が出すものと同じ（instance のエラーそのもの）。
+//
 // inst: openDoctorInstance が決めた Instance（nil なら仮の ULID も作れなかった）。
 // notes: 記号の下に添える内訳（まだ起動していない、など）。
+// blocked: 常駐が起動を止める理由。止めないなら nil。
 // 戻り値: 検査の結果。
-func checkRuntimeDir(inst *instance.Instance, notes []string) Result {
+func checkRuntimeDir(inst *instance.Instance, notes []string, blocked error) Result {
+	if blocked != nil {
+		return Result{
+			Label:  LabelRuntimeDir,
+			Symbol: SymbolMissing,
+			Detail: i18n.T(i18n.KeyDoctorInstanceBlocked, blocked),
+			Notes:  notes,
+		}
+	}
 	if inst == nil {
 		return Result{
 			Label:    LabelRuntimeDir,

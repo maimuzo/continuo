@@ -365,6 +365,54 @@ func TestLookupAssigneeField_同じ名前の欄が2つあれば古いほうを�
 	}
 }
 
+// TestFetchAssigneeValues_同じ名前の欄が2つならもう1つの欄の値を空と読まない は、値の読み取りが
+// 使う欄とは別の同じ名前の欄の値を、使う欄の値と取り違えないことを確かめる（issue #369 実装レビュー2周目）。
+//
+// 与える情報: 同じ名前の欄が2つ（新しい欄が一覧の先。`fieldValueByName` はそちらの値を返す）。
+// item1 は使う（古い）欄に値があり新しい欄に値が無い。item4 は新しい欄にだけ値がある。
+// 成功条件: item4 の値が FromOtherField で、選択肢を持たず、空とも読まれない（Empty が偽）こと。
+// 新しい欄の値を持たない item は、使う欄の値も見えない（`fieldValueByName` が先の欄を返す）ので空と読むこと。
+func TestFetchAssigneeValues_同じ名前の欄が2つならもう1つの欄の値を空と読まない(t *testing.T) {
+	b := boardWithTwoContinuos()
+	b.Fields = append([]*fakeAssigneeField{{
+		ID: "PVTSSF_new", Name: tracker.AssigneeFieldName, CreatedAt: "2026-12-02T00:00:00Z",
+		Options: []fakeAssigneeOption{{ID: "optNew", Name: "worker5_" + ulidB}},
+	}}, b.Fields...)
+	b.Items[3].Values["PVTSSF_new"] = "optNew"
+	a, _ := newAssigneeAdapter(t, b)
+
+	vals, err := a.FetchAssigneeValues(t.Context())
+	if err != nil {
+		t.Fatalf("FetchAssigneeValues が失敗しました: %v", err)
+	}
+	var item4 *tracker.AssigneeItemValue
+	for i := range vals.Items {
+		if vals.Items[i].ItemID == "item4" {
+			item4 = &vals.Items[i]
+		}
+	}
+	if item4 == nil {
+		t.Fatalf("item4 が返りません: %+v", vals.Items)
+	}
+	if !item4.FromOtherField {
+		t.Errorf("使わない欄の値を FromOtherField と読みません: %+v", *item4)
+	}
+	if item4.OptionID != "" || item4.OptionName != "" {
+		t.Errorf("使わない欄の選択肢を値として読みました: %+v", *item4)
+	}
+	if item4.Empty() {
+		t.Errorf("使わない欄に値がある item を空と読みました（入札の対象になります）: %+v", *item4)
+	}
+
+	got, err := a.FetchAssigneeValuesByItemIDs(t.Context(), []string{"item4"})
+	if err != nil {
+		t.Fatalf("FetchAssigneeValuesByItemIDs が失敗しました: %v", err)
+	}
+	if len(got) != 1 || !got[0].FromOtherField || got[0].Empty() {
+		t.Errorf("ID 指定の読み取りでも使わない欄の値を見分けません: %+v", got)
+	}
+}
+
 // TestFetchAssigneeValues_全部のitemをページを送って読む は、値の読み取りを確かめる。
 //
 // 成功条件: 1ページ2件で4件をページ送りで読み切り、値と識別子が正しいこと。

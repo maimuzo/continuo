@@ -154,6 +154,11 @@ type HoldState struct {
 	HoldURL string
 	// Released は、その hold より後に、その持ち主を `from` に持つ released があるかである。
 	Released bool
+	// ReleasedByOwner は、その released のうち1件でも、hold の持ち主自身が書いたもの（`owner_id` も持ち主）かである。
+	//
+	// **持ち主が自分から手放した（着手の取りやめ・1週間の手放し・取り下げ）のか、期限切れで他の continuo に
+	// 外されたのかを分ける**（issue #369 実装レビュー2周目）。前者は「取られた」ではない。
+	ReleasedByOwner bool
 	// LastActive は、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうである（期限の時計の起点）。
 	LastActive time.Time
 	// Expired は、released が無く、`LastActive` から `IdleTimeout` を過ぎているかである。
@@ -191,6 +196,18 @@ func (h HoldState) OwnedLiveBy(ownerID string) bool {
 // 戻り値: そうなら true。
 func (h HoldState) LatestOwnedBy(ownerID string) bool {
 	return h.Found && !h.Released && ownerID != "" && h.Hold.OwnerID == ownerID
+}
+
+// ReleasedBySelf は、いちばん新しい hold が ownerID のもので、それより後に ownerID 自身が
+// 自分を `from` にして released を書いたか（自分から手放したか）を返す（issue #369 実装レビュー2周目）。
+//
+// **「取られた」と分ける。**自分から手放した issue は、もう自分のものではないが、別の continuo が取ったのでもない。
+// 手放した道が released を書き終えているので、run の無い worktree の道が2通目の released を書いてはならない。
+//
+// ownerID: 比べる continuo の ULID。
+// 戻り値: そうなら true。
+func (h HoldState) ReleasedBySelf(ownerID string) bool {
+	return h.Found && h.Released && h.ReleasedByOwner && ownerID != "" && h.Hold.OwnerID == ownerID
 }
 
 // Assess は、いま見えているものから「次に何をするか」を決める（計画の「担当の判定」と「引き継ぎ」）。
@@ -272,7 +289,7 @@ func AssessHold(comments []CommentView, now time.Time, idle time.Duration) HoldS
 		return HoldState{}
 	}
 	st.Found = true
-	st.Released = releasedAfter(comments, idx, st.At, st.Hold.OwnerID)
+	st.Released, st.ReleasedByOwner = releasedAfter(comments, idx, st.At, st.Hold.OwnerID)
 	st.LastActive = st.At
 	for i, c := range comments {
 		if !commentAfter(c, i, st.At, idx) || !IsProgressReport(c.Body) {
@@ -319,20 +336,25 @@ func commentAfter(c CommentView, i int, at time.Time, base int) bool {
 // base: 基準のコメント（hold）の並びの位置。
 // at: 基準のコメントの作成時刻。
 // ownerID: 照らす持ち主の ULID。
-// 戻り値: そういう released があれば true。
-func releasedAfter(comments []CommentView, base int, at time.Time, ownerID string) bool {
+// 戻り値の1つ目: そういう released があれば true。
+// 戻り値の2つ目: そのうち1件でも、持ち主自身（`owner_id` も ownerID）が書いたものなら true（自分から手放した）。
+func releasedAfter(comments []CommentView, base int, at time.Time, ownerID string) (bool, bool) {
 	if ownerID == "" {
-		return false
+		return false, false
 	}
+	found, byOwner := false, false
 	for i, c := range comments {
 		if !commentAfter(c, i, at, base) {
 			continue
 		}
 		if r, ok := ParseReleased(c.Body); ok && r.From == ownerID {
-			return true
+			found = true
+			if r.OwnerID == ownerID {
+				byOwner = true
+			}
 		}
 	}
-	return false
+	return found, byOwner
 }
 
 // NeedsTrustCheck は、そのコメントの投稿者の立場を確かめてから数えるべきかを返す（計画の「投稿者の立場」）。

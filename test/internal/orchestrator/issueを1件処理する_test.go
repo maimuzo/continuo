@@ -1880,7 +1880,7 @@ func Test_issueを1件処理する_P002_20turn回しても記録は着手と終�
 func Test_issueを1件処理する_P011_担当が移っていたらturnの終わりで止める(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) {
-			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
+			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは、turn の終わりごとに担当continuo の欄を読み直して行う（verifyHandoff）。
 		},
 	})
 	fx.AllowLog("担当が移ったので")

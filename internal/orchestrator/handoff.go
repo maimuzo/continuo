@@ -888,9 +888,9 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		// **attempt ごとに1回だけ出す**（issue #173）。
 		// **`ClearAssigneeValue` が落ち続ける run は、毎巡回ここへ来る。**
 		// **既定の30秒間隔で1時間に120行になる。**
-		// **すぐ上の `removeOwnAssignee` の `Warn` には札を付けていない**ので、
+		// **すぐ上の `releaseOwnValue`（欄を空にして released を書く）の `Warn` には札を付けていない**ので、
 		// **この札で消えるのは半分である**（合計240行のうち120行）。**残る半分は既存の行で、
-		// 枠の話のために触ると、`removeOwnAssignee` を呼ぶ他の経路のログの出方まで変わる。**
+		// 枠の話のために触ると、`releaseOwnValue` を呼ぶ他の経路のログの出方まで変わる。**
 		if rs.noteQuotaReleaseFailed() {
 			o.logger.Warn("枠の上限で担当を手放せませんでした（次の巡回でやり直します。この行は1回だけ出します）。"+
 				"workspace_hooks.after_run を設定している機械では、この attempt ではもう走りません"+
@@ -921,7 +921,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	defer cancel()
 	// **閉じた記録は書かない**（設計 3-85c の表の「担当が別の機械へ移ったとき」の行。
 	// この引数は `origin/main` の PR #297 を取り込んで生まれた）。
-	// **段2 で `removeOwnAssignee` が済んでいる**ので、この機械はもう担当ではない。
+	// **段2 で `releaseOwnValue` が済んでいる**（担当continuo の欄を空にし、released を書いた）ので、この機械はもう担当ではない。
 	// **担当を外された機械は issue へ書かない**（3-77c・3-83h）。
 	// **保留の印も捨てる。**次に担当する機械が、自分が閉じたときに自分の記録を書く。
 	o.stopWorker(cleanupCtx, rs, closedRecordSkip)
@@ -1223,22 +1223,56 @@ func (o *Orchestrator) verifyHandoff(ctx context.Context, rs *runState) (bool, s
 //	自分の hold が生きている                                     自分のもの（選択肢が一瞬消えただけ。3-77b）
 //	いちばん新しい hold が自分のもので released が無い（期限切れでも） 自分のもの（外す側は値を空にしてから released を書くので、その間の窓）
 //	hold が1件も無い                                             自分のもの扱い（復元した run・前の版で着手した run。誰のものでもない）
-//	それ以外（他の continuo の hold が新しい・自分の hold に released が付いた） 自分のものではない
+//	自分の hold に、自分で released を書いた（自分から手放した）     自分のものではない（取られたのではない）
+//	それ以外（他の continuo の hold が新しい・自分の hold に他の continuo が released を書いた） 自分のものではない
+//
+// **自分から手放した issue も「自分のものではない」と読む。**区別が要るのは handOverIdleWorktree だけで、
+// そこは emptyValueStateOf を使う（2通目の released を書かない。issue #369 実装レビュー2周目）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // 戻り値の1つ目: 自分のものではないなら true。
 // 戻り値の2つ目: コメントや立場を読めて答えを出せたなら true。**偽なら「分からない」である。**
 func (o *Orchestrator) emptyValueTakenFromSelf(ctx context.Context, issue tracker.Issue) (bool, bool) {
-	hold, known := o.holdStateOf(ctx, issue)
+	st, known := o.emptyValueStateOf(ctx, issue)
 	if !known {
 		return false, false
 	}
-	self := o.selfID()
-	if !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self) {
-		return false, true
+	return st != emptyValueOwn, true
+}
+
+// emptyValueState は、担当continuo の値が空の issue が、この continuo から見てどういう状態かである。
+type emptyValueState int
+
+const (
+	// emptyValueOwn は、自分のもの（自分の hold が外れていない・hold が無い）である。
+	emptyValueOwn emptyValueState = iota
+	// emptyValueTaken は、取られた（他の continuo の hold が新しい・自分の hold を他の continuo が外した）である。
+	emptyValueTaken
+	// emptyValueReleasedBySelf は、自分から手放した（自分の hold に、自分で released を書いた）である。
+	// **もう自分のものではないが、取られたのでもない。**released は手放した道が書き終えている。
+	emptyValueReleasedBySelf
+)
+
+// emptyValueStateOf は、担当continuo の値が空の issue の状態を hold から決める（emptyValueTakenFromSelf の表）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue。
+// 戻り値の1つ目: 状態。
+// 戻り値の2つ目: コメントや立場を読めて答えを出せたなら true。**偽なら「分からない」である。**
+func (o *Orchestrator) emptyValueStateOf(ctx context.Context, issue tracker.Issue) (emptyValueState, bool) {
+	hold, known := o.holdStateOf(ctx, issue)
+	if !known {
+		return emptyValueOwn, false
 	}
-	return true, true
+	self := o.selfID()
+	switch {
+	case !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self):
+		return emptyValueOwn, true
+	case hold.ReleasedBySelf(self):
+		return emptyValueReleasedBySelf, true
+	}
+	return emptyValueTaken, true
 }
 
 // mayReleaseOwnWork は、自分から担当を手放してよいか（`after_run` の `git push` を走らせてよいか）を
@@ -1464,7 +1498,14 @@ func (o *Orchestrator) postForeignOptionNotice(ctx context.Context, issue tracke
 			"identifier", issue.Identifier, "error", err)
 		return
 	}
-	viewer, _ := o.viewerIdentity(ctx)
+	viewer, ok := o.viewerIdentity(ctx)
+	if !ok {
+		// **gh の持ち主のログイン名が分からないと、前に書いた案内を見つけられない**（gateNoticedIn は空の
+		// ログイン名で何も見つけない）。書くと案内が2通になるので、この巡回では書かない（実装レビュー2周目）。
+		o.logger.Info("gh の持ち主を確かめられないので、着手できずに止まっていることの案内はこの巡回では書きません",
+			"identifier", issue.Identifier)
+		return
+	}
 	at, found := gateNoticedIn(comments, viewer.Login, GateReasonForeignOption)
 	switch {
 	case found:

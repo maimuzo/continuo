@@ -1,5 +1,5 @@
 {
-  "_source_sha256": "42b980811b54a06a3fd7b82826aa5a8691149a23f3b30d5b828d93d0fb84d286",
+  "_source_sha256": "58a97a98dd1ef53afcb4fda4de2d742d71654adb09ccbc3be1a182007b7a553f",
   "abandon.board_not_listed": "Issue %s is not listed on the kanban board",
   "abandon.deferred_reason": "  Reason: %s",
   "abandon.dry_run_note": "This is --dry-run. Nothing was deleted.",
@@ -1169,6 +1169,7 @@
   "abandon.err_not_started": "the continuo in this directory (%s) has not been started yet (there is nothing to clean up)",
   "doctor.instance.not_started": "not started yet (the ULID has not been decided). This check used a temporary ULID for this doctor run only",
   "doctor.instance.unreadable": "cannot read .continuo_state/state.json (%v). This check used a temporary ULID for this doctor run only",
+  "doctor.instance.blocked": "continuo will refuse to start in this directory: %v",
   "socketpath.prepare.too_long": "%w. Point CONTINUO_RUNTIME_DIR at a short directory (example: /tmp/cr) and start again",
   "orchestrator.new.state_dir_not_abs": "the path of .continuo_state/ %q is not absolute",
   "workspace.new.instance_ulid_invalid": "the continuo ULID %q is not a valid ULID (check .continuo_state/state.json)",

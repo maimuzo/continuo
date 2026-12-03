@@ -628,17 +628,23 @@ func (o *Orchestrator) failCommentRecovery(ctx context.Context, rs *runState, ca
 //
 // **他の continuo の選択肢なら、Status も通知も書かない。**終わらせている最中に担当が移ったとき、
 // 前の担当が failure_state を書くと、新しい担当が着手しようとしているカンバンを横から書き換える。
-// worktree は次の巡回の run の無いときの道（reconcileWorktrees → handOverIdleWorktree）が手放し、released を1度だけ書く。
+// worktree は、呼び出し元の終わり処理が after_run の直前に手を離す道（divertIfHandedOff → leaveForHandoffClaimed）で手放し、released を1度だけ書く。
 // **読めないときは偽を返す**（いまの振る舞いを変えない。foreignOwnedNow）。
+//
+// **移っていたら run に引き継ぎの印を付ける**（issue #369 実装レビュー2周目）。呼び出し元の終わり処理は
+// このあと after_run の直前で divertIfHandedOff を通るので、印を見て after_run を走らせずに手を離す道へ入る
+// （読み直しをもう1度しない）。
 //
 // 戻り値: 書かずに戻るなら true。
 func (o *Orchestrator) foreignOwnedForFailure(ctx context.Context, rs *runState) bool {
 	issue := rs.issue()
-	if !o.foreignOwnedNow(ctx, issue) {
+	value, foreign := o.foreignValueNow(ctx, issue)
+	if !foreign {
 		return false
 	}
+	rs.markHandoffMoved(describeValue(value))
 	o.logger.Info("担当continuo が別の continuo なので、成果を書かせられなかった run の Status を failure_state へ落とさず、通知も書きません"+
-		"（worktree は次の巡回で手放します）", "identifier", issue.Identifier)
+		"（after_run を走らせずに手放します）", "identifier", issue.Identifier)
 	return true
 }
 
