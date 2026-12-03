@@ -121,6 +121,11 @@ func (m *Manager) tryCloneLock(ctx context.Context, repoDir string) (*cloneLock,
 	}
 	path, err := cloneLockPath(ctx, repoDir)
 	if err != nil {
+		// **取り消されて git が止められたときは WARN を出さない。**終了の途中で必ず起き、
+		// 読む人に「ロックが壊れた」と誤って伝える。続く仕事も同じ ctx で止まるので、ロック無しで返してよい。
+		if ctx.Err() != nil {
+			return nil, nil
+		}
 		m.logger.Warn("clone のロックファイルの場所を決められないので、ロックを取らずに進めます（同じ機械の別の continuo と workspace の開け閉めが重なりえます）",
 			"repo", repoDir, "error", err)
 		return nil, nil
