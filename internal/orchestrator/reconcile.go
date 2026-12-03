@@ -234,7 +234,11 @@ func (o *Orchestrator) updateDirectChatMode(ctx context.Context, rs *runState, i
 
 	if config.IsDirectChatState(o.cfg.Tracker, issue.State) {
 		// 段1: 担当continuo の値を 3-83h の判定の表で判定する。**毎巡回当てる。入るときだけにしない。**
-		switch o.judgeDirectChatAssignees(ctx, issue) {
+		verdict := o.judgeDirectChatAssignees(ctx, issue)
+		if verdict != assigneeNotContinuo {
+			o.clearDirectChatNotContinuoWarn(issue.ID)
+		}
+		switch verdict {
 		case assigneeEmptyRepeated:
 			// **印を持っていれば、あわせて direct chat の印も立てる**（書けるまでの巡回で turn を送らないため）。
 			// 書いたあと、次の巡回で `failure_state` の既存の出口（3-83g）が pane を閉じる。
@@ -243,6 +247,18 @@ func (o *Orchestrator) updateDirectChatMode(ctx context.Context, rs *runState, i
 		case assigneeUnreadable, assigneeSelf, assigneeEmptyFirst:
 			// **判定できないあいだ・空の1回目は turn を送らない側へ倒す**（順2・順3）。
 			o.enterDirectChat(rs, issue)
+		case assigneeNotContinuo:
+			// **値が continuo の選択肢ではない。**誰へ移ったのかを言えないので、手を離さず触らない
+			// （issue #369 実装レビュー4周目。枠の上限の道と同じ側）。走っている direct chat の run はそのまま続く。
+			// pane を閉じると、カードは direct chat のまま pane の無いものとして残る。
+			o.enterDirectChat(rs, issue)
+			if o.noteDirectChatNotContinuoWarn(issue.ID) {
+				value, _ := o.assigneeValueOf(ctx, issue.ID)
+				o.logger.Warn("direct chat のカードの担当continuo の値が continuo の選択肢ではないので、この continuo は手を離さず、"+
+					"何も書きません（走っている direct chat はそのまま続きます。この行は issue ごとに1回だけ出します）。"+
+					"担当を移すなら、移す先の continuo の選択肢を選んでください",
+					"identifier", issue.Identifier, "いまの値", describeValue(value))
+			}
 		case assigneeOther:
 			if preparing {
 				// **用意中の run では direct chat の印を下ろすだけにする**（判断票6周目）。

@@ -59,7 +59,8 @@ type handoffDecision struct {
 	// 空にし戻さないと、着手しなかった issue に自分の値と hold だけが残り、
 	// **ほかの continuo は「期限内の担当」と読んで idle_timeout のあいだ触らない。**
 	acquired bool
-	// heldHere は、**この巡回の関門が着手の前に書いた hold** である（NeedHold。書いていなければゼロ値）。
+	// heldHere は、**この巡回の関門が着手の前に書いた hold** である（NeedHold と、入札に勝って書いた hold。
+	// 書いていなければゼロ値）。
 	//
 	// **着手を取りやめるときに、取り下げてよい hold をこれで決める**（releaseStrayHold。issue #369 実装レビュー3周目）。
 	// 以前から生きている自分の hold を取り下げると、worktree の扱いを書く handOverWorktree の released を止めてしまう。
@@ -443,7 +444,8 @@ func (o *Orchestrator) bidForIssue(
 		"identifier", issue.Identifier, "担当continuo", o.selfDisplayName(),
 		"判定スコア", winner.Score, "届いた入札", len(bids))
 
-	if _, err := o.postBidHold(ctx, issue, nodeID); err != nil {
+	held, err := o.postBidHold(ctx, issue, nodeID)
+	if err != nil {
 		// **hold を書けないまま着手させてはならない**（設計 3-77g）。
 		//
 		// 値はあるが hold が無い状態は、**期限を数える起点が無い**ので、この continuo が落ちても
@@ -455,7 +457,10 @@ func (o *Orchestrator) bidForIssue(
 		o.undoHandoffAcquire(ctx, issue)
 		return handoffDecision{}
 	}
-	return handoffDecision{proceed: true, acquired: true}
+	// **書いた hold を heldHere に入れる**（issue #369 実装レビュー4周目）。着手の直前の読み直しで担当が
+	// 別の continuo へ移っていて取りやめるとき、releaseStrayHold がこの hold を hold_withdrawn で終わらせる。
+	// 入れないと何もせず、続く undoHandoffAcquire が理由の無い「担当continuo は空になりました」を書く。
+	return handoffDecision{proceed: true, acquired: true, heldHere: held}
 }
 
 // postHold は、この continuo の hold のコメントを1件書く（設計 3-77b）。**入札を経ない hold に使う**
@@ -793,12 +798,15 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **毎巡回で herdr と `gh` を叩き、`Warn` を1行出し続けることになる。**
 	// **見えなくなった run は `reconcileRunning` が止める。**そちらへ任せる。
 	verdict, newAccount := o.mayReleaseOwnWork(checkCtx, rs)
-	known := verdict != releaseVerdictUnknown && verdict != releaseVerdictNotContinuo
-	if known {
+	if verdict != releaseVerdictUnknown {
 		// **確かめられたので、この文言の札を下ろす**（issue #173）。
 		// **下ろさないと、attempt の序盤の1回の失敗が、その attempt のあいだ
 		// 「いまの担当を確かめられない」を丸ごと黙らせる。**
 		rs.clearQuotaReleaseUnknownWarned()
+	}
+	if verdict != releaseVerdictNotContinuo && verdict != releaseVerdictUnknown {
+		// **値が continuo の選択肢でなくなくなったので、その札も下ろす**（issue #369 実装レビュー4周目）。
+		rs.clearQuotaReleaseNotContinuoWarned()
 	}
 	switch {
 	case verdict == releaseVerdictUnknown:
@@ -832,8 +840,9 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		// **値が continuo の選択肢ではない（人間が画面で足した選択肢・同じ名前の別の欄の値）。**
 		// 誰へ移ったのかを言えないので、手放さず、止めもしない（verifyHandoff の「continuo の選択肢ではない値」と同じ側。
 		// issue #369 実装レビュー3周目）。止めて「別の continuo の選択肢になっています」と書くと事実と違う。
-		// 次の巡回でやり直す。**run ごとに1回だけ出す**（上の「確かめられない」と同じ札）。
-		if rs.noteQuotaReleaseUnknown() {
+		// 次の巡回でやり直す。**run ごとに1回だけ出す**（札は上の「確かめられない」と分ける。issue #369 実装レビュー4周目。
+		// 共有すると、先に出したほうがもう一方を attempt のあいだ黙らせる）。
+		if rs.noteQuotaReleaseNotContinuo() {
 			o.logger.Warn("枠の上限で担当を手放そうとしましたが、担当continuo の値が continuo の選択肢ではないので見送ります"+
 				"（手放しも止めもしません。次の巡回でやり直します。この行は run ごとに1回だけ出します）。"+
 				"担当continuo を空にするか、この continuo の選択肢へ戻してください",
@@ -1305,14 +1314,22 @@ func (o *Orchestrator) emptyValueStateOf(ctx context.Context, issue tracker.Issu
 	if !known {
 		return emptyValueOwn, false
 	}
+	return o.emptyValueStateFrom(hold), true
+}
+
+// emptyValueStateFrom は、読んだ hold の状態を emptyValueTakenFromSelf の表に当てる（GitHub を読まない）。
+//
+// **巡回ごとに値が空の issue を見る道は、holdStateCached で読んだ hold をこれに渡す**
+// （issue #369 実装レビュー4周目 HIGH。毎巡回コメントを全件読まない）。
+func (o *Orchestrator) emptyValueStateFrom(hold handoff.HoldState) emptyValueState {
 	self := o.selfID()
 	switch {
 	case !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self):
-		return emptyValueOwn, true
+		return emptyValueOwn
 	case hold.ReleasedBySelf(self):
-		return emptyValueReleasedBySelf, true
+		return emptyValueReleasedBySelf
 	}
-	return emptyValueTaken, true
+	return emptyValueTaken
 }
 
 // mayReleaseOwnWork は、自分から担当を手放してよいか（`after_run` の `git push` を走らせてよいか）を

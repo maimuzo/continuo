@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log/slog"
 	"net"
@@ -1506,11 +1507,33 @@ func (ft *fakeTracker) fetchByIDs(call string, ids []string, withTimeline bool) 
 					issue.StatusChangedByAutomation = false
 					issue.StatusChangedBy = ""
 				}
-				out = append(out, issue)
+				out = append(out, ft.withCommentStampLocked(issue))
 			}
 		}
 	}
 	return out, nil
+}
+
+// withCommentStampLocked は、本物の GitHub と同じく、コメントが付く・変わると issue の更新時刻と
+// コメントの件数が変わるようにして返す（issue #369 実装レビュー4周目。orchestrator の holdStateCached が
+// この2つでコメントを読み直すかを決める）。**呼ぶ側が ft.mu を持っていること。**
+//
+// **更新時刻はコメントの中身から作る。**足す・消す・書き換えるのどれでも値が変わり、変わらなければ同じ値になる。
+// コメントが1件も無い issue は、渡された issue のまま返す。
+func (ft *fakeTracker) withCommentStampLocked(issue tracker.Issue) tracker.Issue {
+	nodeID, _ := issue.NativeRef["issue_node_id"].(string)
+	comments := ft.comments[nodeID]
+	if nodeID == "" || len(comments) == 0 {
+		return issue
+	}
+	h := fnv.New64a()
+	for _, c := range comments {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%d\x00", c.ID, c.Author, c.Body, c.CreatedAt.UnixNano(), c.UpdatedAt.UnixNano())
+	}
+	stamp := time.Unix(0, int64(h.Sum64()>>1)).UTC()
+	issue.UpdatedAt = &stamp
+	issue.CommentCount = len(comments)
+	return issue
 }
 
 // CountIDRefreshes は ID 指定の取り直しを呼んだ回数を、timeline の有無をまとめて数える。

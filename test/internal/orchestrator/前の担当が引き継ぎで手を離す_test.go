@@ -11,6 +11,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,13 @@ type handoffScenario struct {
 // transcript には、n 回目の turn の最後の応答として lines[n-1] の表明を書く。
 func newHandoffScenario(t *testing.T, mutate func(cfg *config.Config), signals ...string) *handoffScenario {
 	t.Helper()
-	fx := newFixture(t, fixtureOptions{Mutate: mutate})
+	return newHandoffScenarioOpts(t, fixtureOptions{Mutate: mutate}, signals...)
+}
+
+// newHandoffScenarioOpts は newHandoffScenario の、fixture の入力を丸ごと渡す版である（時計を渡すときに使う）。
+func newHandoffScenarioOpts(t *testing.T, opts fixtureOptions, signals ...string) *handoffScenario {
+	t.Helper()
+	fx := newFixture(t, opts)
 	fx.AllowLog("担当が移ったので")
 	fx.Tracker.AddIssue(sampleIssue(188, "Ready"))
 	sc := &handoffScenario{fx: fx}
@@ -193,6 +200,10 @@ func Test_前の担当_巡回で印を付けたturnの表明は読まない(t *t
 	})
 	fx.Tracker.SetAssigneeValueByName("PVTI_item188", testOtherOption)
 	fx.Orc.Tick(context.Background())
+	// **turn の終わりの読み直しを失敗させる。**印を付けたのが巡回であることを確かめるため
+	// （読めると turn の終わりの道でも印が付き、巡回の道を外しても緑のままになる。issue #369 実装レビュー4周目）。
+	fx.AllowLog("担当continuo の値を読めませんでした")
+	fx.Tracker.SetAssigneeReadError(errors.New("担当continuo の欄を読めない"))
 	close(release)
 
 	waitFor(t, 10*time.Second, "run が印から外れる", func() bool {
@@ -322,6 +333,10 @@ func Test_前の担当_欄が自分へ戻ったら印を外していつもどお
 	fx.Orc.Tick(context.Background())
 	fx.Tracker.SetAssigneeValueByName("PVTI_item188", testSelfOption)
 	fx.Orc.Tick(context.Background())
+	// **turn の終わりの読み直しを失敗させる。**印を外したのが巡回であることを確かめるため
+	// （読めると turn の終わりの道でも印が外れ、巡回の道を外しても緑のままになる。issue #369 実装レビュー4周目）。
+	fx.AllowLog("担当continuo の値を読めませんでした")
+	fx.Tracker.SetAssigneeReadError(errors.New("担当continuo の欄を読めない"))
 	close(release)
 
 	waitFor(t, 10*time.Second, "表明どおり In Review へ動く", func() bool {

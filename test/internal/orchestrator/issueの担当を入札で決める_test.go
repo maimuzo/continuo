@@ -508,7 +508,7 @@ func Test_issueの担当を入札で決める_P038_holdの無い担当は奪わ�
 // 与える情報: いまの担当continuo は3つ目の continuo。issue には、別の continuo（testOtherULID）
 // が20時間前に書いた hold が1件残っている。人間の最後のコメントは19時間前。
 // 成功条件: released のコメントが1件も書かれず、担当continuo が変わらないこと。
-func Test_issueの担当を入札で決める_P038_他の担当者のholdでは人間の担当を外さない(t *testing.T) {
+func Test_issueの担当を入札で決める_P038_別のcontinuoの古いholdでは付け替えた担当を外さない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	holdPrompt(fx)
 	valueIssue(fx, 188, "Ready", testThirdOption)
@@ -583,7 +583,7 @@ func Test_issueの担当を入札で決める_P038_案内は3巡回目に1回だ
 
 // {"RUCM-PATH": "P043"}
 //
-// Test_issueの担当を入札で決める_P043_担当者が2人以上なら触らない は、設計 3-77b の表の
+// Test_issueの担当を入札で決める_P043_continuoの選択肢でない値なら触らない は、設計 3-77b の表の
 // 「担当continuo が continuo の選択肢でない」を確かめる。
 //
 // 目的: **担当者が2人以上という状態は、担当continuo の欄（単一選択）には無い**（issue #369）。
@@ -592,7 +592,7 @@ func Test_issueの担当を入札で決める_P038_案内は3巡回目に1回だ
 // だからこの検査は担当者を付けた issue を作れない。担当者の付け外しで判定が変わらないことは、実機の確認で見る）。
 // 与える情報: 担当continuo が continuo の選択肢でない issue。
 // 成功条件: 持ち回りのコメントが1件も増えず、担当continuo が変わらないこと。
-func Test_issueの担当を入札で決める_P043_担当者が2人以上なら触らない(t *testing.T) {
+func Test_issueの担当を入札で決める_P043_continuoの選択肢でない値なら触らない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	fx.AllowLog(foreignValueLog)
 	holdPrompt(fx)

@@ -1309,7 +1309,12 @@ func (o *Orchestrator) startRun(ctx context.Context, rs *runState, issue tracker
 			o.logger.Info("着手の直前に読み直したら、担当continuo がこの continuo ではないので着手しません"+
 				"（候補を取ったあとで担当が外れました。次の巡回で、いまの担当continuo で判定し直します）",
 				"identifier", issue.Identifier, "読み直した担当continuo", now)
-			o.releaseStrayHold(ctx, issue, rs.gateHold())
+			if o.releaseStrayHold(ctx, issue, rs.gateHold()) {
+				// **hold_withdrawn の released を書いた（か書き直し待ちに控えた）。**呼び出し元の undoHandoffAcquire に
+				// 2通目（理由の無い「担当continuo は空になりました」）を書かせない（issue #369 実装レビュー4周目）。
+				// 値は別の continuo の選択肢なので、undoHandoffAcquire は欄にも触らない。
+				rs.setHandoffAcquired(false)
+			}
 			return &statusNotWrittenError{state: state}
 		}
 	}
@@ -2075,25 +2080,26 @@ func (o *Orchestrator) confirmStartupWithRestart(
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 取りやめた issue。
 // heldHere: この着手の関門が書いた hold（書いていなければゼロ値）。
-func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue, heldHere handoff.Hold) {
+// 戻り値: hold_withdrawn の released を書いたか、書き直し待ちに控えたなら true。
+func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue, heldHere handoff.Hold) bool {
 	nodeID := issueNodeID(issue)
 	if nodeID == "" || heldHere.OwnerID == "" || heldHere.At.IsZero() {
-		return
+		return false
 	}
 	// **新しい担当が別の continuo のときだけ終わらせる。**空のときは、別の continuo が古い一覧で選択肢を書いて
 	// 自分の選択肢が一瞬消えただけのことがある（3-77b）。そこで hold を終わらせると、次の巡回で
 	// 値を書き戻したときに担当が途切れる。
 	value, ok := o.assigneeValueOf(ctx, issue.ID)
 	if !ok {
-		return
+		return false
 	}
 	if set, owner := valueOwner(value); !set || owner == "" || owner == o.selfID() {
-		return
+		return false
 	}
 	hold, ok := o.holdStateOf(ctx, issue)
 	if !ok || !hold.OwnedLiveBy(o.selfID()) || !hold.Hold.At.Equal(heldHere.At) {
 		// **いちばん新しい生きた hold が今回書いたものでなければ触らない。**
-		return
+		return false
 	}
 	branch := o.branchNameFor(issue)
 	if err := o.postReleased(ctx, nodeID, o.selfID(), branch, handoff.ReleaseReasonHoldWithdrawn); err != nil {
@@ -2102,8 +2108,9 @@ func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue
 			"（巡回ごとに書き直します。書けるまで、新しい担当は idle_timeout のあいだ待たされます）",
 			"identifier", issue.Identifier, "error", err)
 		o.notePendingReleased(issue, nodeID, branch, handoff.ReleaseReasonHoldWithdrawn)
-		return
+		return true
 	}
 	// **書いたことを控える**（releaseOwnValue と同じ。issue #369 実装レビュー2周目）。
 	o.noteReleasedWritten(issue.ID, hold.HoldURL, releasedKindReleased)
+	return true
 }

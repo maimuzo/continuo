@@ -89,3 +89,30 @@ func TestFormatReleased_欄が空のまま引き継いだときはそう書く(t
 		})
 	}
 }
+
+// 目的: worktree の場所を持たない run から引き継ぎで手を離した released（Worktree が空）が、
+// worktree に触っていないことと push を確かめていないことを書き、「片付けた」「残した」の文を書かないことを確認する
+// （issue #369 実装レビュー4周目）。
+//
+// **残した文（abandon を叩いて）を出すと、新しい担当の人間が、無い worktree を探しに行く。**
+//
+// 与える情報: Worktree が空で Pushed が unknown の handed_over の released。
+// 成功条件: worktree に触っていない文が入り、片付けた文・残した文が入らず、branch の名前が入ること。
+func TestFormatReleased_worktreeが分からないrunから手を離したときはそう書く(t *testing.T) {
+	i18n.Use(i18n.SourceLang)
+	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
+	r := handoff.Released{
+		OwnerID: "01JTESTC0NT1NV0000000000AA", Owner: "octocat-pc", From: "01JTESTC0NT1NV0000000000AA",
+		Branch: "continuo/octocat/hello-world/188", At: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
+		Reason: handoff.ReleaseReasonHandedOver, Pushed: handoff.PushedUnknown,
+	}
+	body := handoff.FormatReleased(r)
+	if !strings.Contains(body, "worktree には触らず") || !strings.Contains(body, r.Branch) {
+		t.Errorf("worktree に触っていない文が無い:\n%s", body)
+	}
+	for _, not := range []string{"worktree を片付けました", "worktree は残しました"} {
+		if strings.Contains(body, not) {
+			t.Errorf("%q が入っている:\n%s", not, body)
+		}
+	}
+}

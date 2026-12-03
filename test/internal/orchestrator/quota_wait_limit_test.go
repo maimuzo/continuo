@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -510,11 +512,15 @@ func TestQuota_打ち切りを切っている機械では経過が上限を超�
 // 成功条件: pane が閉じられ、印から外れること。**`after_run` は走らせず、担当continuoにも触らないこと。**
 func TestQuota_人間が引き取っている最中に担当が移ったらpaneを閉じる(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
-	fx, issue, clock := weeklyWaitFixtureWith(t, []map[string]any{
+	// **worktree のパスを持たせ、after_run に目印のファイルを作らせる。**パスが無い run では after_run が走らないので、
+	// 持たせないと「走らせない」を確かめたことにならない（issue #369 実装レビュー4周目）。
+	worktree := t.TempDir()
+	fx, issue, clock := weeklyWaitFixtureAdopted(t, []map[string]any{
 		{"kind": "weekly_all", "percent": 100, "resets_at": resetsAt, "severity": "normal"},
 	}, 10, "CONTINUO_TEST_OAUTH_TOKEN_W_DC_LOST", func(cfg *config.Config) {
 		cfg.Tracker.DirectChatState = humanState
-	})
+		withAfterRunMarker(cfg)
+	}, adoptedWithWorktree(worktree))
 	fx.Tracker.SetStatusOptions(directChatBoardOptions...)
 	// **direct chat の印を立てる。**カードをその Status へ動かし、1回巡回を回す。
 	fx.Tracker.SetState(issue.ID, humanState)
@@ -546,6 +552,9 @@ func TestQuota_人間が引き取っている最中に担当が移ったらpane�
 	}
 	if got := fx.Logs.String(); strings.Contains(got, "担当を手放しました") {
 		t.Fatalf("担当が移っているのに手放しの経路を通っている:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, afterRunMarker)); err == nil {
+		t.Fatal("担当が移った run で after_run を走らせた")
 	}
 }
 

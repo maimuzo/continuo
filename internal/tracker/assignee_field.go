@@ -397,6 +397,9 @@ func (a *Adapter) LookupAssigneeField(ctx context.Context) (AssigneeFieldLookup,
 		}
 	}
 	if len(candidates) == 0 {
+		// **覚えている欄を捨てる**（issue #369 実装レビュー4周目）。人間が欄を消したあとも覚えた ID を使うと、
+		// 書き込みが1回断られるまで、消えた欄へ値を書きに行く。
+		a.forgetAssigneeField()
 		return AssigneeFieldLookup{ProjectID: project.ID}, nil
 	}
 	// **作られたのがいちばん古いものを使う。**時刻が取れない・同じなら、一覧で先のもの。

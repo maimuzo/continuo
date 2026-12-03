@@ -287,7 +287,7 @@ func (p Paths) CheckStateDir() error {
 //	`.continuo_state/` が在る   そのディレクトリに書き込み（と辿る）権限があるか
 //	`.continuo_state/` が無い   起動したディレクトリに書き込み（と辿る）権限があるか（EnsureStateDir が作れるか）
 //
-// **symlink やディレクトリでないものの検査は CheckStateDir が行う。**こちらは権限だけを見る（access(2)。実効 uid で判定する）。
+// **symlink やディレクトリでないものの検査は CheckStateDir が行う。**こちらは権限だけを見る（access(2)。実 uid と実 gid で判定する）。
 //
 // 戻り値: 書けないときのエラー（常駐の EnsureStateDir と同じ文面）。書けるか、調べられないときは nil
 // （調べられないものを止める理由にしない。常駐が起動のときに止める）。
@@ -672,7 +672,7 @@ func NewULID(now time.Time) (string, error) {
 	return encodeULID(b), nil
 }
 
-// encodeULID は128ビットを26文字の Crockford Base32 にする（先頭の1文字は上位2ビット）。
+// encodeULID は128ビットを26文字の Crockford Base32 にする（先頭の1文字は上位3ビット）。
 func encodeULID(b [16]byte) string {
 	out := make([]byte, ULIDLen)
 	// 128 ビットを 5 ビットずつ、末尾から詰める（26*5 = 130 なので先頭の文字は 0〜7）。

@@ -597,6 +597,7 @@
   "handoff.released.handed_over_not_continuo_head": "**%s は、この issue から手を離しました。担当continuo の値が continuo の選択肢ではなくなりました。**",
   "handoff.released.handed_over_kept": "**branch `%s`（先端 `%s`）には、push していない変更が残っています。**worktree は残しました（%s）。続きを remote へ載せるか捨てるかは、前の担当の continuo を起動したディレクトリで `continuo abandon %s` を叩いて決めてください。",
   "handoff.released.handed_over_kept_pushed": "branch `%s` の先端 `%s` は remote に載っています。worktree は残しました（%s）。次の担当は remote の続きから始められます。",
+  "handoff.released.handed_over_no_worktree": "この continuo は、この issue の worktree の場所を持っていなかったので、worktree には触らず、branch `%s` へ push したかも確かめていません。",
   "handoff.released.handed_over_removed": "branch `%s` の先端 `%s` は remote に載っていて、手元に変更が無かったので、worktree を片付けました。次の担当は remote の続きから始められます。",
   "handoff.released.reassign": "**この issue の担当continuo は空になりました。次の担当は入札で決め直します。**",
   "handoff.released.weekly_wait_limit": "**%s が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**workspace_hooks.after_run は実行済みです。**その中身が `git push` を含むなら、この branch を次に取る機械は remote の続きから始められます。**含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。",

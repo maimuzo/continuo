@@ -87,7 +87,7 @@ var expectedWarnings = map[string][]string{
 	// **人間が付けた担当で飛ばすときの WARN**（issue #131）。
 	// **この2本は、その状況をテスト自身が作っている。**担当者を付けたうえで hold を書かせない。
 	"Test_issueの担当を入札で決める_P038_holdの無い担当は奪わない":                            {"担当者が付いているので着手しません"},
-	"Test_issueの担当を入札で決める_P038_他の担当者のholdでは人間の担当を外さない":                    {"担当者が付いているので着手しません"},
+	"Test_issueの担当を入札で決める_P038_別のcontinuoの古いholdでは付け替えた担当を外さない":           {"担当者が付いているので着手しません"},
 	"Test_issueを1件処理する_P019_worktreeの外のcwdを名乗るhookは捨てる":                   {"hook の cwd がその run の worktree の外なので捨てました"},
 	"TestOnHook_許可された置き場所の外のtranscript_pathは覚えない":                         {"hook の transcript_path が許可された置き場所の外なので捨てました"},
 	"TestOnHook_通常のファイルでないtranscript_pathは覚えない":                           {"hook の transcript_path が通常のファイルではないので捨てました"},

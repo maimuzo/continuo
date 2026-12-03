@@ -348,6 +348,9 @@ const (
 	// （branch・先端の短い hash・残した理由・issue の URL を差し込む）。
 	// **前の担当のディレクトリで `continuo abandon` を叩く案内を必ず出す。**
 	KeyHandoffReleasedHandedOverKept Key = "handoff.released.handed_over_kept"
+	// KeyHandoffReleasedHandedOverNoWorktree は、worktree のパスが分からない run から手を離したときの2行目に出る
+	// （branch を差し込む。worktree には触らず、push したかも確かめていない。issue #369 実装レビュー4周目）。
+	KeyHandoffReleasedHandedOverNoWorktree Key = "handoff.released.handed_over_no_worktree"
 	// KeyHandoffLostReason は、走っている最中に担当が移っていた run を止めるときの理由に出る。
 	KeyHandoffLostReason Key = "handoff.lost.reason"
 	// KeyFsprobeWorkspaceRootFailed は worktree の置き場所に書けなかったときのエラーに出る。
@@ -3235,6 +3238,7 @@ var allKeys = []Key{
 	KeyHandoffReleasedHandedOverRemoved,
 	KeyHandoffReleasedHandedOverKeptPushed,
 	KeyHandoffReleasedHandedOverKept,
+	KeyHandoffReleasedHandedOverNoWorktree,
 	KeyHandoffLostReason,
 	KeyDoctorHerdrConfigUnreadable,
 	KeyDoctorHerdrSocketUnresolved,

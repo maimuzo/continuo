@@ -39,13 +39,18 @@ const (
 	assigneeEmptyRepeated assigneeVerdict = iota
 	// assigneeUnreadable は表の順3（欄の値を読めない）である。
 	assigneeUnreadable
-	// assigneeOther は表の順4（他の continuo の選択肢。continuo の選択肢でない値も含む）である。
+	// assigneeOther は表の順4（他の continuo の選択肢）である。
 	assigneeOther
 	// assigneeSelf は表の順5（自分の選択肢）である。
 	assigneeSelf
 	// assigneeEmptyFirst は表の順2（空の1回目）である。印を持っていない continuo は何もせず、
 	// 印を持っている continuo は走っている direct chat の run をそのまま続ける（turn は送らない）。
 	assigneeEmptyFirst
+	// assigneeNotContinuo は、値が continuo の選択肢ではない（人間が画面で足した選択肢・同じ名前の別の欄の値）
+	// ことである（issue #369 実装レビュー4周目）。**誰へ移ったのかを言えないので、手を離さず触らない。**
+	// 印を持っていない continuo は pane を用意せず、印を持っている continuo は走っている direct chat の run を
+	// そのまま続ける（turn は送らない）。枠の上限の道（releaseVerdictNotContinuo）と同じ側へ倒す。
+	assigneeNotContinuo
 )
 
 // judgeDirectChatAssignees は、direct chat のカードの担当continuo の値を 3-83h の判定の表に当てる（設計 3-83h）。
@@ -85,10 +90,46 @@ func (o *Orchestrator) judgeDirectChatValue(issueID string, value tracker.Assign
 		return assigneeEmptyFirst
 	}
 	o.clearDirectChatEmpty(issueID)
-	if o.isOwnValue(value) {
+	return classifyDirectChatValue(o.selfID(), value)
+}
+
+// classifyDirectChatValue は、空でない担当continuo の値を、自分・他の continuo・continuo の選択肢でない値に分ける
+// （空の数えを進めない。issue #369 実装レビュー4周目）。
+//
+// self: 自分の ULID。
+// value: 空でない値。
+func classifyDirectChatValue(self string, value tracker.AssigneeItemValue) assigneeVerdict {
+	switch set, owner := valueOwner(value); {
+	case !set:
+		return assigneeEmptyFirst
+	case owner == "":
+		return assigneeNotContinuo
+	case owner == self:
 		return assigneeSelf
 	}
 	return assigneeOther
+}
+
+// noteDirectChatNotContinuoWarn は、direct chat のカードの値が continuo の選択肢でないことの WARN を
+// 出してよいかを返す（item ごとに1回。issue #369 実装レビュー4周目）。
+func (o *Orchestrator) noteDirectChatNotContinuoWarn(issueID string) bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	if o.assignees.directChatNotContinuoWarned == nil {
+		o.assignees.directChatNotContinuoWarned = map[string]bool{}
+	}
+	if o.assignees.directChatNotContinuoWarned[issueID] {
+		return false
+	}
+	o.assignees.directChatNotContinuoWarned[issueID] = true
+	return true
+}
+
+// clearDirectChatNotContinuoWarn は、値が continuo の選択肢でなくなくなった item の WARN の札を下ろす。
+func (o *Orchestrator) clearDirectChatNotContinuoWarn(issueID string) {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	delete(o.assignees.directChatNotContinuoWarned, issueID)
 }
 
 // splitDirectChatCandidates は、候補を direct chat のものとそれ以外に分ける（設計 3-83b）。
@@ -180,7 +221,7 @@ func (o *Orchestrator) prepareDirectChatPanes(ctx context.Context, candidates []
 				"identifier", issue.Identifier)
 			o.clearGate(issue.ID)
 			continue
-		case assigneeOther:
+		case assigneeOther, assigneeNotContinuo:
 			o.logger.Debug("担当continuo がこの continuo ではないので、direct chat の pane を用意しません",
 				"identifier", issue.Identifier)
 			o.clearGate(issue.ID)

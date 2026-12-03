@@ -336,6 +336,12 @@ type runState struct {
 	//
 	// **`beginAttempt` で偽へ戻す。**やり直した attempt では、また1回出してよい。
 	quotaReleaseUnknownWarned bool
+	// quotaReleaseNotContinuoWarned は「担当continuo の値が continuo の選択肢ではないので見送ります」を
+	// 既に1回出したかどうかである（issue #369 実装レビュー4周目）。
+	//
+	// **`quotaReleaseUnknownWarned` と分ける。**1つを共有すると、先に出したほうが、もう一方を
+	// attempt のあいだ丸ごと黙らせる。`beginAttempt` で偽へ戻す。
+	quotaReleaseNotContinuoWarned bool
 	// paneUnreadableWarned は「画面の状態を読めない」を既に1回出したかである（issue #173）。
 	//
 	// **`quotaReleaseUnknownWarned` と分ける。**1つを共有すると、
@@ -1580,6 +1586,27 @@ func (rs *runState) noteQuotaReleaseUnknown() bool {
 	return true
 }
 
+// noteQuotaReleaseNotContinuo は「担当continuo の値が continuo の選択肢ではないので見送ります」を
+// 出してよいかを返す（issue #369 実装レビュー4周目。札は `noteQuotaReleaseUnknown` と分ける）。
+//
+// 戻り値: この attempt で初めてなら true。
+func (rs *runState) noteQuotaReleaseNotContinuo() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.quotaReleaseNotContinuoWarned {
+		return false
+	}
+	rs.quotaReleaseNotContinuoWarned = true
+	return true
+}
+
+// clearQuotaReleaseNotContinuoWarned は「continuo の選択肢ではない」の札を下ろす（値が選択肢でなくなくなったとき）。
+func (rs *runState) clearQuotaReleaseNotContinuoWarned() {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.quotaReleaseNotContinuoWarned = false
+}
+
 // notePaneUnreadable は「画面の状態を読めない」を出してよいかを返す（issue #173）。
 //
 // **`noteQuotaReleaseUnknown` と札を分ける。**1つを共有すると、
@@ -2804,6 +2831,7 @@ func (rs *runState) beginAttempt(resumed bool) int {
 	rs.QuotaProbeStateSeq = 0
 	// **「担当を確かめられない」の1回きりの Warn も戻す**（issue #173）。
 	rs.quotaReleaseUnknownWarned = false
+	rs.quotaReleaseNotContinuoWarned = false
 	rs.paneUnreadableWarned = false
 	rs.quotaReleaseFailedWarned = false
 	// **「1週間の枠の余裕が無くなった時刻」も忘れる**（issue #173）。

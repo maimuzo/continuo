@@ -385,14 +385,22 @@ func TestFetchAssigneeValues_同じ名前の欄が2つならもう1つの欄の�
 	if err != nil {
 		t.Fatalf("FetchAssigneeValues が失敗しました: %v", err)
 	}
-	var item4 *tracker.AssigneeItemValue
+	var item1, item4 *tracker.AssigneeItemValue
 	for i := range vals.Items {
-		if vals.Items[i].ItemID == "item4" {
+		switch vals.Items[i].ItemID {
+		case "item1":
+			item1 = &vals.Items[i]
+		case "item4":
 			item4 = &vals.Items[i]
 		}
 	}
-	if item4 == nil {
-		t.Fatalf("item4 が返りません: %+v", vals.Items)
+	if item1 == nil || item4 == nil {
+		t.Fatalf("item1 か item4 が返りません: %+v", vals.Items)
+	}
+	// **item1 は使う欄に値があるが、`fieldValueByName` が新しい欄を返すので見えない。**空と読み、
+	// もう1つの欄の値とも読まない（新しい欄に値が無いので）。
+	if !item1.Empty() || item1.FromOtherField || item1.OptionID != "" {
+		t.Errorf("新しい欄に値の無い item1 を空と読みません: %+v", *item1)
 	}
 	if !item4.FromOtherField {
 		t.Errorf("使わない欄の値を FromOtherField と読みません: %+v", *item4)

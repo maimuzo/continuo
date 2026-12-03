@@ -110,7 +110,7 @@ func TestDispatch_取り下げは今回書いたholdがいちばん新しいと�
 		held handoff.Hold
 		want int
 	}{
-		"今回は書いていない":   {held: handoff.Hold{}, want: 0},
+		"今回は書いていない":    {held: handoff.Hold{}, want: 0},
 		"今回書いたholdは古い": {held: handoff.Hold{OwnerID: testSelfULID, At: now.Add(-time.Hour)}, want: 0},
 		"今回書いたholdが最新": {held: handoff.Hold{OwnerID: testSelfULID, At: now}, want: 1},
 	}

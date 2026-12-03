@@ -305,10 +305,33 @@ func TestSource_選択肢を書く関数は欄を名前でしか引かずidを�
 }
 
 // checkAssignedOnlyFrom は、関数の中で name へ代入する式が、全部 fn の呼び出しであることを確かめる。
+//
+// **`var name = 式` の形（宣言で値を入れる）も代入として数える**（issue #369 実装レビュー4周目）。
+// 数えないと、`var inputs = 別の作り方()` で作った一覧を渡しても、この検査を素通りする。
 func checkAssignedOnlyFrom(t *testing.T, fd *ast.FuncDecl, name, fn string) {
 	t.Helper()
 	assigned := 0
+	check := func(rhs ast.Expr) {
+		assigned++
+		call, ok := rhs.(*ast.CallExpr)
+		if !ok || exprString(call.Fun) != fn {
+			t.Errorf("%s を %s 以外から作っています: %s", name, fn, exprString(rhs))
+		}
+	}
 	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		if vs, ok := n.(*ast.ValueSpec); ok {
+			for i, id := range vs.Names {
+				if id.Name != name || len(vs.Values) == 0 {
+					continue
+				}
+				rhs := vs.Values[0]
+				if len(vs.Values) == len(vs.Names) {
+					rhs = vs.Values[i]
+				}
+				check(rhs)
+			}
+			return true
+		}
 		as, ok := n.(*ast.AssignStmt)
 		if !ok {
 			return true
@@ -318,15 +341,11 @@ func checkAssignedOnlyFrom(t *testing.T, fd *ast.FuncDecl, name, fn string) {
 			if !ok || id.Name != name {
 				continue
 			}
-			assigned++
 			rhs := as.Rhs[0]
 			if len(as.Rhs) == len(as.Lhs) {
 				rhs = as.Rhs[i]
 			}
-			call, ok := rhs.(*ast.CallExpr)
-			if !ok || exprString(call.Fun) != fn {
-				t.Errorf("%s を %s 以外から作っています: %s", name, fn, exprString(rhs))
-			}
+			check(rhs)
 		}
 		return true
 	})

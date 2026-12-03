@@ -60,6 +60,9 @@ const (
 //	値が空 ＋ 自分の hold が生きている / hold が無い / hold を読めない … 何もしない
 //	値が continuo の選択肢ではない           何もしない（誰へ移ったのかを言えない）
 //
+// **値が空のときの hold は、holdStateCached の覚えで読む**（issue の更新時刻が変わらなければ読み直さない。
+// issue #369 実装レビュー4周目 HIGH）。
+//
 // **draft issue（ノード ID が無い）では何もしない。**担当continuo もコメントも書けない。
 //
 // ctx: 呼び出しに適用するコンテキスト。
@@ -74,6 +77,10 @@ func (o *Orchestrator) observeAssignee(ctx context.Context, rs *runState, value 
 	}
 	set, owner := valueOwner(value)
 	self := o.selfID()
+	if set {
+		// **値が空でなくなったら、値が空のときに覚えた hold の材料を捨てる**（holdStateCached）。
+		o.forgetHoldViews(nodeID)
+	}
 	switch {
 	case set && owner == self:
 		rs.markHandoffChecked(o.now())
@@ -96,12 +103,14 @@ func (o *Orchestrator) observeAssignee(ctx context.Context, rs *runState, value 
 			// **印は付いたままにする。**他の continuo が欄を空にしても、自分の選択肢へ戻るまでは自分の担当ではない。
 			break
 		}
-		taken, known := o.emptyValueTakenFromSelf(ctx, issue)
+		// **巡回ごとに通るので、hold の材料は覚えを使う**（holdStateCached。issue #369 実装レビュー4周目 HIGH）。
+		// 覚えを使わないと、値が空の run の数だけ、巡回ごとにコメントを全件読む。
+		hold, known := o.holdStateCached(ctx, issue)
 		if !known {
 			break
 		}
 		rs.markHandoffChecked(o.now())
-		if !taken {
+		if o.emptyValueStateFrom(hold) == emptyValueOwn {
 			// hold が無い（前の版で着手した run など）・自分の hold が生きている・まだ誰も外していない。
 			break
 		}
@@ -152,8 +161,12 @@ func (o *Orchestrator) tryUnmarkHandoff(ctx context.Context, rs *runState) {
 
 // decideHandoffPush は、印の付いた run で push を頼むか手を離すかを決める（計画の「前の担当」）。
 //
-// **いちばん新しい hold が自分のもので、それより後に自分を `from` に持つ released が無いときだけ push を頼む。**
-// 期限切れで外された（released が付いた）ときは、新しい担当が既に続きを始めているかもしれないので頼まない。
+// **自分の hold が生きている（いちばん新しい hold が自分のもので、released が無く、期限も切れていない）ときだけ
+// push を頼む**（issue #369 実装レビュー4周目）。期限が切れていれば、新しい担当は前の担当を待たずに着手する
+// （handoff.Assess は生きた hold だけを待つ）ので、push を頼むと同じ branch で2者が動きうる。
+// そのときは push を頼まずに手を離し（handoffPushLeave）、handOverWorktree が push していない変更があることを
+// released に書く（branch・短い hash・worktree を残したこと）。
+// 期限切れで外された（released が付いた）ときも、新しい担当が既に続きを始めているかもしれないので頼まない。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
@@ -163,7 +176,7 @@ func (o *Orchestrator) decideHandoffPush(ctx context.Context, rs *runState) hand
 	if !known {
 		return handoffPushUnknown
 	}
-	if hold.LatestOwnedBy(o.selfID()) {
+	if hold.OwnedLiveBy(o.selfID()) {
 		return handoffPushAsk
 	}
 	return handoffPushLeave
@@ -338,14 +351,19 @@ func (o *Orchestrator) leaveForHandoffClaimed(ctx context.Context, rs *runState)
 	defer cancel()
 	o.stopWorker(cleanupCtx, rs, closedRecordSkip)
 	o.release(rs)
-	if snap.WorktreePath == "" {
-		return
-	}
-	identity, err := o.ws.ReadIdentity(snap.WorktreePath)
-	if err != nil {
-		o.logger.Warn("worktree の身元ファイルを読めないので、released は次の巡回で書きます",
-			"identifier", issue.Identifier, "path", snap.WorktreePath, "error", err)
-		return
+	// **身元ファイルを読めなくても、worktree のパスが分からなくても、released は書く**（issue #369 実装レビュー4周目）。
+	// 巡回の run の無い worktree の道は身元ファイルを読めない worktree を飛ばすので、ここで書かないと誰も書かず、
+	// 新しい担当は hold の期限まで待たされる。handOverWorktree は身元無しでも item の ID と issue から書ける。
+	var identity *workspace.Identity
+	if snap.WorktreePath != "" {
+		id, err := o.ws.ReadIdentity(snap.WorktreePath)
+		if err != nil {
+			o.logger.Warn("worktree の身元ファイルを読めないので、身元ファイル無しで released を書きます"+
+				"（branch の名前は設定から組み立てます）",
+				"identifier", issue.Identifier, "path", snap.WorktreePath, "error", err)
+		} else {
+			identity = id
+		}
 	}
 	// **片付けと書き込みは時間がかかりうるので、pane を閉じる期限とは別に切る。**
 	handCtx, cancelHand := context.WithTimeout(context.WithoutCancel(ctx), handOverBudget)
@@ -454,7 +472,9 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 	}
 	// **欄が空のまま手を離すとき（別の continuo の hold が新しい）は、本文の1行目を変える。**
 	// 「別の continuo の選択肢になっています」と書くと、欄を見た人が食い違いに迷う。
-	// **値が continuo の選択肢でないとき（direct chat の手を離す経路）も、そう書く**（issue #369 実装レビュー3周目）。
+	// **値が continuo の選択肢でないときも、そう書く**（issue #369 実装レビュー3周目）。direct chat の道は4周目から
+	// 選択肢でない値では手を離さないので、ここへ来るのは、他の continuo の選択肢で手を離すと決めたあと、
+	// released を書くまでに人間が選択肢でない値へ書き換えたときだけである。
 	if v, ok := o.assigneeValueOf(ctx, itemID); ok {
 		if set, owner := valueOwner(v); !set {
 			r.EmptyValue = true
@@ -469,11 +489,16 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 			clonePath = p
 		}
 	}
-	if t.DirectChat {
+	switch {
+	case t.DirectChat:
 		r.Reason = handoff.ReleaseReasonHandedOverDirectChat
 		r.Pushed = handoff.PushedNotChecked
 		r.Worktree = handoff.WorktreeKept
-	} else if !o.settleWorktree(ctx, t, identity, &r) {
+	case t.WorktreePath == "":
+		// **worktree のパスが分からない run から手を離した**（issue #369 実装レビュー4周目）。worktree には触らず、
+		// push したかも確かめずに、そう書いた released を書く（`worktree` の欄は空のまま）。
+		r.Pushed = handoff.PushedUnknown
+	case !o.settleWorktree(ctx, t, identity, &r):
 		return false
 	}
 	if err := o.postOwnMarkedComment(ctx, nodeID, handoff.FormatReleased(r)); err != nil {
@@ -573,6 +598,9 @@ func worktreeHead(ctx context.Context, path string) string {
 //	値が他の continuo の選択肢                        手を離す
 //	値が空 ＋ 自分の hold が外れている（emptyValueStateOf が「取られた」） 手を離す
 //	値が空 ＋ 自分から手放した（emptyValueStateOf が「自分から手放した」） 何もしないが true（worktree にも触らない）
+//	値が空 ＋ 取られた ＋ 自分から手放した控え（released）がある ＋ いちばん新しい hold が他の continuo の生きた hold でない
+//	                                                                    何もしないが true（自分から手放したあとの他の continuo の
+//	                                                                    出入りを「取られた」と書かない。issue #369 実装レビュー4周目）
 //	それ以外（自分の値・continuo の選択肢でない値・空で自分の hold・読めない） 何もしない
 //
 // **自分から手放した issue（着手の取りやめ・1週間の手放し・取り下げ）には、値が空のあいだは2通目の released を書かない**
@@ -596,6 +624,10 @@ func (o *Orchestrator) handOverIdleWorktree(
 	ctx context.Context, path string, identity *workspace.Identity, issue tracker.Issue, value tracker.AssigneeItemValue,
 ) bool {
 	set, owner := valueOwner(value)
+	if set {
+		// **値が空でなくなったら、値が空のときに覚えた hold の材料を捨てる**（holdStateCached）。
+		o.forgetHoldViews(issueNodeID(issue))
+	}
 	switch {
 	case set && owner != "" && owner != o.selfID():
 	case !set:
@@ -605,18 +637,26 @@ func (o *Orchestrator) handOverIdleWorktree(
 		if o.handedOverWritten(issue.ID) {
 			// 既に手を離して released を書いた。コメントを読み直さない（巡回ごとの読み取りを増やさない）。
 			// **自分から手放した控え（released）はここで止めない**（handOverWorktree と同じ分け方）。
-			// 値が空のあいだは下の emptyValueStateOf が「自分から手放した」と読んで何もしない。
+			// 値が空のあいだは下の emptyValueStateFrom が「自分から手放した」と読んで何もしない。
 			return true
 		}
-		st, known := o.emptyValueStateOf(ctx, issue)
+		// **巡回ごとに通るので、hold の材料は覚えを使う**（holdStateCached。issue #369 実装レビュー4周目 HIGH）。
+		hold, known := o.holdStateCached(ctx, issue)
 		if !known {
 			return false
 		}
-		switch st {
+		switch o.emptyValueStateFrom(hold) {
 		case emptyValueOwn:
 			return false
 		case emptyValueReleasedBySelf:
 			// 自分から手放した。released は書き終えている。Status で決める片付けもしない（releasedWritten と同じ扱い）。
+			return true
+		}
+		// **自分から手放した控え（released）があるときは、いちばん新しい hold が他の continuo の生きた hold のときだけ
+		// 手を離す**（issue #369 実装レビュー4周目）。自分が手放したあと、別の continuo が hold を書いて、その continuo も
+		// 自分で手放した（値は空）なら、自分の hold は他の continuo に取られたのではない。そこで「欄が空になり、
+		// 別の continuo が担当を取りました」の released を書くと事実と違う。worktree にも触らない。
+		if o.releasedBySelfWritten(issue.ID) && !(hold.Live && hold.Hold.OwnerID != o.selfID()) {
 			return true
 		}
 	default:
@@ -865,6 +905,16 @@ func (o *Orchestrator) handedOverWritten(itemID string) bool {
 	o.loadReleasedLocked()
 	e, ok := o.assignees.released[itemID]
 	return ok && e.handedOver()
+}
+
+// releasedBySelfWritten は、その item で自分から手放した道（releaseOwnValue・releaseStrayHold・書き直し）が
+// released を書いた控え（releasedKindReleased）があるかを返す（issue #369 実装レビュー4周目）。
+func (o *Orchestrator) releasedBySelfWritten(itemID string) bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	o.loadReleasedLocked()
+	e, ok := o.assignees.released[itemID]
+	return ok && !e.Pending && e.Kind == releasedKindReleased
 }
 
 // notePendingReleased は、欄を空にしたのに released を書けなかった item を「書き直し待ち」に控える

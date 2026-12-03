@@ -54,7 +54,7 @@ func Test_着手を取り消す_控えに無い残ったbranchはforceでも消�
 
 // 目的: 控えに在る残った branch は、いままでどおり `--force` で消し、控えからも外れることを確かめる。
 // 与える情報: issue 999 の worktree は無く、控えに足した branch があるリポジトリと `--force`。
-// 成功条件: 終了コードが 0、branch が消えていること。
+// 成功条件: 終了コードが 0、branch が消えていて、控えからも外れていること。
 func Test_着手を取り消す_控えに在る残ったbranchはforceで消す(t *testing.T) {
 	fx := newFixture(t)
 	withBranchList(t, fx)
@@ -68,5 +68,8 @@ func Test_着手を取り消す_控えに在る残ったbranchはforceで消す(
 	assertExit(t, fx, code, abandon.ExitOK)
 	if branchExists(t, fx, branch) {
 		t.Fatalf("控えに在る branch %s を --force で消していない", branch)
+	}
+	if ok, err := fx.Manager.IsRecordedBranch(fx.Repo.Dir, branch); err != nil || ok {
+		t.Errorf("消した branch %s が控えに残っている: %v %v", branch, ok, err)
 	}
 }

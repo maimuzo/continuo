@@ -339,3 +339,15 @@ func (o *Orchestrator) ReleasedWrittenForTest(itemID string) bool {
 func (o *Orchestrator) PostDirectChatHoldForTest(ctx context.Context, issue tracker.Issue) {
 	o.postDirectChatHold(ctx, issue)
 }
+
+// GateHoldOfRunForTest は、その item の run に控えた「着手の関門が書いた hold」を返す
+// （issue #369 実装レビュー4周目。入札に勝って書いた hold も入ることを確かめる）。
+//
+// 戻り値の2つ目: run が登録に在れば true。
+func (o *Orchestrator) GateHoldOfRunForTest(itemID string) (handoff.Hold, bool) {
+	rs, ok := o.lookupRunByID(itemID)
+	if !ok {
+		return handoff.Hold{}, false
+	}
+	return rs.gateHold(), true
+}

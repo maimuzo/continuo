@@ -769,5 +769,8 @@ func (o *Orchestrator) postCommentWithMarker(ctx context.Context, nodeID, body, 
 		)
 	}
 	_, err := o.tracker.PostComment(ctx, nodeID, safe, marker)
+	// **書いたら（書けなくても）hold の材料の覚えを捨てる**（holdStateCached。issue #369 実装レビュー4周目）。
+	// 書く前に取った issue の更新時刻のまま、書いたコメントを含まない覚えを使わない。
+	o.forgetHoldViews(nodeID)
 	return err
 }

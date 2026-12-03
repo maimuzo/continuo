@@ -660,7 +660,8 @@ func FormatReleased(r Released) string {
 	case ReleaseReasonHandedOver, ReleaseReasonHandedOverDirectChat:
 		// **担当continuo は空ではなく、別の continuo に移っている**（issue #369）。1行目から変える。
 		// **欄が空のまま別の continuo の hold が新しいときは、そう書く**（「別の continuo の選択肢」とは書かない）。
-		// **値が continuo の選択肢でないとき（direct chat の手を離す経路）も、そう書く**（issue #369 実装レビュー3周目）。
+		// **値が continuo の選択肢でないときも、そう書く**（issue #369 実装レビュー3周目。手を離すと決めたあと、
+		// released を書くまでに人間が選択肢でない値へ書き換えたとき）。
 		head := i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from)
 		switch {
 		case r.EmptyValue:
@@ -704,6 +705,7 @@ func FormatReleased(r Released) string {
 //	片付けた                   … 先端は push 済み。worktree は片付けた
 //	残した（push 済み）         … 先端は push 済み。worktree は残した（理由）
 //	残した（push していない）   … branch と短い hash、worktree を残したこと、前の担当のディレクトリで abandon を叩くこと
+//	worktree が分からない       … worktree には触らず、push したかも確かめていない
 func handedOverDetail(r Released) string {
 	head := r.Head
 	if head == "" {
@@ -712,6 +714,9 @@ func handedOverDetail(r Released) string {
 	switch {
 	case r.Reason == ReleaseReasonHandedOverDirectChat:
 		return i18n.T(i18n.KeyHandoffReleasedHandedOverDirectChat, r.Branch)
+	case r.Worktree == "":
+		// **worktree のパスが分からない run から手を離した**（issue #369 実装レビュー4周目）。worktree には触っていない。
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverNoWorktree, r.Branch)
 	case r.Worktree == WorktreeRemoved:
 		return i18n.T(i18n.KeyHandoffReleasedHandedOverRemoved, r.Branch, head)
 	case r.Pushed == PushedYes:

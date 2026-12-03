@@ -89,6 +89,34 @@ type assigneeBook struct {
 	// prepared は、PrepareAssigneeField が最後まで通ったかである。
 	// **daemon は復元より前に呼ぶ。**Run の頭はこれが立っていれば呼び直さない。
 	prepared bool
+	// holdViews は、値が空の issue で読んだ hold の材料（立場で絞ったコメント）の覚えである
+	// （issue のノード ID → 覚え。issue #369 実装レビュー4周目 HIGH）。holdStateCached が使う。
+	holdViews map[string]holdViewsEntry
+	// restorePending は、自分の値を書き戻せなかった控えの item の集合である（issue #369 実装レビュー4周目）。
+	// **自分の選択肢が欄に在っても、次の巡回でこの item だけ書き戻しをやり直す。**
+	restorePending map[string]bool
+	// directChatNotContinuoWarned は、direct chat のカードの値が continuo の選択肢でないことを WARN に出した
+	// item の集合である（item ごとに1回。issue #369 実装レビュー4周目）。
+	directChatNotContinuoWarned map[string]bool
+}
+
+// holdViewsRecheckInterval は、値が空の issue の hold の材料を、issue の更新時刻が変わらなくても読み直すまでの間隔である
+// （issue #369 実装レビュー4周目 HIGH）。
+//
+// **更新時刻が取れない issue では、この間隔だけで読み直しを決める。**hold の期限（生きているか）は覚えた材料から
+// 毎回いまの時刻で数え直すので、この間隔は「更新時刻に表れないコメントの変化（立場の読み直しなど）」を拾う上限である。
+const holdViewsRecheckInterval = 10 * time.Minute
+
+// holdViewsEntry は holdViews の1件である。
+type holdViewsEntry struct {
+	// views は立場で絞ったあとのコメントである（AssessHold へ渡す材料）。
+	views []handoff.CommentView
+	// readAt は読んだ時刻である（o.now()）。
+	readAt time.Time
+	// updatedAt は読んだときの issue の更新時刻である（取れなければ nil）。
+	updatedAt *time.Time
+	// commentCount は読んだときの issue のコメントの件数である。
+	commentCount int
 }
 
 // selfID はこの continuo の ULID を返す。
@@ -256,6 +284,12 @@ func (o *Orchestrator) rebuildOwnOption(ctx context.Context, startup bool) (bool
 	if lookup.Field != nil {
 		if own := lookup.Field.OptionsOf(self); len(own) > 0 {
 			o.rememberOwnOption(own)
+			// **前の巡回で書き戻せなかった item だけ、やり直す**（issue #369 実装レビュー4周目）。
+			// 選択肢を足し直した巡回で値を戻せなかったら、次の巡回では選択肢が在るので、ここで拾わないと
+			// 二度と書き戻さない（direct chat なら空が2巡回続いて failure_state、通常は hold の期限で他へ渡る）。
+			if pending := o.restorePendingIDs(); len(pending) > 0 {
+				o.restoreOwnItems(ctx, pending)
+			}
 			return false, nil
 		}
 	}
@@ -278,7 +312,13 @@ func (o *Orchestrator) rebuildOwnOption(ctx context.Context, startup bool) (bool
 		o.logger.Warn("担当continuo の欄に自分の選択肢が無かったので足し直しました（別の continuo か人間が消したと見られます）",
 			"表示名", o.selfDisplayName())
 	}
-	o.restoreOwnItems(ctx)
+	// **足し直した選択肢の書き込みが値を戻せなかった item のうち、控えのものも、書き戻しのやり直しに積む。**
+	for _, f := range write.Failures {
+		if o.isOwnItem(f.ItemID) {
+			o.markRestorePending([]string{f.ItemID})
+		}
+	}
+	o.restoreOwnItems(ctx, o.ownItemIDs())
 	return true, nil
 }
 
@@ -321,22 +361,41 @@ func (o *Orchestrator) warnOptionWrite(w tracker.AssigneeOptionWrite) {
 //
 // **空の item だけに書く。**読んでから書くまでに人間や他の continuo が選んだ値を上書きしない。
 // 限界は計画の「自分の選択肢が消されたとき」にある（人間が空にした item へも書き戻しうる。FAQ が受ける）。
-func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
-	ids := o.ownItemIDs()
+//
+// **書き戻せなかった item（値を読めない・hold を読めない・書き込みが断られた）は、やり直しの控え
+// （restorePending）に積む**（issue #369 実装レビュー4周目）。次の巡回の rebuildOwnOption が、自分の選択肢が
+// 欄に在ってもその item だけやり直す。書き戻せた・書き戻さないと決めた・控えから外れた item は控えから下ろす。
+//
+// ids: 見る item の ID（控えの全部か、やり直しの控え）。
+func (o *Orchestrator) restoreOwnItems(ctx context.Context, ids []string) {
+	ids = o.filterOwnItems(ids)
 	if len(ids) == 0 {
 		return
 	}
 	optionID := o.ownOptionID()
 	if optionID == "" {
+		o.markRestorePending(ids)
 		return
 	}
 	values, err := o.fetchValuesChunked(ctx, ids)
 	if err != nil {
 		o.logger.Warn("自分の担当だった item の値を読めないので、書き戻しは次の巡回でやり直します", "error", err)
+		o.markRestorePending(ids)
 		return
+	}
+	seen := make(map[string]bool, len(values))
+	for _, v := range values {
+		seen[v.ItemID] = true
+	}
+	for _, id := range ids {
+		if !seen[id] {
+			// **もう見えない item。**書き戻す先が無いので、やり直しには積まない。
+			o.clearRestorePending(id)
+		}
 	}
 	for _, v := range values {
 		if !v.Empty() {
+			o.clearRestorePending(v.ItemID)
 			continue
 		}
 		// **自分の担当が外れた item には書き戻さない**（issue #369。impl-brief の own-items の決まりと、実装レビュー2周目）。
@@ -344,8 +403,10 @@ func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
 		// 自分の hold に released が付いていれば、控えから外す。hold が1件も無いときだけ従来どおり書き戻す。
 		// 読めなければ書き戻さず、次の巡回で見直す（外されたのに書き戻すと、担当を奪い返すことになる）。
 		if restore, known := o.mayRestoreOwnItem(ctx, v); !known {
+			o.markRestorePending([]string{v.ItemID})
 			continue
 		} else if !restore {
+			o.clearRestorePending(v.ItemID)
 			o.forgetOwnItem(v.ItemID)
 			o.logger.Info("いちばん新しい hold が自分のものでないか、自分の hold のあとに released が書かれているので、"+
 				"この item へは書き戻さず控えから外します",
@@ -353,11 +414,63 @@ func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
 			continue
 		}
 		if err := o.tracker.SetAssigneeValue(ctx, v.ItemID, optionID); err != nil {
-			o.logger.Warn("自分の担当だった item へ自分の値を書き戻せませんでした", "identifier", v.Identifier, "error", err)
+			o.logger.Warn("自分の担当だった item へ自分の値を書き戻せませんでした（次の巡回でやり直します）",
+				"identifier", v.Identifier, "error", err)
+			o.markRestorePending([]string{v.ItemID})
 			continue
 		}
+		o.clearRestorePending(v.ItemID)
 		o.logger.Info("選択肢が消えて空になった item へ、自分の値を書き戻しました", "identifier", v.Identifier)
 	}
+}
+
+// markRestorePending は、書き戻しをやり直す item を控える（restoreOwnItems）。
+func (o *Orchestrator) markRestorePending(ids []string) {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	if o.assignees.restorePending == nil {
+		o.assignees.restorePending = map[string]bool{}
+	}
+	for _, id := range ids {
+		if id != "" {
+			o.assignees.restorePending[id] = true
+		}
+	}
+}
+
+// clearRestorePending は、書き戻しのやり直しの控えからその item を下ろす。
+func (o *Orchestrator) clearRestorePending(itemID string) {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	delete(o.assignees.restorePending, itemID)
+}
+
+// restorePendingIDs は、書き戻しをやり直す item の ID を名前順に返す（控え（own-items.json）から外れたものは落とす）。
+func (o *Orchestrator) restorePendingIDs() []string {
+	o.assignees.mu.Lock()
+	ids := make([]string, 0, len(o.assignees.restorePending))
+	for id := range o.assignees.restorePending {
+		ids = append(ids, id)
+	}
+	o.assignees.mu.Unlock()
+	sort.Strings(ids)
+	return o.filterOwnItems(ids)
+}
+
+// filterOwnItems は、ids のうち控え（own-items.json）に載っているものだけを返す。
+// **載っていないものは、やり直しの控えからも下ろす**（自分で手放した・他の continuo の値になった item へ書き戻さない）。
+func (o *Orchestrator) filterOwnItems(ids []string) []string {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if o.assignees.ownItems[id] {
+			out = append(out, id)
+			continue
+		}
+		delete(o.assignees.restorePending, id)
+	}
+	return out
 }
 
 // mayRestoreOwnItem は、値が空になった控えの item へ自分の値を書き戻してよいかを hold から読む（restoreOwnItems から呼ぶ）。
@@ -398,12 +511,16 @@ func (o *Orchestrator) ownOptionID() string {
 	return o.assignees.ownOptionID
 }
 
-// ensureOwnOptionID は自分の選択肢の ID を返す。まだ分からなければ欄を引いて確かめる（無ければ足す）。
+// ensureOwnOptionID は自分の選択肢の ID を返す。まだ分からなければ欄を引いて確かめる（選択肢が無ければ足す）。
+//
+// **欄は作らない**（issue #369 実装レビュー4周目）。走っている途中に呼ばれるので、起動時でない呼び方
+// （rebuildOwnOption の startup が偽）にする。欄を作るのは起動時の PrepareAssigneeField だけである。
+// 欄が無ければ選択肢の ID は分からないまま、KeyOrchestratorAssigneeOwnOptionMissing の誤りを返す。
 func (o *Orchestrator) ensureOwnOptionID(ctx context.Context) (string, error) {
 	if id := o.ownOptionID(); id != "" {
 		return id, nil
 	}
-	if _, err := o.rebuildOwnOption(ctx, true); err != nil {
+	if _, err := o.rebuildOwnOption(ctx, false); err != nil {
 		return "", err
 	}
 	id := o.ownOptionID()
@@ -860,20 +977,105 @@ func (o *Orchestrator) trustedCommentViews(ctx context.Context, issue tracker.Is
 // 戻り値の1つ目: いちばん新しい hold の状態。
 // 戻り値の2つ目: 判定できたなら true（コメントを読めない・立場を読めないときは false。その回は判定しない）。
 func (o *Orchestrator) holdStateOf(ctx context.Context, issue tracker.Issue) (handoff.HoldState, bool) {
+	views, known := o.trustedHoldViews(ctx, issue)
+	if !known {
+		return handoff.HoldState{}, false
+	}
+	return handoff.AssessHold(views, o.now(), o.handoffIdleTimeout()), true
+}
+
+// trustedHoldViews は、その issue のコメントを全件読み、立場で絞ったものを返す（holdStateOf と holdStateCached の材料）。
+//
+// 戻り値の2つ目: 読めたなら true（draft issue・コメントや立場を読めないときは偽）。
+func (o *Orchestrator) trustedHoldViews(ctx context.Context, issue tracker.Issue) ([]handoff.CommentView, bool) {
 	nodeID := issueNodeID(issue)
 	if nodeID == "" {
-		return handoff.HoldState{}, false
+		return nil, false
 	}
 	comments, _, err := o.tracker.FetchAllComments(ctx, nodeID, o.cfg.Tracker.Provider.Comments)
 	if err != nil {
 		o.logger.Warn("hold を確かめるためにコメントを読めませんでした", "identifier", issue.Identifier, "error", err)
-		return handoff.HoldState{}, false
+		return nil, false
 	}
 	views, err := o.trustedCommentViews(ctx, issue, comments)
 	if err != nil {
+		return nil, false
+	}
+	return views, true
+}
+
+// holdStateCached は、holdStateOf と同じ判定を、**値が空の issue を巡回ごとに見る道のために覚えを使って**返す
+// （issue #369 実装レビュー4周目 HIGH。設計 3-31・3-77a の「巡回ごとにコメントを全件読まない」）。
+//
+// **覚えを使う条件。**同じ issue の覚えがあり、issue の更新時刻とコメントの件数が覚えたときと同じで
+// （GitHub はコメントが付くと issue の更新時刻を進める）、覚えてから holdViewsRecheckInterval を過ぎていないこと。
+// 更新時刻が取れない issue では、件数と時間だけで決める。**hold が生きているか（期限）は、覚えた材料から
+// いまの時刻で数え直す**ので、時間が経って期限が切れたことは覚えを使っても見える。
+//
+// **使うのは、値が空の issue を巡回ごとに見る3つの道だけである**（run の印を付ける observeAssignee・
+// run の無い worktree の handOverIdleWorktree・片付けられない worktree の mayMoveForAssignees）。
+// 消す・書く・push を頼む直前の判定（verifyHandoff・mayReleaseOwnWork・decideHandoffPush など）は、
+// いまどおり holdStateOf で読み直す。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue（巡回で取り直したもの。UpdatedAt と CommentCount を使う）。
+// 戻り値は holdStateOf と同じ。
+func (o *Orchestrator) holdStateCached(ctx context.Context, issue tracker.Issue) (handoff.HoldState, bool) {
+	nodeID := issueNodeID(issue)
+	if nodeID == "" {
 		return handoff.HoldState{}, false
 	}
-	return handoff.AssessHold(views, o.now(), o.handoffIdleTimeout()), true
+	now := o.now()
+	o.assignees.mu.Lock()
+	e, ok := o.assignees.holdViews[nodeID]
+	o.assignees.mu.Unlock()
+	if ok && e.fresh(issue, now) {
+		return handoff.AssessHold(e.views, now, o.handoffIdleTimeout()), true
+	}
+	views, known := o.trustedHoldViews(ctx, issue)
+	if !known {
+		o.forgetHoldViews(nodeID)
+		return handoff.HoldState{}, false
+	}
+	o.assignees.mu.Lock()
+	if o.assignees.holdViews == nil {
+		o.assignees.holdViews = map[string]holdViewsEntry{}
+	}
+	o.assignees.holdViews[nodeID] = holdViewsEntry{
+		views: views, readAt: now, updatedAt: issue.UpdatedAt, commentCount: issue.CommentCount,
+	}
+	o.assignees.mu.Unlock()
+	return handoff.AssessHold(views, now, o.handoffIdleTimeout()), true
+}
+
+// fresh は、覚えをいまの issue に使ってよいかを返す（holdStateCached の「覚えを使う条件」）。
+func (e holdViewsEntry) fresh(issue tracker.Issue, now time.Time) bool {
+	if now.Sub(e.readAt) >= holdViewsRecheckInterval || now.Before(e.readAt) {
+		return false
+	}
+	if issue.CommentCount != e.commentCount {
+		return false
+	}
+	switch {
+	case issue.UpdatedAt == nil && e.updatedAt == nil:
+		return true
+	case issue.UpdatedAt == nil || e.updatedAt == nil:
+		return false
+	}
+	return issue.UpdatedAt.Equal(*e.updatedAt)
+}
+
+// forgetHoldViews は、その issue の hold の材料の覚えを捨てる。
+//
+// **捨てる場面。**値が空でなくなったとき（3つの道の呼び出し側）と、この continuo が印のコメントを書いたとき
+// （postOwnMarkedComment。書いた直後の巡回で、書く前に取った更新時刻のまま覚えを使わない）。
+func (o *Orchestrator) forgetHoldViews(nodeID string) {
+	if nodeID == "" {
+		return
+	}
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	delete(o.assignees.holdViews, nodeID)
 }
 
 // ===== 同じ PC で branch が別の worktree に出たまま =====

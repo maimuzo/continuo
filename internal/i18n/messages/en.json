@@ -1,5 +1,5 @@
 {
-  "_source_sha256": "60600bc13f4dacdb915f4b0e784bbcc643796b63d0ea85c7e22bb1f22cfd9f95",
+  "_source_sha256": "1c531864837384d598442b18966aef0afacb5aab5a189ae3ba5a384b313acffc",
   "abandon.board_not_listed": "Issue %s is not listed on the kanban board",
   "abandon.deferred_reason": "  Reason: %s",
   "abandon.dry_run_note": "This is --dry-run. Nothing was deleted.",
@@ -598,6 +598,7 @@
   "handoff.released.handed_over_not_continuo_head": "**%s let go of this issue. The 担当continuo value is no longer a continuo option.**",
   "handoff.released.handed_over_kept": "**Branch `%[1]s` (tip `%[2]s`) still has changes that were not pushed.** The worktree has been kept (%[3]s). To decide whether to push or discard them, run `continuo abandon %[4]s` in the directory where the previous owner's continuo was started.",
   "handoff.released.handed_over_kept_pushed": "The tip `%[2]s` of branch `%[1]s` is on the remote. The worktree has been kept (%[3]s). The next owner can continue from the remote.",
+  "handoff.released.handed_over_no_worktree": "This continuo did not know where the worktree for this issue was, so it did not touch any worktree and did not check whether branch `%s` was pushed.",
   "handoff.released.handed_over_removed": "The tip `%[2]s` of branch `%[1]s` is on the remote and there were no local changes, so the worktree has been removed. The next owner can continue from the remote.",
   "handoff.released.reassign": "**The 担当continuo field of this issue was cleared. The next owner is decided by a new round of bids.**",
   "handoff.released.weekly_wait_limit": "**%s went past its limit for waiting on the weekly usage window, so it released the assignment itself.** workspace_hooks.after_run has already run. **If it includes `git push`, the next machine that picks up this branch can continue from the remote.** If it does not, the commits exist only in this worktree (the worktree has been kept).",
