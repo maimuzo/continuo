@@ -396,6 +396,8 @@ type fakeGitHub struct {
 	timeline *timeline
 	// queries は受け取ったクエリの種別を受け取った順に記録したものである。
 	queries []string
+	// assignee は担当continuo の欄の状態である（issue #369。fake_assignee_test.go）。
+	assignee *fakeAssigneeField
 }
 
 // statusOptions は偽カンバンの Status の選択肢である（設定と一致させる）。
@@ -415,6 +417,7 @@ func newFakeGitHub(t *testing.T, owner string, tl *timeline, items ...*boardItem
 		items:    map[string]*boardItem{},
 		comments: map[string][]boardComment{},
 		timeline: tl,
+		assignee: &fakeAssigneeField{},
 	}
 	for _, it := range items {
 		fg.items[it.ItemID] = it
@@ -462,6 +465,11 @@ func (fg *fakeGitHub) AddComment(nodeID, body string) {
 
 // handle は1件の GraphQL リクエストに答える。
 func (fg *fakeGitHub) handle(w http.ResponseWriter, r *http.Request) {
+	// **REST は GET で来る**（コメントの投稿者の立場。issue #369）。GraphQL は POST だけである。
+	if r.Method == http.MethodGet {
+		fg.handleREST(w, r)
+		return
+	}
 	var req struct {
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables"`
@@ -471,14 +479,20 @@ func (fg *fakeGitHub) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kind, body := fg.respond(req.Query, req.Variables)
-
-	fg.mu.Lock()
-	fg.queries = append(fg.queries, kind)
-	fg.mu.Unlock()
-	fg.timeline.note("gql." + kind)
+	// **担当continuo の欄の問い合わせを先に見る**（issue #369）。値を書く mutation は Status と
+	// 同じ文なので、欄の ID で見分ける。
+	kind, body, gqlErrs, ok := fg.respondAssignee(req.Query, req.Variables)
+	if !ok {
+		kind, body = fg.respond(req.Query, req.Variables)
+	}
+	fg.noteQuery(kind)
 
 	w.Header().Set("Content-Type", "application/json")
+	// **errors があるときは data を返さない。**本物の GitHub もそう返す。
+	if len(gqlErrs) > 0 {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": gqlErrs})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": body})
 }
 
@@ -522,6 +536,9 @@ func (fg *fakeGitHub) respond(query string, vars map[string]any) (string, map[st
 		return "comments", map[string]any{"node": fg.commentsPayload(vars)}
 	case strings.Contains(query, "addComment"):
 		return "add_comment", fg.addComment(vars)
+	case strings.Contains(query, "viewer {"):
+		// **gh の持ち主**（担当の印の立場を確かめる経路が、自分のログイン名と比べる。issue #369）。
+		return "viewer", map[string]any{"viewer": map[string]any{"id": "U_2", "login": "continuo"}}
 	default:
 		return "unknown", map[string]any{}
 	}
@@ -667,7 +684,7 @@ func (fg *fakeGitHub) commentsPayload(vars map[string]any) map[string]any {
 	for i := len(list) - 1; i >= 0; i-- {
 		nodes = append(nodes, map[string]any{
 			"id":        fmt.Sprintf("IC_%d", i),
-			"url":       "https://github.com/comment",
+			"url":       fmt.Sprintf("https://github.com/%s/hello-world/issues/1#issuecomment-%d", fg.Owner, i+1),
 			"body":      list[i].Body,
 			"createdAt": list[i].CreatedAt.UTC().Format(time.RFC3339Nano),
 			"author":    map[string]any{"login": "agent", "id": "U_1"},

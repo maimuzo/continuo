@@ -29,7 +29,7 @@ type Unlocker interface {
 
 // Tracker は abandon が使うカンバンの読み書きの部分集合である。
 //
-// **`*tracker.Adapter` がこれを満たす。**Status を読む・動かす以外は使わない。
+// **`*tracker.Adapter` がこれを満たす。**Status を読む・動かすことと、担当continuo の欄を読むこと以外は使わない。
 type Tracker interface {
 	// Bootstrap は project と Status フィールドの ID を解決する。
 	// **UpdateStatus を呼ぶ前に必ず通す。**
@@ -43,6 +43,10 @@ type Tracker interface {
 	// VerifyKnownStates は、渡した Status 名がすべてカンバンの選択肢にあるかを確かめる。
 	// **Bootstrap を通してから呼ぶこと。**
 	VerifyKnownStates(states []string) error
+	// FetchAssigneeValuesByItemIDs は、project item の担当continuo の欄の値を読む（issue #369）。
+	// **Status を書く前に、担当が別の continuo へ移っていないかを確かめるために使う。**
+	// 欄が無ければ値は空で返る。
+	FetchAssigneeValuesByItemIDs(ctx context.Context, itemIDs []string) ([]tracker.AssigneeItemValue, error)
 }
 
 // PaneLister は herdr の pane の一覧を取る部分集合である。

@@ -1022,6 +1022,13 @@ func (o *Orchestrator) restoreWithoutPane(
 func (o *Orchestrator) applyOrphanRunningAction(ctx context.Context, issue tracker.Issue, c restoreCandidate) {
 	switch o.cfg.Restart.OrphanRunningAction {
 	case "to_dispatch_state":
+		// **担当continuo が別の continuo なら、Status を戻さない**（issue #369）。
+		// worktree は次の巡回の run の無いときの道が手放す。
+		if o.foreignOwnedNow(ctx, issue) {
+			o.logger.Info("担当continuo が別の continuo なので、pane の無い run の Status を戻しません"+
+				"（worktree は次の巡回で手放します）", "identifier", issue.Identifier)
+			return
+		}
 		o.logger.Info("pane の無い実行中の run の Status を dispatch_state へ戻します",
 			"identifier", issue.Identifier, "遷移先", o.cfg.Tracker.DispatchState)
 		moved, err := o.tracker.UpdateStatus(
@@ -1065,6 +1072,14 @@ func (o *Orchestrator) applyOrphanRunningAction(ctx context.Context, issue track
 // reason: 人間へ見せる理由。
 // hc: 「調べるところ」に出す場所。空の項目は行ごと出さない。
 func (o *Orchestrator) moveToFailure(ctx context.Context, issue tracker.Issue, reason string, hc handoffContext) {
+	// **先に担当continuo を読み直す**（issue #369）。他の continuo の選択肢なら、Status も通知も書かない。
+	// worktree は次の巡回の run の無いときの道（`reconcileWorktrees`）が手放し、released を1度だけ書く。
+	// **呼び出し元は復元の3か所だけである。**どれも pane を閉じる道なので、ここで止めても pane は残らない。
+	if o.foreignOwnedNow(ctx, issue) {
+		o.logger.Info("担当continuo が別の continuo なので、Status を failure_state へ落とさず、通知も書きません"+
+			"（worktree は次の巡回で手放します）", "identifier", issue.Identifier)
+		return
+	}
 	moved, err := o.writeFailureState(ctx, issue)
 	if err != nil {
 		return

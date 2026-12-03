@@ -66,6 +66,9 @@ func (o *Orchestrator) resumeBackoff(ctx context.Context, dispatchAllowed bool) 
 //
 // ctx: 呼び出しに適用するコンテキスト。
 func (o *Orchestrator) reconcileRunning(ctx context.Context) {
+	// **先に担当continuo の欄を見て、引き継ぎの印を付け・外す**（issue #369。巡回ごと）。
+	// 印の付いた run は、このあとの照合で Status を書く道へ入っても、本体の頭で手を離す道へ曲がる。
+	o.observeRunAssignees(ctx)
 	runs := o.snapshotRuns()
 	if len(runs) == 0 {
 		return
@@ -367,6 +370,12 @@ func (o *Orchestrator) reconcileWorktrees(ctx context.Context) {
 	for _, issue := range issues {
 		states[issue.ID] = issue
 	}
+	// **担当continuo の値をまとめて読む**（issue #369。計画の「前の担当（run の無いとき）」）。
+	// この巡回の写しにあればそれを使い、無いものだけを読む。
+	// **読めなければ、手を離す道だけを飛ばし、ほかはいつもどおり扱う。**Status で決める片付けは、
+	// 片付けられないときの知らせ（`noteUncleaned`）が担当continuo を自分で読み、他の continuo の担当なら
+	// Status を動かさない（issue #359）。飛ばさずに巡回ごと止めると、その数え上げが進まない。
+	values, _ := o.orphanAssigneeValues(ctx, ids)
 
 	budget := uncleanablePerPoll
 	for _, orph := range orphans {
@@ -374,6 +383,15 @@ func (o *Orchestrator) reconcileWorktrees(ctx context.Context) {
 		if !ok {
 			o.resetCleanupStreak(orph.path)
 			// もう見えない issue の worktree。**勝手に消さない**（設計 3-4）。
+			continue
+		}
+		// **担当continuo が他の continuo の選択肢なら、手を離して released を1度だけ書く**（issue #369）。
+		// **Status で決める片付けへは進まない。**担当でない continuo は Status を書かない。
+		// **`cleanup.on_states` の Status（Done など）は、いつもどおり片付けの道へ渡す。**片付けられれば消え、
+		// 片付けられなければ、知らせの道が「他の continuo の担当なので Status は動かしていません」と書く（issue #359）。
+		if v, known := values[orph.identity.ProjectItemID]; known && !o.ws.ShouldCleanup(issue.State) &&
+			o.handOverIdleWorktree(ctx, orph.path, orph.identity, issue, v) {
+			o.resetCleanupStreak(orph.path)
 			continue
 		}
 		if o.ws.ShouldCleanup(issue.State) {

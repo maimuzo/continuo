@@ -792,7 +792,7 @@ func (o *Orchestrator) statusesOtherThan(allowed ...string) ([]string, bool) {
 // （設計 3-83h の「手を離す経路」）。
 //
 //	段1 direct chat を抜けさせる（印を下ろし、捨てるもの3つと時計を処理する）
-//	段2 `stopBecauseHandoffLost` と同じ形で片付ける。Status を書かず、`after_run` を走らせず、
+//	段2 引き継ぎの手を離す道（`leaveForHandoffClaimed`）と同じ形で片付ける。Status を書かず、`after_run` を走らせず、
 //	    コメントを書かない。pane を閉じ、印を外す。worktree は残す
 //	段3 巡回のループの外で行う
 //
@@ -824,8 +824,15 @@ func (o *Orchestrator) letGoOfDirectChatAsync(ctx context.Context, rs *runState,
 			context.WithoutCancel(ctx), time.Duration(o.cfg.Herdr.ReadTimeoutMs)*time.Millisecond)
 		defer cancel()
 		// **閉じた記録は書かない**（設計 3-85）。担当を外された機械は issue へ書かない（設計 3-83h）。
+		worktreePath := rs.snapshot().WorktreePath
 		o.stopWorker(cleanupCtx, rs, closedRecordSkip)
 		o.release(rs)
+		// **released だけは1度書く**（issue #369）。新しい担当と人間が、前の担当が手を離したことと、
+		// push したかを確かめていないこと（人間が操作中だった）を issue から読めるようにする。
+		// worktree は残す（人間が操作していた中身を消さない）。
+		handCtx, cancelHand := context.WithTimeout(context.WithoutCancel(ctx), handOverBudget)
+		defer cancelHand()
+		o.postDirectChatHandedOver(handCtx, issue, worktreePath)
 	}()
 }
 

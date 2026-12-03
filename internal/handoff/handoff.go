@@ -153,7 +153,38 @@ type Released struct {
 	//
 	// **`omitempty` を付ける。**外された側の `released` に空の欄を増やさないためである。
 	Reason string `json:"reason,omitempty"`
+	// Head は、引き継ぎで手を離したときの worktree の先端の短い hash である（issue #369。
+	// 計画の「前の担当（run があるとき）」「run の無いとき」）。取れなければ空。
+	Head string `json:"head,omitempty"`
+	// Pushed は、引き継ぎで手を離したときに、先端が remote に載っていたかである（`PushedYes` など）。
+	Pushed string `json:"pushed,omitempty"`
+	// Worktree は、引き継ぎで手を離したときに worktree をどうしたかである（`WorktreeRemoved` / `WorktreeKept`）。
+	Worktree string `json:"worktree,omitempty"`
+	// KeptReason は、worktree を残したときの理由である（人間が読む文）。
+	KeptReason string `json:"kept_reason,omitempty"`
+	// IssueURL は本文の案内（`continuo abandon <issue の URL>`）に使う issue の URL である。**JSON には書かない。**
+	IssueURL string `json:"-"`
 }
+
+// 引き継ぎで手を離したときの `Pushed` の値（issue #369）。
+const (
+	// PushedYes は、worktree の先端が remote に載っていて、手元に変更が無いことを表す。
+	PushedYes = "yes"
+	// PushedNo は、push していない commit か、commit していない変更が残っていることを表す。
+	PushedNo = "no"
+	// PushedUnknown は、git が答えず確かめられなかったことを表す。
+	PushedUnknown = "unknown"
+	// PushedNotChecked は、direct chat で人間が操作中だったため確かめていないことを表す。
+	PushedNotChecked = "not_checked"
+)
+
+// 引き継ぎで手を離したときの `Worktree` の値（issue #369）。
+const (
+	// WorktreeRemoved は worktree を片付けたことを表す。
+	WorktreeRemoved = "removed"
+	// WorktreeKept は worktree を残したことを表す。
+	WorktreeKept = "kept"
+)
 
 // ownerIDLength は `owner_id` の文字数（ULID の長さ）である。
 const ownerIDLength = 26
@@ -203,6 +234,16 @@ const (
 	// 設定していない）ことを表すので、同じ本文だと、issue を読む人が「走って失敗した」のか
 	// 「走らせていない」のかを見分けられない。
 	ReleaseReasonWeeklyWaitLimitNotStarted = "weekly_wait_limit_not_started"
+	// ReleaseReasonHandedOver は、担当continuo の欄が別の continuo の選択肢になったので、
+	// 前の担当が自分で手を離したことを表す（issue #369。計画の「引き継ぎ」）。
+	//
+	// **`Head`・`Pushed`・`Worktree` を一緒に書く。**新しい担当と人間が、push 済みかを本文から読める。
+	ReleaseReasonHandedOver = "handed_over"
+	// ReleaseReasonHandedOverDirectChat は、direct chat のあいだに担当continuo の欄が別の continuo の選択肢に
+	// なったので、手を離す経路（設計 3-83h）で手を離したことを表す（issue #369）。
+	//
+	// **push したかは確かめていない**（人間が操作中だった）。`Pushed` は `PushedNotChecked` である。
+	ReleaseReasonHandedOverDirectChat = "handed_over_direct_chat"
 )
 
 // Margins は余裕値を作るときに引くマージンである（単位は %）。

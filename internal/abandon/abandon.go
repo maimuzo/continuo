@@ -168,6 +168,15 @@ type runner struct {
 	// noWorktree は、この issue に一致する worktree が1つも無かったことを表す。
 	// **段2b（残った branch の片付け）へ進む合図である**（issue #27）。
 	noWorktree bool
+
+	// selfULID はこのディレクトリの continuo の ULID である（`.continuo_state/state.json`。issue #369）。
+	// 担当continuo の欄の値が自分の選択肢かを見分けるのに使う。
+	selfULID string
+	// foreignOwner は、担当continuo の欄の値が別の continuo の選択肢だったことを表す（issue #369）。
+	//
+	// **真なら Status を1文字も書かない**（park も `--to` も）。新しい担当が着手している
+	// カンバンを、前の担当のディレクトリで叩いた abandon が横から書き換えないためである。
+	foreignOwner bool
 }
 
 // Run は `continuo abandon` の段1〜段5 を通す。
@@ -239,6 +248,8 @@ func Run(ctx context.Context, opts Options) int {
 		out:    out,
 		errOut: errOut,
 		logger: logger,
+		// **担当continuo の欄で自分の担当かを見分けるのに使う**（issue #369）。
+		selfULID: inst.ULID(),
 	}
 	return r.run(ctx)
 }
@@ -294,6 +305,12 @@ func (r *runner) run(ctx context.Context) int {
 		return code
 	}
 
+	// 段2 の直後: 担当continuo の欄を読み、担当が別の continuo へ移っていないかを確かめる（issue #369）。
+	// **Status を書く2か所（park と段5）より前に置く。**移っていれば、どちらも書かない。
+	if code := r.checkAssignee(ctx, found.Path, running); code != ExitOK {
+		return code
+	}
+
 	// 段1 の後半: 動いているなら手を離させ、pane が消えるまで待つ。
 	// **`--dry-run` では通らない。**カンバンへ書き込み、エージェントに手を離させるからである。
 	//
@@ -303,6 +320,8 @@ func (r *runner) run(ctx context.Context) int {
 	// つまり誰もその pane を閉じないので、**待てば必ず時間切れになる。**
 	// そのときは、継続監視が動いていなかったときと同じ検査（stopIfPaneAlive）へ落とす。
 	switch {
+	case r.foreignOwner:
+		// **担当が別の continuo へ移っている。**park で Status を書かない（checkAssignee が理由を出した）。
 	case running && r.opts.DryRun:
 		r.parkDeferred = true
 	case running:
@@ -1213,6 +1232,12 @@ func (r *runner) printRetrySteps(in workspace.GuidanceInput) {
 // ctx: 実行に適用するコンテキスト。
 // 戻り値: ExitOK か、書き込みに失敗した場合の ExitStopped。
 func (r *runner) moveStatus(ctx context.Context) int {
+	if r.foreignOwner {
+		// **担当が別の continuo へ移っている**（issue #369）。`--to` があっても書かない。
+		// 理由は checkAssignee が出してあるので、ここでは同じ1行を繰り返さない。
+		r.statusSettled = true
+		return ExitOK
+	}
 	target := strings.TrimSpace(r.opts.ToState)
 	if target == "" {
 		if r.parkedTo != "" {

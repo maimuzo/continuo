@@ -410,6 +410,64 @@ type fakeTracker struct {
 	options []string
 	// verifies は VerifyKnownStates が受け取った値を受け取った順に並べたものである。
 	verifies [][]string
+	// assigneeOption は担当continuo の欄の値（選択肢の名前）である。空なら値は空（issue #369）。
+	assigneeOption string
+	// assigneeErr は担当continuo の欄を読んだときに返す誤りである。nil なら読める。
+	assigneeErr error
+	// assigneeReads は担当continuo の欄を読んだ回数である。
+	assigneeReads int
+}
+
+// SetAssignee は担当continuo の欄の値（選択肢の名前）を決める（issue #369）。
+//
+// option: 選択肢の名前。空なら値は空。
+func (ft *fakeTracker) SetAssignee(option string) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.assigneeOption = option
+}
+
+// SetAssigneeError は担当continuo の欄を読めないことにする（issue #369）。
+//
+// err: 読んだときに返す誤り。
+func (ft *fakeTracker) SetAssigneeError(err error) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.assigneeErr = err
+}
+
+// AssigneeReads は担当continuo の欄を読んだ回数を返す。
+func (ft *fakeTracker) AssigneeReads() int {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	return ft.assigneeReads
+}
+
+// FetchAssigneeValuesByItemIDs は担当continuo の欄の値を読んだことにする（issue #369）。
+//
+// ctx: 実行に適用するコンテキスト（使わない）。
+// itemIDs: 読む project item の ID。
+// 戻り値の1つ目: item ごとの値。
+// 戻り値の2つ目: SetAssigneeError で決めた誤り。
+func (ft *fakeTracker) FetchAssigneeValuesByItemIDs(
+	_ context.Context, itemIDs []string,
+) ([]tracker.AssigneeItemValue, error) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.assigneeReads++
+	if ft.assigneeErr != nil {
+		return nil, ft.assigneeErr
+	}
+	out := make([]tracker.AssigneeItemValue, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		v := tracker.AssigneeItemValue{ItemID: id}
+		if ft.assigneeOption != "" {
+			v.OptionID = "PVTSSO_" + id
+			v.OptionName = ft.assigneeOption
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 // newFakeTracker は「カンバンに載っていて、Status を書ける」偽のカンバンを作る。

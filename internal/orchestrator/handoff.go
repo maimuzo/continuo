@@ -8,7 +8,6 @@ import (
 
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/handoff"
-	"github.com/maimuzo/continuo/internal/i18n"
 	"github.com/maimuzo/continuo/internal/ratelimit"
 	"github.com/maimuzo/continuo/internal/tracker"
 	"github.com/maimuzo/continuo/internal/workspace"
@@ -432,7 +431,13 @@ func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID
 		Branch:  o.branchNameFor(issue),
 		At:      o.now(),
 	})
-	return o.postOwnMarkedComment(ctx, nodeID, body)
+	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
+		return err
+	}
+	// **自分の新しい hold が出たので、引き継ぎの released の控えを消す**（issue #369）。
+	// 次にまた担当が移ったら、released を書き直せるようにする。
+	o.clearReleasedWritten(issue.ID)
+	return nil
 }
 
 // undoHandoffAcquire は、この巡回で書いた担当continuo の値を空にし戻す（設計 3-77g）。
@@ -550,8 +555,7 @@ func (o *Orchestrator) weeklyWaitExceededWith(
 	}
 	limit := time.Duration(o.cfg.RateLimit.WeeklyWaitLimitMinutes) * time.Minute
 	if limit <= 0 {
-		// **0 以下は「上限を設けない」**（`claude.turn_timeout_ms` と
-		// `tracker.provider.handoff.recheck_interval_ms` と同じ向き）。
+		// **0 以下は「上限を設けない」**（`claude.turn_timeout_ms` と同じ向き）。
 		// **5時間の枠だけならいつまでも待つ。**
 		//
 		// **枠の一覧を走査する前に返す**（issue #173）。上限を設けていない機械では、
@@ -696,7 +700,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **載せないという選択も採らない。**`weekly_scoped`（1週間のモデル別の枠）が原因のときに、
 	// **理由が既定の水準で出ないのは、issue #173 が直そうとしている症状そのものである。**
 
-	// **後片付けは「止めろ」と言われても最後までやる**（`stopBecauseHandoffLost` と同じ理由）。
+	// **後片付けは「止めろ」と言われても最後までやる**（`stopAndReleaseAsync` と同じ理由）。
 	// **`stopWorker` は待ちの ctx を殺す**ので、そのまま使うと後続の書き込みが打ち切られる。
 	//
 	// **段0 から段4 まで、全部これを使う。**
@@ -1088,27 +1092,16 @@ func toCommentViews(comments []tracker.Comment) []handoff.CommentView {
 	out := make([]handoff.CommentView, 0, len(comments))
 	for _, c := range comments {
 		out = append(out, handoff.CommentView{
-			Author:    c.Author,
+			Author: c.Author,
+			// **URL を落とさない。**立場を REST で確かめるときに、ここからコメントの ID を取り出す
+			// （`trustedCommentViews`）。落とすと、他人が書いた印の立場を1件も読めない。
+			URL:       c.URL,
 			Body:      c.Body,
 			CreatedAt: c.CreatedAt,
 			UpdatedAt: c.UpdatedAt,
 		})
 	}
 	return out
-}
-
-// handoffLostOnTurnEnd は、走っている最中に担当が自分でなくなっていないかを確かめる（設計 3-77c）。
-//
-// **turn の終わりごとに毎回見る**（issue #369。`recheck_interval_ms` は消した。設計 5-2）。
-// 値はこの巡回で読んだ写しを使うので、turn の終わりごとのリクエストは増えない
-// （写しに無ければ1本読む）。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// rs: 対象の run。
-// 戻り値の1つ目: 担当が移っていれば true。
-// 戻り値の2つ目: いまの担当continuo の値（選択肢の名前）。1つ目が false なら空文字。
-func (o *Orchestrator) handoffLostOnTurnEnd(ctx context.Context, rs *runState) (bool, string) {
-	return o.verifyHandoff(ctx, rs)
 }
 
 // handoffLostOnResume は、作業を再開する前に担当が自分のままかを確かめる（設計 3-77c）。
@@ -1256,75 +1249,20 @@ func (o *Orchestrator) logReleasedRecord(ctx context.Context, issue tracker.Issu
 		"branch", r.Branch, "外した時刻", r.At)
 }
 
-// stopBecauseHandoffLost は、担当が移った run を止める（設計 3-77c）。
+// stopHandoffLostClaimed は、終わらせる最中の標識を確保済みの run で担当が移っていたときに、
+// 引き継ぎの印を付けて手を離す道へ渡す（issue #197 / #369）。
 //
-// **カンバンへは1バイトも書かない。**Status を動かすと、新しい担当の機械が着手しようと
-// しているカンバンを、**外された機械が横から書き換える**ことになる。
-//
-// **issue へもコメントしない。**この機械はもうこの issue の担当ではない。
-// **エージェントに成果を書かせ直す経路（`ensureAgentComment`）も通さない。**
-// 通すと、担当でない機械が `failure_state` を書きに行く。
-//
-// **`workspace_hooks.after_run` も走らせない**（設計 3-77c）。
-// **あれは利用者が書いた任意のコマンドであり、`git push` を書いている人がいる。**
-// 担当を外された機械が push すると、**新しい担当の機械が書いた続きと衝突する。**
-//
-// **worktree は消さない。**push していない変更が残っているかもしれず、
-// **人間が中身を見て判断できる状態のまま置いておく。**
+// **呼ぶのは、枠の上限で手放す経路の `!mine` の枝だけである。**そこは既に標識を確保している
+// （いったん `endTerminal` で戻すと、その隙に別の goroutine が同じ run を掴める）。
+// **direct chat を抜けさせるのは、渡す先の `leaveForHandoffClaimed` が行う**（印が立っていなければ何もしない）。
+// **push は頼まない。**枠を使い切った Claude Code は動けない。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
-// newAccount: いま担当になっているアカウントのログイン名。
-// **呼び出し元は `verifyHandoff` が真を返したときだけここへ来る**ので、必ず1文字以上ある。
-func (o *Orchestrator) stopBecauseHandoffLost(ctx context.Context, rs *runState, newAccount string) {
-	// **先に direct chat を抜けさせてから閉じる**（設計 3-83f の印を外す道の6本目・3-83h の手を離す経路の段1）。
-	// 担当者が別の人に替わっているので、人間が direct chat へ入れていても手を離すのが正しい。
-	// **抜けさせないと `stopWorker` の門で止まり、pane を閉じずに印だけ外れる。**
-	rs.leaveDirectChatMode()
-	if !rs.claimTerminal(ctx) {
-		return
-	}
-	o.stopHandoffLostClaimed(ctx, rs, newAccount)
-}
-
-// stopHandoffLostClaimed は、終わらせる最中の標識を確保済みの run について
-// `stopBecauseHandoffLost` の中身を行う（issue #197）。
-//
-// **標識を確保する段だけを外に出したものである。**
-// **枠の上限で手放す経路は、既に標識を確保した状態でここへ来る**
-// （いったん `endTerminal` で戻して `stopBecauseHandoffLost` を呼び直すと、
-// **その隙に別の goroutine が同じ run を掴める**）。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// rs: 対象の run。
-// newAccount: いま担当になっているアカウントのログイン名。
+// newAccount: いまの担当continuo の値（ログに出す）。
 func (o *Orchestrator) stopHandoffLostClaimed(ctx context.Context, rs *runState, newAccount string) {
-	// **先に direct chat を抜けさせる**（設計 3-83f の印を外す道の6本目・3-83h の手を離す経路の段1。
-	// 実装レビュー2周目の MEDIUM）。**抜けさせないと、下の `stopWorker` が門で止まって
-	// pane を閉じないのに、そのあとの `release` が run の登録から外す。**
-	// **人間が居る pane が残ったまま、continuo がその run を忘れる。**
-	//
-	// **呼び出し元の一方（`stopBecauseHandoffLost`）は、標識を取る前に既に呼んでいる。**
-	// **`leaveDirectChatMode` は印が立っていなければ偽を返して何もしない**ので、二重に呼んでも害が無い。
-	// **関数の中へ置くのは、標識を取った状態で入ってくるもう一方の経路
-	// （枠の上限で手放す `!mine` の枝）が、この段を落としていたためである。**
-	// **外に置くと、次に呼び出し元が増えたときに同じ落とし方が戻る。**
-	rs.leaveDirectChatMode()
-
-	// **空のときの差し替えは置かない。**`verifyHandoff` は issue に付いている担当者から
-	// **`logins[0]` をそのまま返す**ので、真のときに空になる経路が1つも無い。
-	// **到達できない差し替えを置くと、読む人が「空になることがある」と読む。**
-	o.logger.Warn("担当が移ったので、この run を止めます（push しません。カンバンへは書きません。after_run も走らせません）",
-		"identifier", rs.issue().Identifier, "いまの担当", newAccount,
-		"理由", i18n.T(i18n.KeyHandoffLostReason, newAccount, o.handoffIdleTimeout()))
-
-	// **後片付けは「止めろ」と言われても最後までやる**（`stopAndReleaseAsync` と同じ理由）。
-	cleanupCtx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx), time.Duration(o.cfg.Herdr.ReadTimeoutMs)*time.Millisecond)
-	defer cancel()
-	// **閉じた記録も書かない**（設計 3-85）。この機械はもうこの issue の担当ではない。
-	o.stopWorker(cleanupCtx, rs, closedRecordSkip)
-	o.release(rs)
+	rs.markHandoffMoved(newAccount)
+	o.leaveForHandoffClaimed(ctx, rs)
 }
 
 // ownIssueMarginGate は、担当が既にこの機械にある issue に着手する前に、レートリミットのマージンを見る

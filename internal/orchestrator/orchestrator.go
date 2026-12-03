@@ -783,6 +783,11 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	// **用意できなければ巡回を始めずに誤りを返す。**daemon はそれを起動の失敗として返す。
 	// 担当を判定できないまま巡回すると、自分の担当の issue を他の continuo の入札に渡しうる。
 	if err := o.PrepareAssigneeField(ctx); err != nil {
+		// **止めろと言われて途中で切れたのなら、ふつうの停止として返す。**用意の誤りとして返すと、
+		// 起動の直後に Ctrl+C を押しただけで daemon が異常終了（終了コード 1）を報告する。
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 
@@ -1301,7 +1306,7 @@ func (o *Orchestrator) wakeRuns(ctx context.Context) {
 		//
 		// **担当の確認より前に置くことが要である。**あとに置くと、
 		// `handoffLostOnResume` が「担当が自分でない」と判定した瞬間に
-		// `stopBecauseHandoffLost` が走る。**人間がチャットしながら自分を
+		// 引き継ぎの印が付く。**人間がチャットしながら自分を
 		// 担当者に付けるのは普通の操作であり、そこで画面が消える。**
 		//
 		// **印だけでなく、控えの Status でも見る**（`cardInDirectChat`）。印を立てるのは巡回の段1 なので、
@@ -1314,23 +1319,27 @@ func (o *Orchestrator) wakeRuns(ctx context.Context) {
 		}
 		// **direct chat の pane を用意している最中の run も起こさない**（設計 3-83d の用意の段2）。
 		// 送るか下ろすかは用意の段3 が決める。**ここで担当を確かめ直すと、用意の段2 が使っている
-		// pane を `stopBecauseHandoffLost` が閉じうる。**
+		// pane を引き継ぎの手を離す道が閉じうる。**
 		if rs.isPreparing() {
 			continue
 		}
 		// **終わらせる処理が走っている run も起こさない**（設計 3-83f）。turn の終わりが direct chat を見て
 		// 送る印を立てたあと、巡回より先に人間が `Done` などへ動かすと、印が残ったまま終わらせる処理が始まる。
 		// 起こすと、終わらせる処理（成果のコメントの確認・`after_run`・`pane.close`）と並んで続きの指示が届く。
-		// **担当の確認より前に置く。**終わらせている run で `stopBecauseHandoffLost` を走らせないためである。
+		// **担当の確認より前に置く。**終わらせている run に引き継ぎの印を付けて手を離す道へ入れないためである。
 		if rs.isTerminating() {
 			continue
 		}
 		// **turn を送る前に、担当がこの機械のままかを1回だけ確かめる**（設計 3-77c）。
 		// **効くのは復元した run と、この機能より前に着手した run だけである。**
 		// **確かめずに送ると、担当が既に移っていても丸ごと1回ぶん働く**（`after_run` も走る）。
+		// **移っていたら止めずに引き継ぎの印を付ける**（issue #369）。turn ループの頭が、push を頼む文面だけを
+		// 1度送るか手を離すかを決める。走っている turn の終わりを待つ run は、その終わりで決める。
 		if lost, newAccount := o.handoffLostOnResume(ctx, rs); lost {
-			o.stopBecauseHandoffLost(ctx, rs, newAccount)
-			continue
+			rs.markHandoffMoved(newAccount)
+			if !rs.awaitingTurnEnd() {
+				rs.setNeedsPrompt()
+			}
 		}
 		if rs.takeAwaitTurnEnd() {
 			if !o.startTurnLoop(ctx, rs, true) {

@@ -1,0 +1,768 @@
+package orchestrator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/maimuzo/continuo/internal/atomicfile"
+	"github.com/maimuzo/continuo/internal/handoff"
+	"github.com/maimuzo/continuo/internal/instance"
+	"github.com/maimuzo/continuo/internal/normalize"
+	"github.com/maimuzo/continuo/internal/tracker"
+	"github.com/maimuzo/continuo/internal/workspace"
+)
+
+// このファイルは、前の担当の側の引き継ぎ（issue #369。計画の「前の担当（run があるとき）」
+// 「前の担当（run の無いとき）」）を持つ。
+//
+// **担当continuo の欄が他の continuo の選択肢になったら、この continuo は Status を1バイトも書かない。**
+// Status は新しい担当が動かす。前の担当が書くと、新しい担当が着手しようとしているカンバンを横から書き換える。
+//
+//	run があるとき
+//	  印を付ける         巡回ごと・turn の終わりごと・再開の前に欄を見て、他の continuo の値なら印を付ける
+//	  push を頼む        いちばん新しい hold が自分のもので released が無ければ、push を頼む turn を1度だけ送る
+//	  手を離す           pane を閉じ、印から外し、run の無いときの道へ渡す（Status・通知・after_run は無し）
+//	run の無いとき
+//	  pane を閉じ、push 済みで手元に変更が無ければ worktree を片付け、released を1度だけ書く
+//	  （released.json に控え、自分の新しい hold が出るまで書き直さない）
+
+// handoffPushPrompt は、担当が移ったときにエージェントへ送る push の頼みである（計画の「前の担当」）。
+//
+// **この1文だけを送る。**`max_dispatch_turns` には数えない（`refundTurn`）。
+const handoffPushPrompt = "担当が移りました。commit して push し、手元の判断票と続きに要ることを issue に書いて、" +
+	"`CONTINUO-STATUS: working` で終えてください"
+
+// handoffPushDecision は、印の付いた run で push を頼むか手を離すかの判定である。
+type handoffPushDecision int
+
+const (
+	// handoffPushUnknown は、コメントや立場を読めず判定できなかったことを表す（次の巡回で決め直す）。
+	handoffPushUnknown handoffPushDecision = iota
+	// handoffPushAsk は、いちばん新しい hold が自分のもので released が無いので、push を頼むことを表す。
+	handoffPushAsk
+	// handoffPushLeave は、push を頼まずに手を離すことを表す（期限切れで外された・別の hold が新しい）。
+	handoffPushLeave
+)
+
+// ===== 印を付ける・外す =====
+
+// observeAssignee は、読んだ担当continuo の値で、run の引き継ぎの印を付けるか外すかを決める（issue #369）。
+//
+//	値が自分の選択肢                         印が付いていれば外せるかを見る（`tryUnmarkHandoff`）
+//	値が他の continuo の選択肢               印を付ける
+//	値が空 ＋ 自分の hold が外れている         印を付ける（いちばん新しい hold が自分のものでない・released が付いた）
+//	値が空 ＋ 自分の hold が生きている / hold が無い / hold を読めない … 何もしない
+//	値が continuo の選択肢ではない           何もしない（誰へ移ったのかを言えない）
+//
+// **draft issue（ノード ID が無い）では何もしない。**担当continuo もコメントも書けない。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+// value: 読んだ値。
+// 戻り値: 見たあとで印が付いていれば true。
+func (o *Orchestrator) observeAssignee(ctx context.Context, rs *runState, value tracker.AssigneeItemValue) bool {
+	issue := rs.issue()
+	nodeID := issueNodeID(issue)
+	if nodeID == "" {
+		return rs.handoffMarked()
+	}
+	set, owner := valueOwner(value)
+	self := o.selfID()
+	switch {
+	case set && owner == self:
+		rs.markHandoffChecked(o.now())
+		if rs.handoffMarked() {
+			o.tryUnmarkHandoff(ctx, rs)
+		}
+	case set && owner != "":
+		rs.markHandoffChecked(o.now())
+		if rs.markHandoffMoved(describeValue(value)) {
+			o.logger.Info("担当continuo の欄が別の continuo の選択肢になったので、引き継ぎの印を付けます"+
+				"（この run は Status を書きません）",
+				"identifier", issue.Identifier, "いまの値", describeValue(value))
+			o.logReleasedRecord(ctx, issue, nodeID)
+		}
+	case set:
+		// continuo の選択肢ではない値。誰へ移ったのかを言えないので、印は動かさない。
+		rs.markHandoffChecked(o.now())
+	default:
+		if rs.handoffMarked() {
+			// **印は付いたままにする。**他の continuo が欄を空にしても、自分の選択肢へ戻るまでは自分の担当ではない。
+			break
+		}
+		hold, known := o.holdStateOf(ctx, issue)
+		if !known {
+			break
+		}
+		rs.markHandoffChecked(o.now())
+		if !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self) {
+			// hold が無い（前の版で着手した run など）・自分の hold が生きている・まだ誰も外していない。
+			break
+		}
+		if rs.markHandoffMoved(describeValue(value)) {
+			o.logger.Info("担当continuo の欄が空で、自分の hold が外れているので、引き継ぎの印を付けます"+
+				"（この run は Status を書きません）",
+				"identifier", issue.Identifier)
+			o.logReleasedRecord(ctx, issue, nodeID)
+		}
+	}
+	return rs.handoffMarked()
+}
+
+// tryUnmarkHandoff は、欄が自分の選択肢へ戻った run の印を外せるかを見る（impl-brief の「印を外す」）。
+//
+//	自分の hold が生きている / いちばん新しい hold が自分のもので released が無い / hold が無い … 外す
+//	自分の hold が期限切れで released が付いている … 新しい hold を書いてから外す（書けなければ外さない）
+//	他の continuo の hold のほうが新しい … 外さない
+//
+// **push を頼む turn を送ったあとは外さない**（`clearHandoffMoved`）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+func (o *Orchestrator) tryUnmarkHandoff(ctx context.Context, rs *runState) {
+	issue := rs.issue()
+	hold, known := o.holdStateOf(ctx, issue)
+	if !known {
+		return
+	}
+	self := o.selfID()
+	switch {
+	case !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self):
+	case hold.Hold.OwnerID == self && hold.Released:
+		if err := o.postHold(ctx, issue, issueNodeID(issue)); err != nil {
+			o.logger.Warn("担当continuo の欄は自分へ戻りましたが、新しい hold を書けないので、引き継ぎの印は外しません",
+				"identifier", issue.Identifier, "error", err)
+			return
+		}
+	default:
+		o.logger.Info("担当continuo の欄は自分へ戻りましたが、別の continuo の hold のほうが新しいので、引き継ぎの印は外しません",
+			"identifier", issue.Identifier)
+		return
+	}
+	if rs.clearHandoffMoved() {
+		o.logger.Info("担当continuo の欄が自分の選択肢へ戻ったので、引き継ぎの印を外します", "identifier", issue.Identifier)
+	}
+}
+
+// decideHandoffPush は、印の付いた run で push を頼むか手を離すかを決める（計画の「前の担当」）。
+//
+// **いちばん新しい hold が自分のもので、それより後に自分を `from` に持つ released が無いときだけ push を頼む。**
+// 期限切れで外された（released が付いた）ときは、新しい担当が既に続きを始めているかもしれないので頼まない。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+// 戻り値: 判定。コメントや立場を読めなければ `handoffPushUnknown`。
+func (o *Orchestrator) decideHandoffPush(ctx context.Context, rs *runState) handoffPushDecision {
+	hold, known := o.holdStateOf(ctx, rs.issue())
+	if !known {
+		return handoffPushUnknown
+	}
+	if hold.LatestOwnedBy(o.selfID()) {
+		return handoffPushAsk
+	}
+	return handoffPushLeave
+}
+
+// handoffAtTurnEnd は、turn の終わりで引き継ぎを扱う（`handleTurnEnd` の頭から呼ぶ）。
+//
+//	push を頼む turn の終わり … 表明を読まず、手を離す
+//	印が無い                 … 欄を読み直し、他の continuo の値なら印を付ける
+//	印が付いている           … 表明を読まずに、push を頼むか・手を離すか・次の巡回で決め直すかを決める
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+// 戻り値の1つ目: この run の turn ループを止めるなら true（2つ目が真のときだけ意味がある）。
+// 戻り値の2つ目: ここで扱ったなら true。偽なら、いつもどおり表明を読む。
+func (o *Orchestrator) handoffAtTurnEnd(ctx context.Context, rs *runState) (bool, bool) {
+	if _, _, sent := rs.handoffState(); sent {
+		o.logger.Info("push を頼んだ turn が終わったので、この issue から手を離します"+
+			"（表明は読みません。Status を書きません。after_run も走らせません）",
+			"identifier", rs.issue().Identifier)
+		o.leaveForHandoff(ctx, rs)
+		return true, true
+	}
+	issue := rs.issue()
+	if issueNodeID(issue) != "" {
+		// **巡回の写しは使わず、いま読み直す。**turn の終わりは巡回と別の時刻に来る。
+		if value, ok := o.freshAssigneeValue(ctx, issue.ID); ok {
+			o.observeAssignee(ctx, rs, value)
+		}
+	}
+	if !rs.handoffMarked() {
+		return false, false
+	}
+	o.logger.Info("引き継ぎの印が付いているので、この turn の表明は読みません", "identifier", issue.Identifier)
+	switch o.decideHandoffPush(ctx, rs) {
+	case handoffPushAsk:
+		rs.setHandoffPushPending()
+		return false, true
+	case handoffPushLeave:
+		o.leaveForHandoff(ctx, rs)
+		return true, true
+	default:
+		// **立場やコメントを読めない。**送る印を立てて turn ループを抜け、次の巡回で決め直す。
+		rs.setNeedsPrompt()
+		return true, true
+	}
+}
+
+// handoffBeforeTurn は、turn を送る前に引き継ぎを扱う（`turnLoop` の `max_dispatch_turns` の判定より前）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+// 戻り値の1つ目: push を頼む文面を送るなら true。
+// 戻り値の2つ目: turn ループを抜けるなら true。
+func (o *Orchestrator) handoffBeforeTurn(ctx context.Context, rs *runState) (bool, bool) {
+	moved, pending, sent := rs.handoffState()
+	if !moved {
+		return false, false
+	}
+	if sent {
+		o.leaveForHandoff(ctx, rs)
+		return false, true
+	}
+	if !pending {
+		switch o.decideHandoffPush(ctx, rs) {
+		case handoffPushAsk:
+			rs.setHandoffPushPending()
+		case handoffPushLeave:
+			o.leaveForHandoff(ctx, rs)
+			return false, true
+		default:
+			rs.setNeedsPrompt()
+			return false, true
+		}
+	}
+	if !rs.takeHandoffPushPending() {
+		return false, true
+	}
+	return true, false
+}
+
+// observeRunAssignees は、巡回ごとに走っている run の欄を見て、印を付け・外し、印の付いた run を進める
+// （計画の「巡回ごと（既定30秒）」）。**この巡回の写しを使う**（読み直さない）。
+//
+//	枠待ち                      … 手を離す（Claude Code は push できない）
+//	turn が動いている           … 何もしない（turn の終わりで扱う）
+//	行き先待ち・バックオフ・push を頼み終えた … 手を離す
+//	turn が動いていない         … push を頼むなら送る印を立て、手を離すなら手を離す
+//
+// ctx: 呼び出しに適用するコンテキスト。
+func (o *Orchestrator) observeRunAssignees(ctx context.Context) {
+	quotaSnap := o.quotaSnapshot()
+	for _, rs := range o.snapshotRuns() {
+		if rs.isFinished() || rs.isTerminating() || rs.isPreparing() || rs.inDirectChatMode() {
+			continue
+		}
+		snap := rs.snapshot()
+		value, ok := o.assigneeValueInSnapshot(snap.IssueID)
+		if !ok {
+			continue
+		}
+		if !o.observeAssignee(ctx, rs, value) {
+			continue
+		}
+		_, _, sent := rs.handoffState()
+		switch {
+		case o.isQuotaWaitingWith(quotaSnap, rs):
+			// **枠待ちの Claude Code は push できない。**turn ループが枠の明けを待っていても手を離す
+			// （`stopWorker` が待ちを打ち切る）。
+			o.leaveForHandoffAsync(ctx, rs)
+			continue
+		case rs.turnLoopActive() || rs.awaitingTurnEnd():
+			// turn が動いている（か、その終わりを待つ印が立っている）。終わりで扱う。
+			continue
+		case sent || snap.AwaitDestination || !snap.BackoffUntil.IsZero():
+			o.leaveForHandoffAsync(ctx, rs)
+			continue
+		}
+		switch o.decideHandoffPush(ctx, rs) {
+		case handoffPushAsk:
+			rs.setHandoffPushPending()
+			rs.setNeedsPrompt()
+		case handoffPushLeave:
+			o.leaveForHandoffAsync(ctx, rs)
+		}
+	}
+}
+
+// ===== 手を離す =====
+
+// leaveForHandoff は、印の付いた run から手を離す（turn ループから呼ぶ。終わらせる標識を待って取る）。
+func (o *Orchestrator) leaveForHandoff(ctx context.Context, rs *runState) {
+	rs.leaveDirectChatMode()
+	if !rs.claimTerminal(ctx) {
+		return
+	}
+	o.leaveForHandoffClaimed(ctx, rs)
+}
+
+// leaveForHandoffAsync は、印の付いた run から手を離す（巡回から呼ぶ。標識だけ同期で取り、別の goroutine で回す）。
+func (o *Orchestrator) leaveForHandoffAsync(ctx context.Context, rs *runState) {
+	if rs.beginTerminal() != terminalClaimed {
+		return
+	}
+	rs.takeNeedsPrompt()
+	o.wg.Add(1)
+	go func() {
+		defer o.wg.Done()
+		o.leaveForHandoffClaimed(ctx, rs)
+	}()
+}
+
+// leaveForHandoffClaimed は、終わらせる標識を確保済みの run から手を離す（計画の「止める順」）。
+//
+//	direct chat を抜けさせる → pane を閉じる（閉じた記録は書かない）→ 印から外す → run の無いときの道
+//
+// **書かないもの。**Status・引き渡しの通知・エージェントへのコメントの催促（`ensureAgentComment`）・
+// `workspace_hooks.after_run`・Status で決める片付け・リトライ（`addRetry`）。
+// 担当は別の continuo へ移っており、この continuo が書くと新しい担当の作業と食い違う。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// rs: 対象の run。
+func (o *Orchestrator) leaveForHandoffClaimed(ctx context.Context, rs *runState) {
+	rs.leaveDirectChatMode()
+	snap := rs.snapshot()
+	issue := rs.issue()
+	o.logger.Warn("担当が移ったので、この issue から手を離します"+
+		"（担当continuo は別の continuo です。Status を書きません。after_run も走らせません。pane を閉じます）",
+		"identifier", issue.Identifier, "いまの値", rs.handoffMovedValue())
+	cleanupCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx), time.Duration(o.cfg.Herdr.ReadTimeoutMs)*time.Millisecond)
+	defer cancel()
+	o.stopWorker(cleanupCtx, rs, closedRecordSkip)
+	o.release(rs)
+	if snap.WorktreePath == "" {
+		return
+	}
+	identity, err := o.ws.ReadIdentity(snap.WorktreePath)
+	if err != nil {
+		o.logger.Warn("worktree の身元ファイルを読めないので、released は次の巡回で書きます",
+			"identifier", issue.Identifier, "path", snap.WorktreePath, "error", err)
+		return
+	}
+	// **片付けと書き込みは時間がかかりうるので、pane を閉じる期限とは別に切る。**
+	handCtx, cancelHand := context.WithTimeout(context.WithoutCancel(ctx), handOverBudget)
+	defer cancelHand()
+	o.handOverWorktree(handCtx, handOverTarget{
+		Issue:        issue,
+		WorktreePath: snap.WorktreePath,
+		Identity:     identity,
+		PaneClosed:   true,
+	})
+}
+
+// divertForHandoff は、終わらせる標識を確保済みの run に引き継ぎの印が付いていれば、手を離す道へ曲げる
+// （Status を書く本体の頭から呼ぶ。issue #369）。
+//
+// 戻り値: 曲げたなら true（呼び出し側はそのまま戻る）。
+func (o *Orchestrator) divertForHandoff(ctx context.Context, rs *runState) bool {
+	if !rs.handoffMarked() {
+		return false
+	}
+	o.leaveForHandoffClaimed(ctx, rs)
+	return true
+}
+
+// handOverBudget は、手を離したあとの片付けと released の書き込みに使う時間の上限である。
+const handOverBudget = 2 * time.Minute
+
+// ===== run の無いときの道 =====
+
+// handOverTarget は、run の無いときの道で手を離す worktree である。
+type handOverTarget struct {
+	// Issue は取り直した issue である（ノード ID・URL を使う）。
+	Issue tracker.Issue
+	// WorktreePath は worktree の絶対パスである。
+	WorktreePath string
+	// Identity は worktree の身元ファイルである。
+	Identity *workspace.Identity
+	// PaneClosed は、pane を既に閉じたかである（run から手を離した道では真）。
+	PaneClosed bool
+	// DirectChat は、direct chat のあいだに担当が移った道かである（push したかは確かめない）。
+	DirectChat bool
+}
+
+// handOverWorktree は、run の無い worktree から手を離し、released を1度だけ書く（計画の「run の無いとき」）。
+//
+//  1. released.json に控えがあれば何もしない（自分の新しい hold が出るまで書き直さない）
+//  2. pane を閉じる（閉じ損ねたら次の巡回でやり直す）
+//  3. 先端の短い hash を取る
+//  4. push 済みで手元に変更が無ければ worktree を片付ける（設定の require_* は見ず、`Inspect` で確かめる）
+//  5. released を書く（push していない変更が残れば、branch・hash・worktree を残したこと・abandon の案内）
+//  6. released.json に控え、branch の控えと own-items.json から外す
+//
+// **Status は書かない。**
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// t: 手を離す worktree。
+// 戻り値: やり終えた（か、やることが無い）なら true。偽なら次の巡回でやり直す。
+func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) bool {
+	itemID := t.Issue.ID
+	if itemID == "" && t.Identity != nil {
+		itemID = t.Identity.ProjectItemID
+	}
+	if itemID == "" || o.releasedWritten(itemID) {
+		return true
+	}
+	if !o.beginHandOver(itemID) {
+		// 別の goroutine が同じ item を手放している最中である。
+		return false
+	}
+	defer o.endHandOver(itemID)
+	if o.releasedWritten(itemID) {
+		return true
+	}
+	nodeID := issueNodeID(t.Issue)
+	if nodeID == "" {
+		o.logger.Info("draft issue なので released は書きません", "identifier", t.Issue.Identifier)
+		return true
+	}
+	identity := t.Identity
+	if identity == nil {
+		identity = &workspace.Identity{ProjectItemID: itemID, IssueIdentifier: t.Issue.Identifier}
+	}
+	if !t.PaneClosed && !t.DirectChat {
+		if allClosed, _ := o.closeOrphanPane(ctx, t.WorktreePath, identity, false); !allClosed {
+			return false
+		}
+	}
+	branch := identity.Branch
+	if branch == "" {
+		branch = o.branchNameFor(t.Issue)
+	}
+	r := handoff.Released{
+		OwnerID:  o.selfID(),
+		Owner:    o.selfDisplayName(),
+		From:     o.selfID(),
+		Branch:   branch,
+		At:       o.now(),
+		Reason:   handoff.ReleaseReasonHandedOver,
+		Head:     worktreeHead(ctx, t.WorktreePath),
+		IssueURL: issueURL(t.Issue),
+	}
+	if r.IssueURL == "" {
+		r.IssueURL = identity.IssueURL
+	}
+	// branch の控えから外すときに使う clone のパスは、worktree を消す前に引く。
+	clonePath := ""
+	if owner, repo, ok := identityOwnerRepo(identity); ok {
+		if p, err := o.ws.TrustedClonePath(owner, repo); err == nil {
+			clonePath = p
+		}
+	}
+	if t.DirectChat {
+		r.Reason = handoff.ReleaseReasonHandedOverDirectChat
+		r.Pushed = handoff.PushedNotChecked
+		r.Worktree = handoff.WorktreeKept
+	} else if !o.settleWorktree(ctx, t, identity, &r) {
+		return false
+	}
+	if err := o.postOwnMarkedComment(ctx, nodeID, handoff.FormatReleased(r)); err != nil {
+		o.logger.Warn("担当を手放したことを issue へ書けませんでした（次の巡回でやり直します）",
+			"identifier", t.Issue.Identifier, "error", err)
+		return false
+	}
+	holdURL := ""
+	if hold, ok := o.holdStateOf(ctx, t.Issue); ok {
+		holdURL = hold.HoldURL
+	}
+	o.noteReleasedWritten(itemID, holdURL)
+	if err := o.ws.ForgetBranch(clonePath, branch); err != nil {
+		o.logger.Warn("branch の控えから外せませんでした", "identifier", t.Issue.Identifier, "branch", branch, "error", err)
+	}
+	o.forgetOwnItem(itemID)
+	o.logger.Info("担当が別の continuo へ移ったので、released を書いて手を離しました",
+		"identifier", t.Issue.Identifier, "branch", branch, "head", r.Head,
+		"pushed", r.Pushed, "worktree", r.Worktree)
+	return true
+}
+
+// settleWorktree は、push 済みで手元に変更が無ければ worktree を片付け、結果を released へ写す。
+//
+// 戻り値: 次へ進んでよいなら true。偽なら（clone を押さえられている）次の巡回でやり直す。
+func (o *Orchestrator) settleWorktree(
+	ctx context.Context, t handOverTarget, identity *workspace.Identity, r *handoff.Released,
+) bool {
+	base := normalize.SafeName(identity.Base)
+	lo, err := o.ws.Inspect(ctx, workspace.CleanupRequest{WorktreePath: t.WorktreePath, Base: base})
+	switch {
+	case err != nil:
+		r.Pushed = handoff.PushedUnknown
+		r.Worktree = handoff.WorktreeKept
+		r.KeptReason = err.Error()
+		return true
+	case lo.HasLoss():
+		r.Pushed = handoff.PushedNo
+		if len(lo.Undetermined) > 0 || lo.UnpushedUnknown || lo.DirtyFilesUnknown {
+			r.Pushed = handoff.PushedUnknown
+		}
+		r.Worktree = handoff.WorktreeKept
+		r.KeptReason = joinReasons(append(append([]string{}, lo.Reasons...), lo.Undetermined...))
+		return true
+	}
+	r.Pushed = handoff.PushedYes
+	res, err := o.ws.Cleanup(ctx, workspace.CleanupRequest{WorktreePath: t.WorktreePath, Base: base, NoWait: true})
+	switch {
+	case errors.Is(err, workspace.ErrCloneBusy):
+		o.logger.Info("リポジトリ本体で statusline取得の workspace が開いているので、手を離す片付けを次の巡回に回します",
+			"identifier", t.Issue.Identifier, "path", t.WorktreePath)
+		return false
+	case err != nil:
+		r.Worktree = handoff.WorktreeKept
+		r.KeptReason = err.Error()
+	case res.Removed:
+		r.Worktree = handoff.WorktreeRemoved
+		o.forgetUncleanable(t.WorktreePath)
+	default:
+		r.Worktree = handoff.WorktreeKept
+		r.KeptReason = joinReasons(res.Reasons)
+	}
+	return true
+}
+
+// joinReasons は、人間が読む理由の並びを1行にまとめる（空なら "-"）。
+func joinReasons(reasons []string) string {
+	out := make([]string, 0, len(reasons))
+	for _, r := range reasons {
+		if s := strings.TrimSpace(r); s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return "-"
+	}
+	return strings.Join(out, " / ")
+}
+
+// worktreeHead は worktree の先端の短い hash を返す。取れなければ空文字。
+func worktreeHead(ctx context.Context, path string) string {
+	if path == "" {
+		return ""
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, "git", "-C", path, "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// handOverIdleWorktree は、run の無い worktree の担当continuo を見て、他の continuo の値なら手を離す
+// （`reconcileWorktrees` から呼ぶ）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// path: worktree の絶対パス。
+// identity: 身元ファイル。
+// issue: 取り直した issue。
+// value: 担当continuo の値。
+// 戻り値: 他の continuo の担当なので、この巡回ではこの worktree にほかの扱い（Status で決める片付けなど）を
+// しないなら true。
+func (o *Orchestrator) handOverIdleWorktree(
+	ctx context.Context, path string, identity *workspace.Identity, issue tracker.Issue, value tracker.AssigneeItemValue,
+) bool {
+	set, owner := valueOwner(value)
+	if !set || owner == "" || owner == o.selfID() {
+		return false
+	}
+	o.handOverWorktree(ctx, handOverTarget{Issue: issue, WorktreePath: path, Identity: identity})
+	return true
+}
+
+// orphanAssigneeValues は、run の無い worktree の item の担当continuo の値を集める。
+// **この巡回の写しにあればそれを使い、無いものだけをまとめて読む**（`FetchAssigneeValuesByItemIDs`）。
+//
+// 戻り値の1つ目: item の ID → 値。
+// 戻り値の2つ目: 読めたなら true。
+func (o *Orchestrator) orphanAssigneeValues(ctx context.Context, ids []string) (map[string]tracker.AssigneeItemValue, bool) {
+	out := make(map[string]tracker.AssigneeItemValue, len(ids))
+	var missing []string
+	for _, id := range ids {
+		if v, ok := o.assigneeValueInSnapshot(id); ok {
+			out[id] = v
+			continue
+		}
+		missing = append(missing, id)
+	}
+	if len(missing) == 0 {
+		return out, true
+	}
+	values, err := o.fetchValuesChunked(ctx, uniqueStrings(missing))
+	if err != nil {
+		o.logger.Warn("run の無い worktree の担当continuo を読めないので、この巡回では扱いません", "error", err)
+		return nil, false
+	}
+	for _, v := range values {
+		out[v.ItemID] = v
+	}
+	return out, true
+}
+
+// foreignOwnedNow は、その issue の担当continuo がいま他の continuo の選択肢かを読み直す（復元から呼ぶ）。
+//
+// **読めないときは偽を返す**（いまの振る舞いを変えない）。
+func (o *Orchestrator) foreignOwnedNow(ctx context.Context, issue tracker.Issue) bool {
+	if issueNodeID(issue) == "" {
+		return false
+	}
+	value, ok := o.freshAssigneeValue(ctx, issue.ID)
+	if !ok {
+		return false
+	}
+	set, owner := valueOwner(value)
+	return set && owner != "" && owner != o.selfID()
+}
+
+// postDirectChatHandedOver は、direct chat の手を離す経路（設計 3-83h）のあとで、released を1度だけ書く
+// （push したかは確かめない。人間が操作中だった）。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue。
+// worktreePath: worktree の絶対パス。
+func (o *Orchestrator) postDirectChatHandedOver(ctx context.Context, issue tracker.Issue, worktreePath string) {
+	var identity *workspace.Identity
+	if worktreePath != "" {
+		if id, err := o.ws.ReadIdentity(worktreePath); err == nil {
+			identity = id
+		}
+	}
+	o.handOverWorktree(ctx, handOverTarget{
+		Issue: issue, WorktreePath: worktreePath, Identity: identity, PaneClosed: true, DirectChat: true,
+	})
+}
+
+// ===== released.json =====
+
+// releasedEntry は released.json の1件である。
+type releasedEntry struct {
+	// At は released を書いた時刻である。
+	At time.Time `json:"at"`
+	// HoldURL は、書いたときのいちばん新しい hold のコメントの URL である（読めなければ空）。
+	HoldURL string `json:"hold_url,omitempty"`
+}
+
+// releasedFile は released.json の中身である。
+type releasedFile struct {
+	// Items は item の ID → 控えである。
+	Items map[string]releasedEntry `json:"items"`
+}
+
+// releasedPath は released.json の絶対パスを返す。置き場所が分からなければ空文字（控えを持つだけで書かない）。
+func (o *Orchestrator) releasedPath() string {
+	if o.inst != nil {
+		return o.inst.Paths().ReleasedPath()
+	}
+	if o.stateDir != "" {
+		return filepath.Join(o.stateDir, instance.ReleasedFileName)
+	}
+	return ""
+}
+
+// loadReleasedLocked は released.json を1度だけ読む。**呼ぶ側が assignees.mu を持っていること。**
+func (o *Orchestrator) loadReleasedLocked() {
+	if o.assignees.releasedLoaded {
+		return
+	}
+	o.assignees.releasedLoaded = true
+	if o.assignees.released == nil {
+		o.assignees.released = map[string]releasedEntry{}
+	}
+	path := o.releasedPath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			o.logger.Warn("released.json を読めないので、空の控えから始めます", "path", path, "error", err)
+		}
+		return
+	}
+	var f releasedFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		o.logger.Warn("released.json を解釈できないので、空の控えから始めます", "path", path, "error", err)
+		return
+	}
+	for id, e := range f.Items {
+		if strings.TrimSpace(id) != "" {
+			o.assignees.released[id] = e
+		}
+	}
+}
+
+// saveReleasedLocked は控えを released.json へ書く（一時ファイルへ書いてから差し替える）。
+// **呼ぶ側が assignees.mu を持っていること。**
+func (o *Orchestrator) saveReleasedLocked() {
+	path := o.releasedPath()
+	if path == "" {
+		return
+	}
+	data, err := json.MarshalIndent(releasedFile{Items: o.assignees.released}, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := atomicfile.Write(path, append(data, '\n'), 0o600); err != nil {
+		o.logger.Warn("released.json を書けませんでした", "path", path, "error", err)
+	}
+}
+
+// releasedWritten は、その item へ released を書いた控えがあるかを返す。
+func (o *Orchestrator) releasedWritten(itemID string) bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	o.loadReleasedLocked()
+	_, ok := o.assignees.released[itemID]
+	return ok
+}
+
+// noteReleasedWritten は、その item へ released を書いたことを控える。
+func (o *Orchestrator) noteReleasedWritten(itemID, holdURL string) {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	o.loadReleasedLocked()
+	o.assignees.released[itemID] = releasedEntry{At: o.now().UTC(), HoldURL: holdURL}
+	o.saveReleasedLocked()
+}
+
+// clearReleasedWritten は、その item の控えを消す（自分の新しい hold を書いたとき）。
+func (o *Orchestrator) clearReleasedWritten(itemID string) {
+	if itemID == "" {
+		return
+	}
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	o.loadReleasedLocked()
+	if _, ok := o.assignees.released[itemID]; !ok {
+		return
+	}
+	delete(o.assignees.released, itemID)
+	o.saveReleasedLocked()
+}
+
+// beginHandOver は、その item を手放す処理を始める（同じ item を2本で手放さない）。
+func (o *Orchestrator) beginHandOver(itemID string) bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	if o.assignees.handingOver == nil {
+		o.assignees.handingOver = map[string]bool{}
+	}
+	if o.assignees.handingOver[itemID] {
+		return false
+	}
+	o.assignees.handingOver[itemID] = true
+	return true
+}
+
+// endHandOver は、その item を手放す処理を終える。
+func (o *Orchestrator) endHandOver(itemID string) {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	delete(o.assignees.handingOver, itemID)
+}

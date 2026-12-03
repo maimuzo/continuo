@@ -321,6 +321,22 @@ const (
 	// 上限を超えていて使用率100%なので、Claude Code も `after_run` も走らせずに手放したときの2行目に出る
 	// （gh のアカウント名を差し込む。issue #262）。
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted Key = "handoff.released.weekly_wait_limit_not_started"
+	// KeyHandoffReleasedHandedOverHead は、担当continuo の欄が別の continuo に移ったので手を離したときの
+	// released の1行目に出る（手を離した continuo の表示名を差し込む。issue #369）。
+	KeyHandoffReleasedHandedOverHead Key = "handoff.released.handed_over_head"
+	// KeyHandoffReleasedHandedOverDirectChat は、direct chat のあいだに担当が移ったときの2行目に出る（branch を差し込む）。
+	// **push したかは確かめていない**（人間が操作中だった）。
+	KeyHandoffReleasedHandedOverDirectChat Key = "handoff.released.handed_over_direct_chat"
+	// KeyHandoffReleasedHandedOverRemoved は、push 済みで手元に変更が無く、worktree を片付けたときの2行目に出る
+	// （branch と先端の短い hash を差し込む）。
+	KeyHandoffReleasedHandedOverRemoved Key = "handoff.released.handed_over_removed"
+	// KeyHandoffReleasedHandedOverKeptPushed は、push 済みだが worktree を残したときの2行目に出る
+	// （branch・先端の短い hash・残した理由を差し込む）。
+	KeyHandoffReleasedHandedOverKeptPushed Key = "handoff.released.handed_over_kept_pushed"
+	// KeyHandoffReleasedHandedOverKept は、push していない変更が残っていて worktree を残したときの2行目に出る
+	// （branch・先端の短い hash・残した理由・issue の URL を差し込む）。
+	// **前の担当のディレクトリで `continuo abandon` を叩く案内を必ず出す。**
+	KeyHandoffReleasedHandedOverKept Key = "handoff.released.handed_over_kept"
 	// KeyHandoffLostReason は、走っている最中に担当が移っていた run を止めるときの理由に出る。
 	KeyHandoffLostReason Key = "handoff.lost.reason"
 	// KeyFsprobeWorkspaceRootFailed は worktree の置き場所に書けなかったときのエラーに出る。
@@ -1153,6 +1169,13 @@ const (
 
 	// KeyAbandonStatusLeftAlone は--to が無いのでStatus を動かさないときに出る。
 	KeyAbandonStatusLeftAlone Key = "abandon.status_left_alone"
+	// KeyAbandonAssigneeForeign は担当continuo が別の continuo なので Status を動かさないときに出る（issue #369）。
+	KeyAbandonAssigneeForeign Key = "abandon.assignee_foreign"
+	// KeyAbandonErrAssigneeForeignPaneAlive は担当continuo が別の continuo で、動いている continuo の pane が
+	// まだ生きているので止まるときに出る（issue #369。`--force` でも止まる）。
+	KeyAbandonErrAssigneeForeignPaneAlive Key = "abandon.err_assignee_foreign_pane_alive"
+	// KeyAbandonErrAssigneeUnreadable は担当continuo の欄を読めないので Status を書く前に止まるときに出る（issue #369）。
+	KeyAbandonErrAssigneeUnreadable Key = "abandon.err_assignee_unreadable"
 	// KeyAbandonErrStatusTargetUnknown は--to があるのに issue をカンバンから引けないときに出る。
 	KeyAbandonErrStatusTargetUnknown Key = "abandon.err_status_target_unknown"
 	// KeyAbandonStatusMoved はStatus を動かしたときに出る。
@@ -3185,6 +3208,11 @@ var allKeys = []Key{
 	KeyHandoffReleasedWeeklyWaitLimit,
 	KeyHandoffReleasedWeeklyWaitLimitNoPush,
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted,
+	KeyHandoffReleasedHandedOverHead,
+	KeyHandoffReleasedHandedOverDirectChat,
+	KeyHandoffReleasedHandedOverRemoved,
+	KeyHandoffReleasedHandedOverKeptPushed,
+	KeyHandoffReleasedHandedOverKept,
 	KeyHandoffLostReason,
 	KeyDoctorHerdrConfigUnreadable,
 	KeyDoctorHerdrSocketUnresolved,
@@ -3508,6 +3536,9 @@ var allKeys = []Key{
 	KeyAbandonErrOrphanBranchDeleteFailed,
 	KeyAbandonOrphanBranchRemoved,
 	KeyAbandonStatusLeftAlone,
+	KeyAbandonAssigneeForeign,
+	KeyAbandonErrAssigneeForeignPaneAlive,
+	KeyAbandonErrAssigneeUnreadable,
 	KeyAbandonErrStatusTargetUnknown,
 	KeyAbandonStatusMoved,
 	KeyAbandonErrStatusFailed,

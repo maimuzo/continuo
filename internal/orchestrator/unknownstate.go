@@ -453,6 +453,15 @@ func (o *Orchestrator) rewriteAutomatedState(
 	// **`protectedStates()` を渡す。**その issue を人間が「終わった」にしていたら、
 	// 書き戻しで巻き戻してはならない（`UpdateStatus` の blockedStates）。
 	// **人間が `direct_chat_state` へ動かしていたときも書かない**（設計 3-83e の不変条件2）。
+	//
+	// **引き継ぎの印が付いた run では書かない**（issue #369）。枠は「カンバンは動かなかった」として返し、
+	// 「戻せなかった」には数えない（数えると、担当でない continuo が上限で人間へ渡しにいく）。
+	if rs.handoffMarked() {
+		claim.release()
+		o.logger.Info("引き継ぎの印が付いているので、対応表にある Status は戻しません",
+			"identifier", issue.Identifier, "動かされた先の Status", issue.State, "戻す先", target)
+		return tracker.StatusWrite{}, nil
+	}
 	moved, err := o.tracker.UpdateStatus(ctx, issue.ID, target, o.protectedStates())
 	if err != nil {
 		// **枠を返す。**カンバンは動いていない（押し合いは起きていない）。
@@ -584,6 +593,10 @@ func (o *Orchestrator) stopForUnknownStateAsync(ctx context.Context, rs *runStat
 	o.wg.Add(1)
 	go func() {
 		defer o.wg.Done()
+		// **引き継ぎの印が付いた run は、通知も after_run も書かずに手を離す**（issue #369）。
+		if o.divertForHandoff(ctx, rs) {
+			return
+		}
 		// **後片付けは「止めろ」と言われても最後までやる**（stopAndReleaseAsync と同じ判断）。
 		// **期限は付ける。**相手が応答しないときに、停止が永久に返らなくなるのを防ぐ。
 		cleanupCtx, cancel := context.WithTimeout(
@@ -623,6 +636,10 @@ func (o *Orchestrator) stopForUnknownStateAsync(ctx context.Context, rs *runStat
 // state: 動かされた先の Status 名。
 func (o *Orchestrator) finishRunUnknownState(ctx context.Context, rs *runState, state string) {
 	if !rs.claimTerminal(ctx) {
+		return
+	}
+	// **引き継ぎの印が付いた run は、引き渡しの通知を書かずに手を離す**（issue #369）。
+	if o.divertForHandoff(ctx, rs) {
 		return
 	}
 	reason := o.unknownStateReason(rs, state)

@@ -79,6 +79,13 @@ type assigneeBook struct {
 	directChatEmpty map[string]int
 	// directChatEmptyTick は、directChatEmpty を最後に数えた巡回の番号である（同じ巡回で2度数えない）。
 	directChatEmptyTick map[string]int
+	// released は、引き継ぎで released を書いた item の控えである（released.json。issue #369）。
+	// **自分の新しい hold を書くまで、同じ item へ released を書き直さない。**
+	released map[string]releasedEntry
+	// releasedLoaded は released.json を読み込んだかである。
+	releasedLoaded bool
+	// handingOver は、いま手放している最中の item の集合である（同じ item を2本で手放さない）。
+	handingOver map[string]bool
 }
 
 // selfID はこの continuo の ULID を返す。
@@ -319,12 +326,50 @@ func (o *Orchestrator) restoreOwnItems(ctx context.Context) {
 		if !v.Empty() {
 			continue
 		}
+		// **他の continuo が期限切れで外した item には書き戻さない**（issue #369。impl-brief の own-items の決まり）。
+		// 自分のいちばん新しい hold より後に、自分を `from` に持つ released があれば、控えから外す。
+		// 読めなければ書き戻さず、次の巡回で見直す（外されたのに書き戻すと、担当を奪い返すことになる）。
+		if released, known := o.releasedAfterOwnHold(ctx, v); !known {
+			continue
+		} else if released {
+			o.forgetOwnItem(v.ItemID)
+			o.logger.Info("自分の hold のあとに released が書かれているので、この item へは書き戻さず控えから外します",
+				"identifier", v.Identifier)
+			continue
+		}
 		if err := o.tracker.SetAssigneeValue(ctx, v.ItemID, optionID); err != nil {
 			o.logger.Warn("自分の担当だった item へ自分の値を書き戻せませんでした", "identifier", v.Identifier, "error", err)
 			continue
 		}
 		o.logger.Info("選択肢が消えて空になった item へ、自分の値を書き戻しました", "identifier", v.Identifier)
 	}
+}
+
+// releasedAfterOwnHold は、その item の issue で、自分のいちばん新しい hold より後に自分を `from` に持つ released が
+// あるかを読む（restoreOwnItems から呼ぶ）。
+//
+// 戻り値の1つ目: あれば true。
+// 戻り値の2つ目: 読めたなら true（draft issue・コメントや立場を読めないときは偽）。
+func (o *Orchestrator) releasedAfterOwnHold(ctx context.Context, v tracker.AssigneeItemValue) (bool, bool) {
+	if v.IssueNodeID == "" {
+		return false, false
+	}
+	owner, repo, ok := splitOwnerRepo(strings.SplitN(v.Identifier, "#", 2)[0])
+	if !ok {
+		return false, false
+	}
+	issue := tracker.Issue{
+		ID:         v.ItemID,
+		Identifier: v.Identifier,
+		Owner:      owner,
+		Repo:       repo,
+		NativeRef:  map[string]any{"issue_node_id": v.IssueNodeID},
+	}
+	hold, known := o.holdStateOf(ctx, issue)
+	if !known {
+		return false, false
+	}
+	return hold.Found && hold.Hold.OwnerID == o.selfID() && hold.Released, true
 }
 
 // ownOptionID は自分の選択肢の ID を返す（まだ分からなければ空文字）。

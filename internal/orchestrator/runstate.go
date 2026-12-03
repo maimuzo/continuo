@@ -642,9 +642,21 @@ type runState struct {
 	externalMoveSince time.Time
 	// handoffCheckedAt は、走っている最中に担当を最後に確かめ直した時刻である（設計 3-77c）。
 	//
-	// **ゼロ値なら1度も確かめていない。**確かめ直す間隔は
-	// `tracker.provider.handoff.recheck_interval_ms`（既定1時間）である。
+	// **ゼロ値なら1度も確かめていない。**確かめるのは巡回ごとと、毎回の turn の終わりと、再開の前である
+	// （issue #369。前の版の `recheck_interval_ms` は消した）。
 	handoffCheckedAt time.Time
+	// handoffMoved は引き継ぎの印である（issue #369。計画の「前の担当（run があるとき）」）。
+	//
+	// **担当continuo の欄が他の continuo の選択肢になった・空で自分の hold が外れたと分かった run に立つ。**
+	// 立っている run は、turn の終わりに表明を読まず、Status を書かない（Status を書く本体の頭で止める）。
+	// **欄が自分の選択肢へ戻ったときだけ下ろす**（`tryUnmarkHandoff`）。
+	handoffMoved bool
+	// handoffMovedTo は、印を付けたときの担当continuo の値である（ログに出す）。
+	handoffMovedTo string
+	// handoffPushPending は、次の turn として push を頼む文面を送る印である。
+	handoffPushPending bool
+	// handoffPushSent は、push を頼む turn を送ったかである（**1度だけ送る**）。
+	handoffPushSent bool
 	// handoffAcquiredHere は、この run を着手するときに continuo がこの issue の
 	// 担当者を書いたかである（設計 3-77c）。
 	//
@@ -1935,22 +1947,105 @@ func (rs *runState) markHandoffChecked(now time.Time) {
 	rs.handoffCheckedAt = now
 }
 
-// handoffRecheckDue は、走っている最中に担当を確かめ直す時刻が来たかを返す（設計 3-77c）。
+// markHandoffMoved は引き継ぎの印を付ける（issue #369）。
 //
-// **時計は進めない。**進めるのは `markHandoffChecked` であり、**答えを出せたときにだけ呼ぶ。**
-// ここで進めてしまうと、`gh` に一度届かなかっただけで**次の確かめが `recheck_interval_ms`
-// のあとになる**（既定1時間）。
-//
-// **引き継いだ run（復元・巡回からの引き取り）では時計がゼロ値のままなので、必ず確かめる**
-// （設計 3-77c の「作業を再開するとき」）。
-//
-// now: いまの時刻。
-// interval: 確かめ直す間隔。
-// 戻り値: 確かめ直す時刻が来ていれば true。
-func (rs *runState) handoffRecheckDue(now time.Time, interval time.Duration) bool {
+// to: 印を付けたときの担当continuo の値（ログに出す）。
+// 戻り値: 新しく付けたら true（既に付いていたら偽）。
+func (rs *runState) markHandoffMoved(to string) bool {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	return rs.handoffCheckedAt.IsZero() || !now.Before(rs.handoffCheckedAt.Add(interval))
+	if rs.handoffMoved {
+		return false
+	}
+	rs.handoffMoved = true
+	rs.handoffMovedTo = to
+	return true
+}
+
+// handoffState は引き継ぎの印の状態を返す（issue #369）。
+//
+// 戻り値の1つ目: 印が付いているか。
+// 戻り値の2つ目: push を頼む turn を次に送る印が立っているか。
+// 戻り値の3つ目: push を頼む turn を送ったか。
+func (rs *runState) handoffState() (moved, pushPending, pushSent bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.handoffMoved, rs.handoffPushPending, rs.handoffPushSent
+}
+
+// handoffMarked は引き継ぎの印が付いているかを返す（issue #369）。
+//
+// **Status を書く本体の頭と、`applySignals` の書き込みの直前に見る。**
+func (rs *runState) handoffMarked() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.handoffMoved
+}
+
+// handoffMovedValue は、印を付けたときの担当continuo の値を返す（ログに出す）。
+func (rs *runState) handoffMovedValue() string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.handoffMovedTo
+}
+
+// clearHandoffMoved は引き継ぎの印を下ろす（欄が自分の選択肢へ戻ったとき。issue #369）。
+//
+// **push を頼む turn を送ったあとは下ろさない。**送ったあとは、その turn の終わりで手を離す道しか無い。
+//
+// 戻り値: 下ろしたら true。
+func (rs *runState) clearHandoffMoved() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !rs.handoffMoved || rs.handoffPushSent {
+		return false
+	}
+	rs.handoffMoved = false
+	rs.handoffMovedTo = ""
+	rs.handoffPushPending = false
+	return true
+}
+
+// setHandoffPushPending は、次の turn として push を頼む文面を送る印を立てる（issue #369）。
+//
+// **送ったあとは立てない**（1度だけ送る）。
+func (rs *runState) setHandoffPushPending() {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.handoffPushSent {
+		return
+	}
+	rs.handoffPushPending = true
+}
+
+// takeHandoffPushPending は push を頼む文面を送る印が立っていれば下ろし、送ったことにして true を返す。
+//
+// **下ろすのと「送った」を立てるのを同じロックで行う。**2本の turn ループが居ても、送るのは1度だけである。
+func (rs *runState) takeHandoffPushPending() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !rs.handoffPushPending || rs.handoffPushSent {
+		return false
+	}
+	rs.handoffPushPending = false
+	rs.handoffPushSent = true
+	return true
+}
+
+// refundTurn は、いま数えた turn を1つ戻す（push を頼む turn を `max_dispatch_turns` に数えない。issue #369）。
+func (rs *runState) refundTurn() {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.TurnCount > 0 {
+		rs.TurnCount--
+	}
+}
+
+// awaitingTurnEnd は「turn を送らずに turn の終わりを待つ」が立っているかを返す（下ろさない）。
+func (rs *runState) awaitingTurnEnd() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.awaitTurnEnd
 }
 
 // setHandoffAcquired は、着手のときに担当者を書いたかどうかを覚える（設計 3-77c）。

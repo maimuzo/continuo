@@ -146,6 +146,9 @@ type HoldState struct {
 	Hold Hold
 	// At はその hold のコメントが作られた時刻である。
 	At time.Time
+	// HoldURL はその hold のコメントの URL である（issue #369。released.json に控え、
+	// 「自分の新しい hold が出るまで released を書き直さない」の判定に使う）。取れなければ空。
+	HoldURL string
 	// Released は、その hold より後に、その持ち主を `from` に持つ released があるかである。
 	Released bool
 	// LastActive は、その hold の時刻と、それより後の進捗報告の最新の時刻の遅いほうである（期限の時計の起点）。
@@ -259,6 +262,7 @@ func AssessHold(comments []CommentView, now time.Time, idle time.Duration) HoldS
 			idx = i
 			st.Hold = h
 			st.At = c.CreatedAt
+			st.HoldURL = c.URL
 		}
 	}
 	if idx < 0 {
@@ -627,6 +631,12 @@ func FormatReleased(r Released) string {
 	if r.OwnerID == r.From && strings.TrimSpace(r.Owner) != "" {
 		from = r.Owner
 	}
+	switch r.Reason {
+	case ReleaseReasonHandedOver, ReleaseReasonHandedOverDirectChat:
+		// **担当continuo は空ではなく、別の continuo に移っている**（issue #369）。1行目から変える。
+		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
+			i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from) + "\n" + handedOverDetail(r) + "\n"
+	}
 	var second string
 	switch r.Reason {
 	case ReleaseReasonWeeklyWaitLimit:
@@ -647,4 +657,27 @@ func FormatReleased(r Released) string {
 	}
 	return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
 		i18n.T(i18n.KeyHandoffReleasedReassign) + "\n" + second + "\n"
+}
+
+// handedOverDetail は、引き継ぎで手を離した released の2行目を作る（issue #369）。
+//
+//	direct chat                … push したかは確かめていない。worktree は残した
+//	片付けた                   … 先端は push 済み。worktree は片付けた
+//	残した（push 済み）         … 先端は push 済み。worktree は残した（理由）
+//	残した（push していない）   … branch と短い hash、worktree を残したこと、前の担当のディレクトリで abandon を叩くこと
+func handedOverDetail(r Released) string {
+	head := r.Head
+	if head == "" {
+		head = "-"
+	}
+	switch {
+	case r.Reason == ReleaseReasonHandedOverDirectChat:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverDirectChat, r.Branch)
+	case r.Worktree == WorktreeRemoved:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverRemoved, r.Branch, head)
+	case r.Pushed == PushedYes:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverKeptPushed, r.Branch, head, r.KeptReason)
+	default:
+		return i18n.T(i18n.KeyHandoffReleasedHandedOverKept, r.Branch, head, r.KeptReason, r.IssueURL)
+	}
 }
