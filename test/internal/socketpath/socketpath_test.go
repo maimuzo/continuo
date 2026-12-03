@@ -109,7 +109,7 @@ func TestRuntimeDir_XDG_RUNTIME_DIRを使う(t *testing.T) {
 //
 // 目的: XDG_RUNTIME_DIR が実在しなければ、次の候補へ落ちること。
 // 与える情報: 実在しないパスを指す XDG_RUNTIME_DIR。
-// 成功条件: そのパスを使わず、ホームの下へ落ちること。
+// 成功条件: そのパスを使わず、次の候補（macOS は $TMPDIR の下、それ以外は /tmp/continuo-<uid>）へ落ちること。
 func TestRuntimeDir_XDG_RUNTIME_DIRが実在しなければ使わない(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "無い", "1000")
 	t.Setenv("XDG_RUNTIME_DIR", missing)
@@ -121,16 +121,12 @@ func TestRuntimeDir_XDG_RUNTIME_DIRが実在しなければ使わない(t *testi
 	if strings.HasPrefix(got, missing) {
 		t.Errorf("実在しない XDG_RUNTIME_DIR を使っている: %q", got)
 	}
-	// **落ち先は OS で変わる**（macOS は $TMPDIR、それ以外はホームの下）。
+	// **落ち先は OS で変わる**（macOS は $TMPDIR、それ以外は /tmp/continuo-<uid>。issue #369 で ~/.continuo/run から替えた）。
 	want := ""
 	if runtime.GOOS == "darwin" && os.Getenv("TMPDIR") != "" {
 		want = filepath.Join(os.Getenv("TMPDIR"), "continuo")
 	} else {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Skip("ホームディレクトリを引けないので、落ち先を確かめられません")
-		}
-		want = filepath.Join(home, ".continuo", "run")
+		want = socketpath.TmpFallbackDir()
 	}
 	if got != want {
 		t.Errorf("次の候補へ落ちていない: got %q, want %q", got, want)
