@@ -30,6 +30,7 @@ package prompt
 
 import (
 	_ "embed"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -848,10 +849,17 @@ func (f Fragments) Validate() error {
 //	常駐が `margin-status` を書くパスも同じ関数で決めるので、指示書が指すパスとずれない。
 //
 // 戻り値: 送る文面が使う名前を全部持つ変数の一覧。
+// continuo: この continuo の ULID とカンバンの持ち主・番号（issue #369）。**省けば置き換える語のまま出す**
+// （`<ULID>`・`<カンバンの持ち主>`・`<カンバンの番号>`）。常駐とシステムプロンプトを見せる経路は必ず渡すこと。
 func RenderData(
 	issue tracker.Issue, attempt *int, progressIntervalMs int,
-	rateLimit config.RateLimitConfig, stateDir string,
+	rateLimit config.RateLimitConfig, stateDir string, continuo ...ContinuoValues,
 ) map[string]any {
+	cv := ContinuoValues{}
+	if len(continuo) > 0 {
+		cv = continuo[0]
+	}
+	shown := cv.orPlaceholders()
 	url := ""
 	if issue.URL != nil {
 		url = *issue.URL
@@ -893,7 +901,56 @@ func RenderData(
 		// **書かない機械（`rate_limit.source: none`）では空文字である。**マージンの1文は `{{if}}` で囲んであるので出ない。
 		// **キーは空でも必ず入れる**（`missingkey=error`）。
 		"margin_status_path": marginstatus.ShellQuote(marginstatus.Path(rateLimit, stateDir)),
+		// **担当の確かめに要る3つ**（issue #369）。システムプロンプトの「この issue の値」の表が使い、
+		// スキル「starting-run」が check-assignee.sh の引数として渡させる（`<自分の continuo の ULID>`・
+		// `<カンバンの持ち主>`・`<カンバンの番号>`）。
+		"continuo_ulid": shown.ULID,
+		"board_owner":   shown.BoardOwner,
+		"board_number":  shown.BoardNumber,
 	}
+}
+
+// ULIDPlaceholder は、ULID が決まっていないときに出す語である（`instance.ULIDPlaceholder` と同じ）。
+const ULIDPlaceholder = "<ULID>"
+
+// boardOwnerPlaceholder と boardNumberPlaceholder は、カンバンの持ち主と番号を渡されなかったときに出す語である。
+const (
+	boardOwnerPlaceholder  = "<カンバンの持ち主>"
+	boardNumberPlaceholder = "<カンバンの番号>"
+)
+
+// ContinuoValues は、送る文面へ渡す continuo ごとの値である（issue #369）。
+type ContinuoValues struct {
+	// ULID はこの continuo の ULID である。空なら ULIDPlaceholder を出す。
+	ULID string
+	// BoardOwner はカンバンの持ち主（`tracker.provider.owner`）である。空なら置き換える語を出す。
+	BoardOwner string
+	// BoardNumber はカンバンの番号（`tracker.provider.project_number`）である。0 以下なら置き換える語を出す。
+	BoardNumber int
+}
+
+// orPlaceholders は、空の値を置き換える語で埋めた写しを返す。
+//
+// **番号は文字列で返す。**置き換える語と同じ型にして、テンプレートで型の違いを気にさせない。
+func (c ContinuoValues) orPlaceholders() continuoRendered {
+	out := continuoRendered{ULID: c.ULID, BoardOwner: c.BoardOwner, BoardNumber: boardNumberPlaceholder}
+	if out.ULID == "" {
+		out.ULID = ULIDPlaceholder
+	}
+	if out.BoardOwner == "" {
+		out.BoardOwner = boardOwnerPlaceholder
+	}
+	if c.BoardNumber > 0 {
+		out.BoardNumber = strconv.Itoa(c.BoardNumber)
+	}
+	return out
+}
+
+// continuoRendered は ContinuoValues を文面へ出す形にしたものである。
+type continuoRendered struct {
+	ULID        string
+	BoardOwner  string
+	BoardNumber string
 }
 
 // SampleData は、検査に使う作り物の issue の変数を返す（設計 5-3c）。
@@ -926,6 +983,10 @@ func SampleData() map[string]any {
 		"progress_interval_minutes": 60,
 		// **`margin-status` のパス**（issue #262）。空にすると、システムプロンプトのマージンの1文が検査されない。
 		"margin_status_path": "/tmp/continuo/margin-status",
+		// **担当の確かめに要る3つ**（issue #369）。
+		"continuo_ulid": "01JF3Z8Q4W5N6P7R8S9T0V1X2Y",
+		"board_owner":   "octocat",
+		"board_number":  "1",
 	}
 }
 

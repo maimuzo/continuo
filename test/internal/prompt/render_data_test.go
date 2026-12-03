@@ -251,3 +251,46 @@ func TestRenderData_margin_status_pathを常駐と同じ関数で決める(t *te
 		})
 	}
 }
+
+// 目的: 担当の確かめに要る3つ（自分の continuo の ULID・カンバンの持ち主・番号）が変数になり、
+// 渡されなければ置き換える語のまま出ることを固定する（issue #369）。
+//
+// **省いたときに空文字にしない。**システムプロンプトの表が空になると、エージェントは check-assignee.sh に
+// 空の引数を渡し、「確かめられませんでした」で止まる。置き換える語なら、`continuo prompt` を読む人が気づける。
+//
+// 与える情報: 3つを渡したときと、渡さないとき。
+// 成功条件: 渡した値がそのまま（番号は文字列で）入り、渡さなければ `<ULID>`・`<カンバンの持ち主>`・`<カンバンの番号>` が入ること。
+func TestRenderData_continuoの値を渡す(t *testing.T) {
+	got := prompt.RenderData(tracker.Issue{}, nil, 0, config.RateLimitConfig{}, "",
+		prompt.ContinuoValues{ULID: "01JF3Z8Q4W5N6P7R8S9T0V1X2Y", BoardOwner: "octocat", BoardNumber: 3})
+	if got["continuo_ulid"] != "01JF3Z8Q4W5N6P7R8S9T0V1X2Y" || got["board_owner"] != "octocat" || got["board_number"] != "3" {
+		t.Errorf("渡した値が変数になっていません: %#v %#v %#v", got["continuo_ulid"], got["board_owner"], got["board_number"])
+	}
+	got = prompt.RenderData(tracker.Issue{}, nil, 0, config.RateLimitConfig{}, "")
+	if got["continuo_ulid"] != prompt.ULIDPlaceholder || got["board_owner"] != "<カンバンの持ち主>" || got["board_number"] != "<カンバンの番号>" {
+		t.Errorf("渡さないときに置き換える語になっていません: %#v %#v %#v", got["continuo_ulid"], got["board_owner"], got["board_number"])
+	}
+}
+
+// 目的: システムプロンプトの「この issue の値」の表に、check-assignee.sh の引数になる3行があることを固定する（issue #369）。
+//
+// 与える情報: 3つを渡して展開したシステムプロンプト。
+// 成功条件: 3つの山括弧の語と、その値の行があること。
+func TestRenderSystem_このissueの値に担当の確かめの3行がある(t *testing.T) {
+	frag := prompt.Build("本文\n", "/tmp/WORKFLOW.md")
+	data := prompt.RenderData(tracker.Issue{Identifier: "octocat/hello-world#42"}, nil, 3600000, config.RateLimitConfig{}, "",
+		prompt.ContinuoValues{ULID: "01JF3Z8Q4W5N6P7R8S9T0V1X2Y", BoardOwner: "octocat", BoardNumber: 3})
+	text, err := frag.RenderSystem(data, prompt.Plugin{})
+	if err != nil {
+		t.Fatalf("展開に失敗しました: %v", err)
+	}
+	for _, want := range []string{
+		"| `<自分の continuo の ULID>` | 01JF3Z8Q4W5N6P7R8S9T0V1X2Y |",
+		"| `<カンバンの持ち主>` | octocat |",
+		"| `<カンバンの番号>` | 3 |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("システムプロンプトに %q がありません", want)
+		}
+	}
+}

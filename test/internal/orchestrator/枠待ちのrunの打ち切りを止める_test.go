@@ -118,14 +118,14 @@ func Test_枠待ちのrunの打ち切りを止める_P003_枠を使い切って�
 // （待つ上限を超えたが、担当の確かめで引き返す経路）を検査する（設計 3-27 / 3-77c。issue #197）。
 //
 // 目的: **枠待ちのあいだ、担当は自分の意思と無関係に外れる。**
-// `idle_timeout_ms` は「担当者の最後の進捗報告から」で数え、**枠待ち中は hook が来ないので
+// `idle_timeout_ms` は「担当の最後の進捗報告から」で数え、**枠待ち中は hook が来ないので
 // 進捗のコメントも増えない。**
 // **3-77c は「担当を外された機械は、その branch へ push してはならない」と決めている。**
 // **確かめずに `after_run` を走らせると、利用者が書いた `git push` が別の機械の branch へ飛ぶ。**
 //
-// 与える情報: 1週間の枠が 100% で、リセットは48時間後。上限は300分。**担当者は別の人である。**
+// 与える情報: 1週間の枠が 100% で、リセットは48時間後。上限は300分。**担当continuo は別の continuo の選択肢である。**
 // **`workspace_hooks.after_run` は、走ると目印のファイルを作るコマンドにしてある。**
-// 成功条件: 印から外れること。**別の人の担当者が残っていること**（こちらは触らない）。
+// 成功条件: 印から外れること。**別の continuo の値が残っていること**（こちらは触らない）。
 // **目印のファイルが出来ていないこと**（`after_run` を走らせていない）。
 func Test_枠待ちのrunの打ち切りを止める_P009_担当が移っていたらafter_runを走らせずに止める(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
@@ -136,12 +136,12 @@ func Test_枠待ちのrunの打ち切りを止める_P009_担当が移ってい�
 
 	// **待っているあいだに、別の機械が担当を取っていった。**
 	// **`testGHLogin` とは違うアカウントにする。**同じにすると「担当は自分のまま」になる。
-	fx.Tracker.SetAssignees(issue.ID, "another-machine")
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 
 	waitForRelease(t, fx, clock, issue.Identifier)
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != "another-machine" {
-		t.Fatalf("担当が移っているのに担当者へ触っている: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testOtherOption {
+		t.Fatalf("担当が移っているのに担当continuoへ触っている: %v", got)
 	}
 	if got := fx.Logs.String(); !strings.Contains(got, "担当が移ったので") {
 		t.Fatalf("担当が移ったことを出していない:\n%s", got)
@@ -174,7 +174,7 @@ func Test_枠待ちのrunの打ち切りを止める_P009_担当が移ってい�
 // その issue を抱えたまま何日も止まる。
 //
 // 与える情報: 1週間の枠が 100% で、リセットは48時間後。上限は300分（5時間）。
-// 成功条件: 印から外れ（スロットが空き）、担当者が空になること。
+// 成功条件: 印から外れ（スロットが空き）、担当continuo が空になること。
 func Test_枠待ちのrunの打ち切りを止める_P010_1週間の枠のリセットが上限より先なら担当を手放す(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	fx, issue, clock := weeklyWaitFixture(t, []map[string]any{
@@ -185,7 +185,7 @@ func Test_枠待ちのrunの打ち切りを止める_P010_1週間の枠のリセ
 	waitForRelease(t, fx, clock, issue.Identifier)
 
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("担当者が残っている: %v", got)
+		t.Fatalf("担当continuoが残っている: %v", got)
 	}
 	// **結果の1行が既定の水準で出ること。**
 	// 「上限を超えたので手放します」は `Debug` である（手放せずに戻る経路が毎巡回で通るため）。
@@ -211,16 +211,17 @@ func Test_枠待ちのrunの打ち切りを止める_P010_1週間の枠のリセ
 // **利用者が書いた `git push` が、別の機械の branch へ飛ぶ。**
 //
 // 与える情報: 1週間の枠が 100% でリセットは48時間後。上限は10分。
-// **issue の取り直しが誤りを返す状態**（`FetchIssuesByIDs` が落ちる）。
-// 成功条件: 手放さないこと。担当者が変わらず、pane が1つも閉じられず、
+// **担当continuo の値の読み直しが誤りを返す状態**（`FetchAssigneeValuesByItemIDs` が落ちる）。
+// 成功条件: 手放さないこと。担当continuo の値が変わらず、pane が1つも閉じられず、
 // 見送りの1行が出ること。
 func Test_枠待ちのrunの打ち切りを止める_P007_担当を確かめられないうちは手放さない(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	fx, issue, clock := weeklyWaitFixture(t, []map[string]any{
 		{"kind": "weekly_all", "percent": 100, "resets_at": resetsAt, "severity": "normal"},
 	}, 10, "CONTINUO_TEST_OAUTH_TOKEN_W_UNKNOWN_ASSIGNEE")
-	// **issue を取り直せない状態にする。**`mayReleaseOwnWork` は「分からない」を返す。
-	fx.Tracker.SetIDsError(errors.New("取り直せません（検査）"))
+	// **担当continuo の値を読めない状態にする。**`mayReleaseOwnWork` は値をいま読み直して決めるので
+	// （issue #369）、読めなければ「分からない」を返す。
+	fx.Tracker.SetAssigneeReadError(errors.New("担当continuo を読めません（検査）"))
 
 	for range 10 {
 		clock.Advance(2 * time.Minute)
@@ -231,8 +232,8 @@ func Test_枠待ちのrunの打ち切りを止める_P007_担当を確かめら�
 		}
 	}
 
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("担当を確かめられないのに担当者を書き換えた: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("担当を確かめられないのに担当continuo を書き換えた: %v", got)
 	}
 	if ids := fx.Herdr.ClosedPanes(); len(ids) != 0 {
 		t.Fatalf("担当を確かめられないのに pane を閉じた: %v", ids)
@@ -265,7 +266,7 @@ func Test_枠待ちのrunの打ち切りを止める_P010_92パーセントで�
 	waitForRelease(t, fx, clock, issue.Identifier)
 
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("担当者が残っている: %v", got)
+		t.Fatalf("担当continuoが残っている: %v", got)
 	}
 	// **打ち切りの文面が出ていないこと。**出ていれば、打ち切りが先に勝っている。
 	if got := fx.Logs.String(); strings.Contains(got, "止まったものと判断して打ち切りました") {
@@ -290,7 +291,7 @@ func Test_枠待ちのrunの打ち切りを止める_P010_92パーセントで�
 // **専用の仕組みは持たない。**`checkStalls` の評価順で、`agent_status` を枠待ちの判定より前に置く。
 //
 // 与える情報: 1週間のモデル別の枠が 100% で、リセットは48時間後。上限は300分。**`agent_status` が `working` である。**
-// 成功条件: 枠待ちと判定しないこと。印から外れないこと。担当者が残っていること。
+// 成功条件: 枠待ちと判定しないこと。印から外れないこと。担当continuoが残っていること。
 //
 // **CFG のパスに対応づけない。**この判定は基本フローの stall の評価順であり、
 // 代替フローではない。
@@ -316,8 +317,8 @@ func Test_枠待ちのrunの打ち切りを止める_P005_workingなら枠待ち
 	if _, ok := viewOf(fx, issue.Identifier); !ok {
 		t.Fatalf("working なのに印から外している")
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Fatalf("担当者が変わっている: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Fatalf("担当continuoが変わっている: %v", got)
 	}
 	if got := fx.Logs.String(); strings.Contains(got, "枠待ちと判定したので") {
 		t.Fatalf("画面が動いているのに枠待ちと判定している:\n%s", got)
@@ -378,7 +379,7 @@ func Test_枠待ちのrunの打ち切りを止める_P004_手放せないrunは�
 //
 // 与える情報: 1週間の枠が 100% で、リセットは48時間後。上限は300分。
 // `workspace_hooks.after_run` は、走ると目印のファイルを作るコマンド。run は worktree のパスを持つ。
-// 成功条件: 目印のファイルが出来ていて、担当者が空になり、`released` の本文が「実行済みです」と書くこと。
+// 成功条件: 目印のファイルが出来ていて、担当continuo が空になり、`released` の本文が「実行済みです」と書くこと。
 func Test_枠待ちのrunの打ち切りを止める_P010_after_runを設定していれば走らせてから担当を手放す(t *testing.T) {
 	resetsAt := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	worktree := t.TempDir()
@@ -393,7 +394,7 @@ func Test_枠待ちのrunの打ち切りを止める_P010_after_runを設定し�
 		t.Fatalf("workspace_hooks.after_run を走らせていない: %v\n%s", err, fx.Logs.String())
 	}
 	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 0 {
-		t.Fatalf("担当者が残っている: %v", got)
+		t.Fatalf("担当continuoが残っている: %v", got)
 	}
 	body := releasedBodyOf(fx, issue)
 	if !strings.Contains(body, "実行済みです") || strings.Contains(body, "push できたことを確かめられませんでした") {

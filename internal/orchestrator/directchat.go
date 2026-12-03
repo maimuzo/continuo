@@ -31,41 +31,59 @@ type directChatSetupFailure struct {
 	Writing bool
 }
 
-// assigneeVerdict は、direct chat のカードの担当者を 3-83h の判定の表に当てた答えである。
+// assigneeVerdict は、direct chat のカードの担当continuo の値を 3-83h の判定の表に当てた答えである。
 type assigneeVerdict int
 
 const (
-	// assigneeInvalidCount は表の順1（担当者が0人か2人以上）である。**`failure_state` を書く。**
-	assigneeInvalidCount assigneeVerdict = iota
-	// assigneeLoginUnknown は表の順2（自分のログイン名が取れない）である。
-	assigneeLoginUnknown
-	// assigneeOther は表の順3（1人で、自分ではない）である。
+	// assigneeEmptyRepeated は表の順1（巡回2回続けて空）である。**`failure_state` を書く。**
+	assigneeEmptyRepeated assigneeVerdict = iota
+	// assigneeUnreadable は表の順3（欄の値を読めない）である。
+	assigneeUnreadable
+	// assigneeOther は表の順4（他の continuo の選択肢。continuo の選択肢でない値も含む）である。
 	assigneeOther
-	// assigneeSelf は表の順4（1人で、自分）である。
+	// assigneeSelf は表の順5（自分の選択肢）である。
 	assigneeSelf
+	// assigneeEmptyFirst は表の順2（空の1回目）である。印を持っていない continuo は何もせず、
+	// 印を持っている continuo は走っている direct chat の run をそのまま続ける（turn は送らない）。
+	assigneeEmptyFirst
 )
 
-// judgeDirectChatAssignees は、direct chat のカードの担当者を 3-83h の判定の表に当てる（設計 3-83h）。
+// judgeDirectChatAssignees は、direct chat のカードの担当continuo の値を 3-83h の判定の表に当てる（設計 3-83h）。
 //
 // **direct chat に入れるかを決めるのはここだけである。**
-// **上から順に当てる。**担当者の人数の判定はログイン名を要らないので、先に行う。
 //
-// **issue のコメントは1件も読まない。**材料はカンバンから読んだ担当者と、自分のログイン名の2つだけである。
+// **issue のコメントは1件も読まない。**材料は担当continuo の値（この巡回の写し）と、自分の ULID の2つだけである。
 // **入札もしない。**
 //
-// ctx: 自分のログイン名を取りに行くときに使う（一度取れたら覚えているので、ふつうは通信しない）。
-// issue: 判定する issue（候補の取得か、実行中の issue の取り直しの値）。
+// **空は巡回2回続けてから落とす。**別の continuo が古い一覧で選択肢を書くと、自分の選択肢が一瞬消えて
+// 値が空になる（3-77b）。持ち主は次の巡回で書き戻す。同じ巡回で2度呼ばれても1回と数える。
+//
+// ctx: 値が写しに無いときに読みに行くのに使う。
+// issue: 判定する issue。
 // 戻り値: 表のどの行に当たったか。
 func (o *Orchestrator) judgeDirectChatAssignees(ctx context.Context, issue tracker.Issue) assigneeVerdict {
-	logins := assigneeLogins(issue)
-	if len(logins) != 1 {
-		return assigneeInvalidCount
-	}
-	viewer, ok := o.viewerIdentity(ctx)
+	value, ok := o.assigneeValueOf(ctx, issue.ID)
+	return o.judgeDirectChatValue(issue.ID, value, ok)
+}
+
+// judgeDirectChatValue は、読んだ担当continuo の値を 3-83h の判定の表に当てる。
+//
+// issueID: 空の連続回数を数える item の ID。
+// value: 担当continuo の値。
+// ok: 値を読めたかどうか。
+// 戻り値: 表のどの行に当たったか。
+func (o *Orchestrator) judgeDirectChatValue(issueID string, value tracker.AssigneeItemValue, ok bool) assigneeVerdict {
 	if !ok {
-		return assigneeLoginUnknown
+		return assigneeUnreadable
 	}
-	if strings.EqualFold(strings.TrimSpace(logins[0]), strings.TrimSpace(viewer.Login)) {
+	if value.Empty() {
+		if o.noteDirectChatEmpty(issueID) {
+			return assigneeEmptyRepeated
+		}
+		return assigneeEmptyFirst
+	}
+	o.clearDirectChatEmpty(issueID)
+	if o.isOwnValue(value) {
 		return assigneeSelf
 	}
 	return assigneeOther
@@ -150,19 +168,24 @@ func (o *Orchestrator) prepareDirectChatPanes(ctx context.Context, candidates []
 		}
 		// 門3: 担当者が自分1人ではない（設計 3-83h）。
 		switch o.judgeDirectChatAssignees(ctx, issue) {
-		case assigneeInvalidCount:
+		case assigneeEmptyRepeated:
 			o.writeDirectChatAssigneeFailureAsync(ctx, issue)
 			o.clearGate(issue.ID)
 			continue
-		case assigneeLoginUnknown:
-			// **この巡回では何もしない**（設計 3-83h の順2 の「印を持っていない機械」）。
-			o.logger.Debug("gh の持ち主が分からないので、この巡回では direct chat の pane を用意しません",
+		case assigneeEmptyFirst, assigneeUnreadable:
+			// **この巡回では何もしない**（設計 3-83h の順2・順3 の「印を持っていない continuo」）。
+			o.logger.Debug("担当continuo が空か読めないので、この巡回では direct chat の pane を用意しません",
 				"identifier", issue.Identifier)
 			o.clearGate(issue.ID)
 			continue
 		case assigneeOther:
-			o.logger.Debug("担当者がこの PC の continuo のアカウントではないので、direct chat の pane を用意しません",
-				"identifier", issue.Identifier, "担当者", strings.Join(assigneeLogins(issue), ", "))
+			o.logger.Debug("担当continuo がこの continuo ではないので、direct chat の pane を用意しません",
+				"identifier", issue.Identifier)
+			o.clearGate(issue.ID)
+			continue
+		}
+		// **pane を用意する前に、その branch が同じ PC の別の worktree に出ていないかを見る**（3-77b）。
+		if o.branchCheckedOutElsewhere(ctx, issue) {
 			o.clearGate(issue.ID)
 			continue
 		}
@@ -348,9 +371,12 @@ func (o *Orchestrator) finishDirectChatSetup(ctx context.Context, rs *runState, 
 	}
 
 	// **自分のログイン名はロックの外で取る**（取りに行くと GraphQL を1本投げうる）。
-	verdict := assigneeInvalidCount
+	verdict := assigneeUnreadable
 	if haveCurrent {
-		verdict = o.judgeDirectChatAssignees(ctx, current)
+		// **巡回の写しは使わず、いま読み直す。**用意には数十秒かかり、そのあいだに人間が担当continuo を
+		// 替えることがある。写しは用意を始めた巡回のものなので、替わったことが見えない。
+		value, ok := o.freshAssigneeValue(ctx, current.ID)
+		verdict = o.judgeDirectChatValue(current.ID, value, ok)
 	}
 
 	outcome := setupAbandon
@@ -369,8 +395,8 @@ func (o *Orchestrator) finishDirectChatSetup(ctx context.Context, rs *runState, 
 		}
 		switch {
 		case config.IsDirectChatState(o.cfg.Tracker, decided) &&
-			(verdict == assigneeSelf || verdict == assigneeLoginUnknown):
-			// **自分のログイン名が取れないときは、3-83h の順2 の「印を持っている機械」と同じく入れる。**
+			(verdict == assigneeSelf || verdict == assigneeUnreadable || verdict == assigneeEmptyFirst):
+			// **値を読めない・空の1回目は、3-83h の順2・順3 の「印を持っている continuo」と同じく入れる。**
 			outcome = setupEnter
 			rs.clearSendFirstPrompt()
 			rs.enterDirectChatMode()
@@ -640,13 +666,13 @@ func (o *Orchestrator) directChatSetupBackoff(issueID string) (time.Duration, bo
 	return left, true
 }
 
-// writeDirectChatAssigneeFailureAsync は、担当者が0人か2人以上の direct chat のカードへ
+// writeDirectChatAssigneeFailureAsync は、担当continuo が巡回2回続けて空の direct chat のカードへ
 // `failure_state` を書きに行く（設計 3-83h の判定の表の順1）。
 //
 // **巡回のループの外で書く**（設計 3-83h / 3-8）。巡回のループの中で決めるのは、
 // どの表の行に当たったかと、印の出し入れだけである。
 //
-// **判定に使った担当者は、その巡回の取得の値である。**書く直前に取り直さない（設計 3-83h）。
+// **判定に使った値は、その巡回の取得の値である。**書く直前に取り直さない（設計 3-83h）。
 //
 // **書いている最中の issue には、次の goroutine を立てない**（上限の書き込みの `Writing` と同じ番）。
 // 呼び出し元は門3 と巡回の段1 の2つで、どちらも巡回ごとに呼ぶ。書き込みが巡回の間隔より長くかかると、
@@ -658,22 +684,16 @@ func (o *Orchestrator) writeDirectChatAssigneeFailureAsync(ctx context.Context, 
 	o.mu.Lock()
 	if o.directChatAssigneeWriting[issue.ID] {
 		o.mu.Unlock()
-		o.logger.Debug("担当者が1人ではない direct chat のカードへ書いている最中なので、この巡回では書きません",
+		o.logger.Debug("担当continuo が空の direct chat のカードへ書いている最中なので、この巡回では書きません",
 			"identifier", issue.Identifier)
 		return
 	}
 	o.directChatAssigneeWriting[issue.ID] = true
 	o.mu.Unlock()
-	logins := assigneeLogins(issue)
-	list := strings.Join(logins, ", ")
-	if len(logins) == 0 {
-		list = i18n.T(i18n.KeyOrchestratorDirectChatNoAssignees)
-	}
-	body := i18n.T(i18n.KeyOrchestratorDirectChatAssigneesInvalid,
-		len(logins), list, o.cfg.Tracker.DirectChatState, o.cfg.Tracker.FailureState)
-	o.logger.Warn("direct chat のカードの担当者が1人ではないので、failure_state へ動かします",
-		"identifier", issue.Identifier, "担当者の人数", len(logins), "担当者", list,
-		"failure_state", o.cfg.Tracker.FailureState)
+	body := i18n.T(i18n.KeyOrchestratorDirectChatAssigneeEmpty,
+		o.cfg.Tracker.DirectChatState, o.cfg.Tracker.FailureState)
+	o.logger.Warn("direct chat のカードの担当continuo が巡回2回続けて空なので、failure_state へ動かします",
+		"identifier", issue.Identifier, "failure_state", o.cfg.Tracker.FailureState)
 	o.wg.Add(1)
 	go func() {
 		defer o.wg.Done()
@@ -689,7 +709,7 @@ func (o *Orchestrator) writeDirectChatAssigneeFailureAsync(ctx context.Context, 
 // writeDirectChatFailure は、direct chat のカードへ `failure_state` を書く（設計 3-83h の「書く経路」）。
 //
 // **3-83e の不変条件2（`direct_chat_state` のカードへ Status を書かない）の、唯一の例外である。**
-// **呼ぶ場面は2つある。**担当者が0人か2人以上のときと、用意の失敗が上限に達したとき。
+// **呼ぶ場面は2つある。**担当continuo が巡回2回続けて空のときと、用意の失敗が上限に達したとき。
 //
 // **取り直した Status が `direct_chat_state` のときだけ書く（許可リスト）。**
 // `UpdateStatus` は書く前に取り直し、取り直した値が拒否リストにあれば書かない。
@@ -793,9 +813,9 @@ func (o *Orchestrator) letGoOfDirectChatAsync(ctx context.Context, rs *runState,
 		// **既に終わらせる処理が走っている。**そちらが片付ける。
 		return
 	}
-	o.logger.Warn("direct chat のカードの担当者が別のアカウントに替わったので、この PC の continuo は手を離します"+
+	o.logger.Warn("direct chat のカードの担当continuo が別の continuo に替わったので、この continuo は手を離します"+
 		"（pane を閉じます。push しません。カンバンへは書きません。after_run も走らせません。worktree は残します）",
-		"identifier", issue.Identifier, "担当者", strings.Join(assigneeLogins(issue), ", "))
+		"identifier", issue.Identifier)
 	o.wg.Add(1)
 	go func() {
 		defer o.wg.Done()
@@ -947,14 +967,13 @@ func (o *Orchestrator) postDirectChatReady(ctx context.Context, issue tracker.Is
 // （設計 3-83h の「戻したときに hold を書く」）。
 //
 // **人間向けの文だけを入札の hold と別に決める。**先頭の印と、そのあとの JSON は入札の hold と同じにする
-// （`assignee` に自分のログイン名、`branch` にこの run の branch）。`ParseHold` は JSON を読めないと
-// hold として数えず、`LatestHoldFor` は `assignee` で絞るので、**JSON を落とすと hold が無いのと同じになる。**
+// （`owner_id` に自分の ULID、`branch` にこの run の branch）。`ParseHold` は `owner_id` を読めないと
+// hold として数えないので、**JSON を落とすと hold が無いのと同じになる。**
 //
 // **書けなかったら WARN を1行出して続ける。**戻した run は止めない。
 //
-// **書かないと何が起きるか。**用意した run には hold が1件も無いので、別の機械からは
-// 「人間が付けた担当者」に見え、3巡回と60秒のあとに「担当者を外してください」という案内を
-// 公開の issue へ投稿する。**書けば、戻した時点から18時間（3-77b）を数え直す。**
+// **書かないと何が起きるか。**用意した run には hold が1件も無いので、期限を数える起点が無く、
+// この continuo が落ちても他の continuo が期限で外せない。**書けば、戻した時点から18時間（3-77b）を数え直す。**
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
@@ -963,16 +982,11 @@ func (o *Orchestrator) postDirectChatHold(ctx context.Context, issue tracker.Iss
 	if nodeID == "" {
 		return
 	}
-	viewer, ok := o.viewerIdentity(ctx)
-	if !ok {
-		o.logger.Warn("gh の持ち主が分からないので、direct chat から戻したことを hold に書けません（run は続けます）",
-			"identifier", issue.Identifier)
-		return
-	}
 	body := handoff.FormatDirectChatHold(handoff.Hold{
-		Assignee: viewer.Login,
-		Branch:   o.branchNameFor(issue),
-		At:       o.now(),
+		OwnerID: o.selfID(),
+		Owner:   o.selfDisplayName(),
+		Branch:  o.branchNameFor(issue),
+		At:      o.now(),
 	})
 	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
 		o.logger.Warn("direct chat から戻したことを hold に書けませんでした（run は続けます）",

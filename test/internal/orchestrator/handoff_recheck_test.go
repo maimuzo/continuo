@@ -46,7 +46,7 @@ func TestHandoffRecheck_担当者が1人もいないだけでは止めない(t *
 		if sent == 1 {
 			// **担当者を全部消す。**入札で外されたのか、そもそも付いていなかったのかは
 			// ここからは見分けられない。
-			fx.Tracker.SetAssignees("PVTI_item188")
+			fx.Tracker.SetAssigneeValueByName("PVTI_item188", "")
 			fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
 		}
 		return map[string]any{
@@ -93,8 +93,8 @@ func TestHandoffRecheck_復元したrunはturnを送る前に担当を確かめ�
 	node := issueNode(188)
 	now := time.Now()
 	fx.Tracker.AddCommentBy(node, rivalLogin, handoff.FormatHold(handoff.Hold{
-		Assignee: rivalLogin,
-		Branch:   "continuo/octocat/hello-world/188", At: now,
+		OwnerID: testOtherULID, Owner: testOtherOption,
+		Branch: "continuo/octocat/hello-world/188", At: now,
 	}), now)
 
 	// **引き継いだ run として印を付ける。**`NeedsPrompt` を立てるので、
@@ -121,25 +121,21 @@ func TestHandoffRecheck_復元したrunはturnを送る前に担当を確かめ�
 	}
 }
 
-// TestHandoffRecheck_issueを取り直せないときは判定しない は、判定の材料が古いまま答えを出さないための検査である
+// TestHandoffRecheck_担当continuoを読めないときは判定しない は、判定の材料が無いまま答えを出さないための検査である
 // （設計 3-77c）。
 //
-// 目的: **`refreshIssue` は取り直しに失敗すると、着手したときの古い写しを返す。**
-// **その写しの担当者はまだ自分なので、見分けずに使うと「担当は自分のまま」と答えてしまう。**
-// **答えを出したことにして時計を進めると、次の確かめが `recheck_interval_ms` のあとになる。**
-// 既定は1時間で、**そのあいだ、担当を外された run が push まで走り切る。**
+// 目的: **turn の終わりごとに、担当continuo の欄を読んで担当が自分のままかを確かめる**（issue #369）。
+// **欄を読めないときは「分からない」であり、止めない側へ倒す。**`gh` に一度届かなかっただけで、
+// 走っている run を捨てない。
+// **読めないのに古い値で答えを出していないことも見る。**巡回の写しは、読めなかった巡回で空にされるので、
+// 判定は読み直しへ回り、そこで「読めない」が WARN として出る。
 //
-// 与える情報: 走っている run と、**ID 指定の取り直しが必ず失敗するトラッカー。**
-// 成功条件: **run が止まらないこと**と、**「判定しません」の WARN が出ること。**
-// **WARN が出ないなら、古い写しから「担当は自分のまま」と答えている。**
-func TestHandoffRecheck_issueを取り直せないときは判定しない(t *testing.T) {
-	fx := newFixture(t, fixtureOptions{
-		Mutate: func(cfg *config.Config) {
-			// **`recheck_interval_ms` は消した**（issue #369）。担当の確かめ直しは段 P3 が担当continuo の欄で作り直す。
-		},
-	})
-	fx.AllowLog("issue を取り直せません")
-	fx.AllowLog("担当を確かめ直すために issue を取り直せない")
+// 与える情報: 走っている run。1回目の turn の最中に、担当continuo を別の continuo に替え、欄の読み取りを
+// 必ず失敗させてから巡回を1回回す（写しが空になる）。そのあと turn の終わりを届ける。
+// 成功条件: **run が止まらず次の turn が送られること**と、**「担当continuo の値を読めませんでした」の WARN が出ること。**
+func TestHandoffRecheck_担当continuoを読めないときは判定しない(t *testing.T) {
+	fx := newFixture(t, fixtureOptions{})
+	fx.AllowLog("担当continuo")
 	fx.Tracker.AddIssue(sampleIssue(188, "Ready"))
 
 	transcriptDir := t.TempDir()
@@ -148,14 +144,7 @@ func TestHandoffRecheck_issueを取り直せないときは判定しない(t *te
 		assistantLine("req1", "続けます。\nCONTINUO-STATUS: working", false),
 	})
 
-	sent := 0
 	fx.Herdr.Handle(herdr.MethodAgentPrompt, func(params map[string]any) (any, *rpcErr) {
-		sent++
-		if sent == 1 {
-			// **取り直しを失敗させる。**着手したときの古い写しが返る状態である。
-			fx.Tracker.SetIDsError(errors.New("取り直せません"))
-			fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
-		}
 		return map[string]any{
 			"type":  "agent_prompted",
 			"agent": map[string]any{"name": params["target"], "agent_status": "idle", "interactive_ready": true},
@@ -163,11 +152,23 @@ func TestHandoffRecheck_issueを取り直せないときは判定しない(t *te
 	})
 
 	fx.Orc.Tick(context.Background())
-
-	waitFor(t, 10*time.Second, "取り直せなかったので判定しない、という WARN が出る", func() bool {
-		return strings.Contains(fx.Logs.String(), "担当を確かめ直すために issue を取り直せない")
+	waitFor(t, 10*time.Second, "1回目の turn が送られる", func() bool {
+		return fx.Herdr.CountMethod(herdr.MethodAgentPrompt) >= 1
 	})
+
+	// **担当は実際には移っているが、読めない。**読めれば止まる状態で、読めないことを確かめる。
+	fx.Tracker.SetAssigneeValueByName("PVTI_item188", testOtherOption)
+	fx.Tracker.SetAssigneeReadError(errors.New("GraphQL が応答しません"))
+	fx.Orc.Tick(context.Background())
+	fx.Orc.OnHook(stopEvent("session-1", path, "p1"))
+
+	waitFor(t, 10*time.Second, "読めなかったので判定せず、次の turn が送られる", func() bool {
+		return fx.Herdr.CountMethod(herdr.MethodAgentPrompt) >= 2
+	})
+	if !strings.Contains(fx.Logs.String(), "担当continuo の値を読めませんでした") {
+		t.Errorf("読めなかったことが WARN に出ていない（古い値で答えを出している）")
+	}
 	if len(fx.Orc.RunningIdentifiers()) != 1 {
-		t.Errorf("取り直せなかっただけで run を捨てている")
+		t.Errorf("担当continuo を読めなかっただけで run を捨てている")
 	}
 }

@@ -64,7 +64,7 @@ func (o *Orchestrator) prepareClaudeLaunch(issue tracker.Issue) error {
 // 戻り値: 組み立てられなかったか書けなかった理由。
 func (o *Orchestrator) writeSystemPrompt(issue tracker.Issue, pluginDir string) error {
 	data := prompt.RenderData(issue, nil, o.cfg.Tracker.Provider.Handoff.ProgressIntervalMs,
-		o.cfg.RateLimit, o.stateDir)
+		o.cfg.RateLimit, o.stateDir, o.continuoValues())
 	text, err := o.promptFragments.RenderSystem(data, prompt.Plugin{Dir: pluginDir, Hash: agentplugin.Hash()})
 	if err != nil {
 		return i18n.Errorf(i18n.KeyOrchestratorPrepareLaunchSystemPromptRenderFailed, err)
@@ -85,4 +85,21 @@ func (o *Orchestrator) writeSystemPrompt(issue tracker.Issue, pluginDir string) 
 // 戻り値: `<.continuo_state>/issues/<issue のスラグ>/system-prompt.md`。
 func (o *Orchestrator) systemPromptPath(identifier string) string {
 	return filepath.Join(o.issueDir(identifier), agentplugin.SystemPromptFileName)
+}
+
+// continuoValues は、送る文面の「この issue の値」に載せる、この continuo の ULID とカンバンの持ち主・番号を返す
+// （issue #369）。スキル「starting-run」の check-assignee.sh が引数として受け取る。
+//
+// **最初のプロンプト（renderFirstPrompt）も同じ値を渡すこと。**`continuo prompt --show --url` と常駐で見せる値をずらさない。
+//
+// 戻り値: ULID（`o.inst` が nil のテストでは空。そのとき文面には `<ULID>` が出る）・持ち主・番号。
+func (o *Orchestrator) continuoValues() prompt.ContinuoValues {
+	v := prompt.ContinuoValues{
+		BoardOwner:  o.cfg.Tracker.Provider.Owner,
+		BoardNumber: o.cfg.Tracker.Provider.ProjectNumber,
+	}
+	if o.inst != nil {
+		v.ULID = o.inst.ULID()
+	}
+	return v
 }

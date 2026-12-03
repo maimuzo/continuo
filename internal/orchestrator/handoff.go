@@ -54,31 +54,33 @@ const quotaReleaseCheckBudget = 30 * time.Second
 type handoffDecision struct {
 	// proceed は、この機械が着手してよいかである。
 	proceed bool
-	// acquired は、**この巡回でこの機械が担当者になった**かである。
+	// acquired は、**この巡回でこの continuo が担当continuo の値を書いた**かである。
 	//
-	// **着手を取りやめるときに、書いた担当者を消し戻すために持つ**（設計 3-77c）。
-	// 消し戻さないと、着手しなかった issue に担当者と hold だけが残り、
-	// **ほかの機械は「期限内の担当」と読んで idle_timeout のあいだ触らない。**
+	// **着手を取りやめるときに、書いた値を空にし戻すために持つ**（設計 3-77g）。
+	// 空にし戻さないと、着手しなかった issue に自分の値と hold だけが残り、
+	// **ほかの continuo は「期限内の担当」と読んで idle_timeout のあいだ触らない。**
 	acquired bool
 	// stop は、この巡回でこれ以上候補を見ないかである（コメントを読む予算を使い切った）。
 	stop bool
 }
 
-// handoffGate は「この機械がこの issue を処理してよいか」を、着手の前に決める
-// （設計 3-77 / 3-77a / 3-77b / 3-77c）。
+// handoffGate は「この continuo がこの issue を処理してよいか」を、着手の前に決める
+// （設計 3-77 / 3-77a / 3-77b / 3-77c。issue #369）。
 //
-// **見るのは担当者（assignee）とコメントの全件だけである。**カンバンに新しい欄は足さない。
+// **見るのは担当continuo の欄の値とコメントの全件だけである。**issue の担当者（assignee）は読まない。
 //
-//	担当者が2人以上                                触らない。WARN を出す
-//	担当者が無い                                   入札する。勝ったら自分を担当者に加えて hold を書く
-//	自分のアカウント1人                            着手・引き継ぎへ進む（入札しない）。マージンを切っていれば、行き先の表で決める（issue #262）
-//	他人1人 ＋ hold が1件も無い                     触らない。人間が付けた担当である。WARN を出す
-//	他人1人 ＋ hold あり ＋ 期限内                   触らない。入札もしない
-//	他人1人 ＋ hold あり ＋ 期限切れ                 担当を外し、released を書いてから入札をやり直す
+//	値が自分の選択肢 ＋ 生きた hold が他の持ち主のもの   前の担当を待つ（着手しない）
+//	値が自分の選択肢 ＋ それ以外                         着手・引き継ぎへ進む（生きた hold が自分のものでなければ hold を書く）
+//	値が空 ＋ 生きた hold が自分のもの                   着手へ進む
+//	値が空 ＋ 生きた hold が他の持ち主のもの             触らない
+//	値が空 ＋ 生きた hold が無い                         入札する。勝ったら自分の値を書いて hold を書く
+//	値が他の continuo の選択肢 ＋ その持ち主の hold が期限切れ
+//	                                                     値を空にし、released を書いてから入札をやり直す
+//	値が他の continuo の選択肢 ＋ それ以外               触らない。入札もしない
+//	値が continuo の選択肢ではない                        触らない。案内を1回だけ書く
 //
-// **担当者のアカウントが自分なら、担当しているのも自分である**（設計 3-77-0）。
-// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-// **アカウント1つにつき continuo は1つである。**
+// **入札・hold・Status を書く前に、その issue の branch が同じ PC の別の worktree に出ていないかを見る**
+// （`branchCheckedOutElsewhere`）。出ていれば、その巡回では見送る（失敗に数えない）。
 //
 // **締め切りを待つあいだ、巡回はブロックしない。**入札を1件書いたら偽を返して次の巡回へ譲り、
 // 締め切りが過ぎた巡回で勝敗を決める。**締め切りは issue のコメントから読める**
@@ -88,24 +90,23 @@ type handoffDecision struct {
 // issue: 着手しようとしている issue。
 // quotaSnap: この巡回で1回だけ読んだ、入札の判定に使ってよい写し（読めていなければ nil）。
 // usable: 同じ錠で読んだ使える値（issue #262）。担当が自分の issue の、着手の前の判定に使う。
-// 戻り値: 着手してよいか・この巡回で担当者になったか・この巡回を打ち切るか。
+// 戻り値: 着手してよいか・この巡回で値を書いたか・この巡回を打ち切るか。
 func (o *Orchestrator) handoffGate(
 	ctx context.Context, issue tracker.Issue, quotaSnap, usable *ratelimit.Snapshot,
 ) handoffDecision {
 	nodeID := issueNodeID(issue)
 	if nodeID == "" {
-		// **draft issue にはコメントも担当者も書けない。**そもそも Dispatchable が偽なので
+		// **draft issue にはコメントも担当continuo も書けない。**そもそも Dispatchable が偽なので
 		// ここへは来ないが、来たら止めない（判定できないものを判定したことにしない）。
 		return handoffDecision{proceed: true}
 	}
 
-	// **戻り口は9つある。1つずつ後始末を書かない**（設計 6-2）。
+	// **戻り口は多い。1つずつ後始末を書かない**（設計 6-2）。
 	//
 	// judged は「この巡回でこの issue を判定できたか」である。**既定は真。**
-	// **判定できなかった経路だけが偽を入れる**（gh の持ち主を取れない・
-	// 読み取りの枠を使い切った・コメントを読めない）。そこで記録を消すと、
-	// 材料が揃わなかっただけの巡回で数え直しになる。
-	// noted は「担当者の関門で止めたか」である。真なら noteGate が記録を書き直している。
+	// **判定できなかった経路だけが偽を入れる**（値を読めない・読み取りの枠を使い切った・
+	// コメントを読めない・印の立場を読めない）。そこで記録を消すと、材料が揃わなかっただけの巡回で数え直しになる。
+	// noted は「関門で止めたか」である。真なら noteGate が記録を書き直している。
 	judged := true
 	noted := false
 	defer func() {
@@ -114,63 +115,37 @@ func (o *Orchestrator) handoffGate(
 		}
 	}()
 
-	logins := assigneeLogins(issue)
+	value, ok := o.assigneeValueOf(ctx, issue.ID)
+	if !ok {
+		o.logger.Warn("担当continuo の値を読めないので、この巡回では着手しません", "identifier", issue.Identifier)
+		judged = false
+		return handoffDecision{}
+	}
+	set, owner := valueOwner(value)
+	self := o.selfID()
+
 	// **コメントを読まずに答えが出るものを先に処理する。**
 	//
 	// **コメントの取得は issue 1件につき1本以上の GraphQL である。**候補が多いカンバンで
 	// 全件に掛けると、巡回1回のリクエストが候補の数だけ増える（設計 3-31）。
-	if len(logins) >= 2 {
-		o.logger.Warn("担当者が2人以上いるので触りません（人間が触っています）",
-			"identifier", issue.Identifier, "担当者の人数", issue.AssigneeCount,
-			"担当者", strings.Join(logins, ", "))
-		// **gh の持ち主が混じっていないことを先に確かめる**（設計 8-3）。
-		// **混じっているなら、その1人はこの continuo が自分で書いた担当者である。**
-		// そこで「担当者をすべて外してください」と案内すると、
-		// **人間は、いま走っているこの continuo の担当まで外すことになる。**
-		// **外れると、この issue はほかのアカウントから「担当者のいない issue」に見え、
-		// 入札で別の continuo が取りに来る。**同じ branch に2つの作業が乗る。
-		//
-		// **`viewerIdentity` は一度取れたら覚える**ので、定常状態でリクエストは0本である。
-		// **読み取りの枠（maxHandoffFetchesPerPoll）はコメントの取得だけを数えるので、1件も使わない。**
-		viewer, ok := o.viewerIdentity(ctx)
-		switch {
-		case !ok:
-			// **gh の持ち主が分からない。**別の機械の担当かどうかを切り分けられないので、
-			// 案内も記録も作らない。**記録は消さない**（判定していない。設計 6-2）。
-			judged = false
-		case containsFold(logins, viewer.Login):
-			// **continuo のアカウントが混じっている。**別の機械が担当している見込みなので、
-			// **issue へは1バイトも書かない**（設計 8-3）。
-			// **記録は作る。**いちばん切り分けの難しい状態を、ダッシュボードから消さない。
-			noted = true
-			if o.noteGate(issue, GateReasonManyAssigneesWithSelf, logins) {
-				o.markGateNoticeSkipped(issue.ID, GateReasonManyAssigneesWithSelf, GateNoticeUnclearOwner)
-			}
-		default:
-			noted = true
-			if o.noteGate(issue, GateReasonManyAssignees, logins) {
-				o.postGateNotice(ctx, issue, nodeID, GateReasonManyAssignees)
-			}
+	if set && owner == "" {
+		o.logger.Warn("担当continuo の値が continuo の選択肢ではないので触りません。"+
+			"着手させるには、GitHub の画面で担当continuo を空にするか、処理させたい continuo の選択肢を選んでください",
+			"identifier", issue.Identifier, "担当continuo", describeValue(value))
+		noted = true
+		if o.noteGate(issue, GateReasonForeignOption, []string{describeValue(value)}) {
+			o.postForeignOptionNotice(ctx, issue, nodeID)
 		}
 		return handoffDecision{}
 	}
 
-	// **入札できない機械は、担当者のいない issue のコメントを読まない**（設計 3-77a）。
-	// **枠を読めない**か**余裕値が0以下**なら、この issue で
-	// **できることは「黙る」だけである。**読んでから黙るのは、リクエストの無駄でしかない。
+	// **入札できない continuo は、値が空の issue のコメントを読まない**（設計 3-77a）。
+	// **ただし、控えに載っている item は読む。**自分の選択肢が一瞬消えて値が空になっただけなら、
+	// 生きた hold が自分のものなので着手してよい（3-77b）。
 	bid, skip := o.evaluateBidWith(quotaSnap)
-	if len(logins) == 0 && skip != handoff.SkipNone {
-		o.logger.Debug("入札しません（この issue は他の機械に任せます）",
+	if !set && skip != handoff.SkipNone && !o.isOwnItem(issue.ID) {
+		o.logger.Debug("入札しません（この issue は他の continuo に任せます）",
 			"identifier", issue.Identifier, "理由", skip.String())
-		return handoffDecision{}
-	}
-
-	viewer, ok := o.viewerIdentity(ctx)
-	if !ok {
-		// **自分が誰か分からないまま担当のある issue に触らない**（設計 3-65 と同じ立場）。
-		o.logger.Warn("gh の持ち主を取れないので、この巡回では着手しません（担当の持ち回りを判定できません）",
-			"identifier", issue.Identifier)
-		judged = false
 		return handoffDecision{}
 	}
 
@@ -180,101 +155,94 @@ func (o *Orchestrator) handoffGate(
 		judged = false
 		return handoffDecision{stop: true}
 	}
-	comments, truncated, err := o.tracker.FetchAllComments(ctx, nodeID, o.cfg.Tracker.Provider.Comments)
+	comments, _, err := o.tracker.FetchAllComments(ctx, nodeID, o.cfg.Tracker.Provider.Comments)
 	if err != nil {
 		o.logger.Warn("コメントを読めないので、この巡回では着手しません（担当の持ち回りを判定できません）",
 			"identifier", issue.Identifier, "error", err)
 		judged = false
 		return handoffDecision{}
 	}
-	views := toCommentViews(comments)
+	views, err := o.trustedCommentViews(ctx, issue, comments)
+	if err != nil {
+		judged = false
+		return handoffDecision{}
+	}
 
 	assessment := handoff.Assess(handoff.Situation{
-		Assignees:   logins,
-		Comments:    views,
-		SelfLogin:   viewer.Login,
-		Now:         o.now(),
-		IdleTimeout: o.handoffIdleTimeout(),
+		ValueSet:     set,
+		ValueOwnerID: owner,
+		Comments:     views,
+		SelfID:       self,
+		Now:          o.now(),
+		IdleTimeout:  o.handoffIdleTimeout(),
 	})
 
 	switch assessment.Action {
 	case handoff.ActionProceed:
-		// **担当が既にこの機械にある issue である。**着手の前に、レートリミットのマージンを見る
+		// **担当が既にこの continuo にある issue である。**着手の前に、レートリミットのマージンを見る
 		// （issue #262。設計 3-27a）。
-		return o.ownIssueMarginGate(ctx, issue, nodeID, viewer, quotaSnap, usable)
-	case handoff.ActionSkipManyAssignees:
-		// **上の早い戻りで既に処理している。**ここへは来ない。
-		return handoffDecision{}
-	case handoff.ActionSkipHumanAssigned:
-		// **WARN で出す**（issue #131）。**INFO だと、ログを見ていても異常だと気づけない。**
-		// この issue は Status も動かず、ダッシュボードにも出ず、issue にも何も書かれない。
-		// **人間が「なぜ着手されないのか」を知る手がかりが、この1行しか無い。**
-		// だから「なぜ触らないか」と「どうすれば動くか」の両方をここに書く。
-		//
-		// **この1行では「担当者を外す」だけを案内する**（3-77b）。付け替えの道は
-		// **issue へ書くコメントの側にだけ書く**（[prompt.go](prompt.go) の `buildGatedComment`）。
-		// 付け替えると「自分のアカウント1人」の行に落ちて着手へ進むが、
-		// **付け替える先は、その continuo が使っている gh の持ち主でなければならない。**
-		// **この条件つきの説明は1行のログに収まらない。**収めようとすると、
-		// **条件が落ちて「付け替えれば動く」だけが残る。**だからログには書かない。
-		o.logger.Warn("担当者が付いているので着手しません（continuo が付けたものではありません）。"+
-			"着手させるには、GitHub の画面でその担当者を外してください",
-			"identifier", issue.Identifier, "担当者", assessment.Assignee)
-		noted = true
-		if o.noteGate(issue, GateReasonHumanAssigned, logins) {
-			// **手元のコメントも見る**（設計 7）。メモリの印は再起動で消えるが、
-			// この経路はコメントを既に読んでいるので、前の起動で書いた案内を見つけられる。
-			at, found := gateNoticedIn(comments, viewer.Login, GateReasonHumanAssigned)
-			switch {
-			case found:
-				// **前の起動で書いてある。**印だけ立てて、二度と書かない。
-				// **`found` を先に見る。**新しい側に案内が残っているなら、
-				// 古い側が切れていても答えは出ている。
-				o.markGateNoticed(issue.ID, GateReasonHumanAssigned, at)
-			case truncated:
-				// **古い側を読み切れていない。**前に書いたかどうかを確かめられないので書かない。
-				// **書けないことより、同じ案内を2件書くことのほうが困る**（消す手段が無い）。
-				o.logger.Warn("コメントが多すぎて、前に案内を書いたかどうかを確かめられないので書きません",
-					"identifier", issue.Identifier)
-				o.markGateNoticeSkipped(issue.ID, GateReasonHumanAssigned, GateNoticeTooManyComments)
-			default:
-				o.postGateNotice(ctx, issue, nodeID, GateReasonHumanAssigned)
+		d := o.ownIssueMarginGate(ctx, issue, quotaSnap, usable)
+		if !d.proceed {
+			return d
+		}
+		// **Status と hold を書く前に、その branch が同じ PC の別の worktree に出ていないかを見る**（3-77b）。
+		if o.branchCheckedOutElsewhere(ctx, issue) {
+			return handoffDecision{}
+		}
+		if assessment.NeedHold {
+			// **新しい担当として着手する。**hold を書いてから着手する（3-77c の「新しい担当」）。
+			if err := o.postHold(ctx, issue, nodeID); err != nil {
+				o.logger.Warn("hold のコメントを書けないので、この巡回では着手しません（次の巡回でやり直します）",
+					"identifier", issue.Identifier, "error", err)
+				return handoffDecision{}
 			}
 		}
+		return d
+	case handoff.ActionWaitPrevious:
+		o.logger.Info("担当continuo はこの continuo ですが、前の担当の hold がまだ生きているので待ちます"+
+			"（前の担当の released か、期限切れのあとで着手します）",
+			"identifier", issue.Identifier, "前の担当", assessment.OwnerID,
+			"hold の時刻", assessment.Hold.At, "最後に動いた時刻", assessment.Hold.LastActive)
 		return handoffDecision{}
 	case handoff.ActionSkipSelfUnknown:
-		o.logger.Warn("gh の持ち主が分からないので、担当の付いた issue には触りません",
-			"identifier", issue.Identifier, "担当者", assessment.Assignee)
+		o.logger.Warn("この continuo の ULID が分からないので、担当を判定しません", "identifier", issue.Identifier)
 		return handoffDecision{}
 	case handoff.ActionSkipHeld:
-		o.logger.Debug("ほかの機械が期限内で担当しているので触りません（入札もしません）",
-			"identifier", issue.Identifier, "担当者", assessment.Assignee,
-			"最後の進捗報告（無ければ担当を取った時刻）", assessment.LastProgress)
+		o.logger.Debug("ほかの continuo が期限内で担当しているので触りません（入札もしません）",
+			"identifier", issue.Identifier, "担当", assessment.OwnerID,
+			"最後に動いた時刻（無ければ hold の時刻）", assessment.Hold.LastActive)
+		return handoffDecision{}
+	case handoff.ActionSkipForeignValue:
+		// **上の早い戻りで既に処理している。**ここへは来ない。
 		return handoffDecision{}
 	case handoff.ActionRelease:
-		released, ok := o.releaseExpiredAssignee(ctx, issue, nodeID, assessment)
+		released, ok := o.clearExpiredValue(ctx, issue, nodeID, value, assessment)
 		if !ok {
 			return handoffDecision{}
 		}
-		// **担当を外したので、担当者が1人もいない状態から入札をやり直す**
+		// **値を空にしたので、誰の担当でもない状態から入札をやり直す**
 		// （RUCM「issueの担当を入札で決める」の代替フロー「他人の担当」が、担当を外したあと基本フローの入札の段へ戻る）。
 		//
 		// **いま書いた released を、読んだコメントの写しへ足す**（設計 3-77e）。
 		// 足さないと、入札の回の区切りが**古い hold の時刻のまま**になり、
 		// **前の回の遅い入札が今の回のものとして数えられる。**
-		// もう動いていない機械の入札に負けて、この巡回の入札が1件無駄になる。
 		views = append(views, released)
 	case handoff.ActionBid:
 	}
 
 	if skip != handoff.SkipNone {
-		// **担当を外したあとに、この機械が入札できないことがある。**
-		// 外したこと自体は残るので、次に入札できる機械が拾う。
-		o.logger.Info("入札しません（この issue は他の機械に任せます）",
+		// **値を空にしたあとに、この continuo が入札できないことがある。**
+		// 空にしたこと自体は残るので、次に入札できる continuo が拾う。
+		o.logger.Info("入札しません（この issue は他の continuo に任せます）",
 			"identifier", issue.Identifier, "理由", skip.String())
 		return handoffDecision{}
 	}
-	return o.bidForIssue(ctx, issue, nodeID, viewer, bid, views)
+	// **入札を書く前に、その branch が同じ PC の別の worktree に出ていないかを見る**（3-77b）。
+	// 見ないと、着手できない issue に巡回ごとに入札と hold が積まれる。
+	if o.branchCheckedOutElsewhere(ctx, issue) {
+		return handoffDecision{}
+	}
+	return o.bidForIssue(ctx, issue, nodeID, bid, views)
 }
 
 // evaluateBidWith は、この機械が書く入札の中身と、入札してよいかを、渡された写しで決める
@@ -284,12 +252,9 @@ func (o *Orchestrator) handoffGate(
 // **コメントを読む前に呼んで、入札できない機械を先に落とせる。**
 //
 // **写しは呼び出し側が1回だけ読む。**ここで写しを取り直してはならない。
-// **同じ巡回の中で `dispatchCandidates` が既に同じ判定をしている**（担当者のいない issue を落とす門）。
+// **同じ巡回の中で `dispatchCandidates` が既に同じ判定をしている**（値が空の issue を落とす門）。
 // **2回読むと、`OnStatusline` が並行に差し替えた写しで答えが割れ、
 // 「なぜ着手しないか」を出した1行と、実際に落ちた理由が別の読み取りから作られる。**
-// **出すログを1行にするという、この変更そのものの目的に反する**
-// （**ここでいう「1行」はログの本数であって、枠の判定の線の本数ではない。**
-// 線は2本である。設計 3-27）。
 //
 // snap: この巡回で読んだ、入札の判定に使ってよい写し（読めていなければ nil）。
 // 戻り値の1つ目: 組み立てた入札（入札しないときの中身は使わない）。
@@ -307,62 +272,69 @@ func (o *Orchestrator) evaluateBidWith(snap *ratelimit.Snapshot) (handoff.Bid, h
 	)
 }
 
-// releaseExpiredAssignee は期限の切れた担当を外し、released のコメントを1件書く（設計 3-77c）。
+// clearExpiredValue は、期限の切れた担当の値を空にし、released のコメントを1件書く（設計 3-77b の「期限切れ」）。
 //
-// **外すのは名指しした1人だけである。**人間が別の担当者を足していたら、その人は残る。
-// **released のコメントの `from` には、外した担当者のログイン名を書く**（設計 3-77-0）。
-// **投稿者では代われない。**このコメントを書くのは外した側で、`from` に入るのは外された側である。
+// **消す直前に値をもう一度読み、まだ同じ値のときだけ空にする。**読んでから消すまでに人間が
+// 別の continuo へ書き換えていたら、欄に触らない。
+// **released の `from` には、外された側の ULID を書く。**このコメントを書くのは外した側である。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // nodeID: 下敷きの GitHub issue のノード ID。
-// assessment: 期限切れと判定した結果（外す担当者と、読んだ hold が入っている）。
+// seen: 判定に使った値。
+// assessment: 期限切れと判定した結果（外す担当と、読んだ hold が入っている）。
 // 戻り値の1つ目: 書いた released のコメントの写し（入札の回の区切りに使う）。
-// 戻り値の2つ目: 外せたら true。**外せなければ false**（コメントも書かない）。
-func (o *Orchestrator) releaseExpiredAssignee(
+// 戻り値の2つ目: 空にできたら true。**できなければ false**（コメントも書かない）。
+func (o *Orchestrator) clearExpiredValue(
 	ctx context.Context, issue tracker.Issue, nodeID string,
-	assessment handoff.Assessment,
+	seen tracker.AssigneeItemValue, assessment handoff.Assessment,
 ) (handoff.CommentView, bool) {
-	id, ok := assigneeIDOf(issue, assessment.Assignee)
+	current, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
-		o.logger.Warn("外す担当者のノード ID を引けないので、担当を外しません",
-			"identifier", issue.Identifier, "担当者", assessment.Assignee)
 		return handoff.CommentView{}, false
 	}
-	if _, err := o.tracker.RemoveAssignees(ctx, nodeID, []string{id}); err != nil {
-		o.logger.Warn("期限の切れた担当を外せません（次の巡回でやり直します）",
-			"identifier", issue.Identifier, "担当者", assessment.Assignee, "error", err)
+	if current.OptionID != seen.OptionID || current.FromOtherField != seen.FromOtherField {
+		o.logger.Info("期限の切れた担当を外そうとしましたが、読み直すと担当continuo が変わっていたので触りません",
+			"identifier", issue.Identifier, "判定に使った値", describeValue(seen), "いまの値", describeValue(current))
 		return handoff.CommentView{}, false
 	}
+	if err := o.tracker.ClearAssigneeValue(ctx, issue.ID); err != nil {
+		o.logger.Warn("期限の切れた担当continuo の値を空にできません（次の巡回でやり直します）",
+			"identifier", issue.Identifier, "担当continuo", describeValue(current), "error", err)
+		return handoff.CommentView{}, false
+	}
+	o.noteWrittenValue(issue, "", "")
 	o.logger.Info("期限の切れた担当を外しました（入札をやり直します）",
-		"identifier", issue.Identifier, "外した担当者", assessment.Assignee,
-		"最後の進捗報告（無ければ担当を取った時刻）", assessment.LastProgress,
+		"identifier", issue.Identifier, "外した担当continuo", describeValue(current),
+		"最後に動いた時刻（無ければ hold の時刻）", assessment.Hold.LastActive,
 		"期限", o.handoffIdleTimeout())
 
 	now := o.now()
-	body := handoff.FormatReleased(handoff.Released{
-		From:   assessment.Assignee,
-		Branch: assessment.Hold.Branch,
-		At:     now,
-	})
+	r := handoff.Released{
+		OwnerID: o.selfID(),
+		Owner:   o.selfDisplayName(),
+		From:    assessment.OwnerID,
+		Branch:  assessment.Hold.Hold.Branch,
+		At:      now,
+	}
+	body := handoff.FormatReleased(r)
 	// **いま書いたばかりなので、作成時刻と更新時刻は同じである。**
 	// **投稿者は入れない。**この写しは回の区切りを決めるためだけのもので、
 	// **`RoundStart` は本文と作成時刻しか見ない。**
-	// **`CollectBids` は印の照合で先に落とす**ので、投稿者まで辿り着かない。
 	view := handoff.CommentView{Body: body, CreatedAt: now, UpdatedAt: now}
 	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
-		// **担当は既に外れている。**コメントを書けなかったことで入札を止めない
-		// （止めると、担当者のいない issue が誰にも拾われなくなる）。
+		// **値は既に空になっている。**コメントを書けなかったことで入札を止めない
+		// （止めると、値が空の issue が誰にも拾われなくなる）。
 		o.logger.Warn("担当を外したことを issue へ書けませんでした",
 			"identifier", issue.Identifier, "error", err)
 		// **書けなかったコメントを回の区切りに使わない。**issue には残っていないので、
-		// ほかの機械はその区切りを読めない。**同じ列を読んだ機械が同じ答えに行き着かなくなる。**
+		// ほかの continuo はその区切りを読めない。
 		return handoff.CommentView{}, true
 	}
 	return view, true
 }
 
-// bidForIssue は担当者のいない issue に入札し、勝っていれば担当者になる（設計 3-77）。
+// bidForIssue は値が空の issue に入札し、勝っていれば自分の値を書く（設計 3-77）。
 //
 // **巡回1回でここを通り抜けるとは限らない。**入札を書いた巡回は偽を返し、
 // 締め切りが過ぎた巡回でもう一度ここへ来て勝敗を決める。
@@ -370,35 +342,30 @@ func (o *Orchestrator) releaseExpiredAssignee(
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // nodeID: 下敷きの GitHub issue のノード ID。
-// viewer: この機械が使っている gh の持ち主。
-// bid: この機械が書く入札（evaluateBidWith が組み立てたもの）。
-// comments: issue に付いているコメントの全件。
+// bid: この continuo が書く入札（evaluateBidWith が組み立てたもの）。
+// comments: issue に付いているコメントの全件（立場で絞ったあとのもの）。
 // 戻り値: 着手してよいか。**hold を書けなかったときは、勝っていても着手しない**
-// （書いた担当者を消し戻すので acquired も立てない。設計 3-77g）。
+// （書いた値を空にし戻すので acquired も立てない。設計 3-77g）。
 func (o *Orchestrator) bidForIssue(
 	ctx context.Context,
 	issue tracker.Issue,
 	nodeID string,
-	viewer tracker.Assignee,
 	bid handoff.Bid,
 	comments []handoff.CommentView,
 ) handoffDecision {
 	// **数えるのは、いまの回の入札だけである**（設計 3-77e）。
 	// **前の回の入札は issue に残り続ける**（1回ごとに新しいコメントを書くので消えない）。
-	// 数に入れると、締め切りが常にその古い時刻から数えられ、**次の回が1度も始まらない。**
-	// **巡回のたびに入札のコメントだけが増え、担当者は永久に決まらない。**
-	// **書く側の識別子は、ここで埋める**（設計 3-77-0）。`evaluateBidWith` は
-	// `viewerIdentity` より先に呼ばれるので、入札を組み立てた時点では持ち主が分かっていない。
+	// **書く側の識別子は、ここで埋める**（issue #369）。
 	//
 	// **埋め忘れてはならない。**下で `posted` をそのまま勝敗の判定へ混ぜるので、
 	// **空のままだと、その巡回では自分が勝っても「負けた」と読む。**
-	// **次の巡回で GitHub から読み直せば勝てる**（`CollectBids` が投稿者から埋める）が、
-	// **`bid_window_ms: 0` は「締め切りを待たない」設定なのに、1巡回ぶん待たされる。**
-	bid.Author = viewer.Login
+	self := o.selfID()
+	bid.OwnerID = self
+	bid.Owner = o.selfDisplayName()
 
 	window := o.handoffBidWindow()
 	bids := handoff.RoundBids(comments, o.now(), window)
-	if _, already := handoff.HasBidBy(bids, viewer.Login); !already {
+	if _, already := handoff.HasBidBy(bids, self); !already {
 		posted, ok := o.postBid(ctx, issue, nodeID, bid)
 		if !ok {
 			return handoffDecision{}
@@ -421,45 +388,30 @@ func (o *Orchestrator) bidForIssue(
 	if !ok {
 		return handoffDecision{}
 	}
-	if !strings.EqualFold(winner.Author, viewer.Login) {
+	if winner.OwnerID != self {
 		o.logger.Info("入札に負けたので着手しません",
-			"identifier", issue.Identifier, "勝ったアカウント", winner.Author,
+			"identifier", issue.Identifier, "勝った continuo", winner.Owner,
 			"勝った判定スコア", winner.Score, "この continuo の判定スコア", bid.Score)
 		return handoffDecision{}
 	}
 
-	if _, err := o.tracker.AddAssignees(ctx, nodeID, []string{viewer.ID}); err != nil {
-		o.logger.Warn("入札に勝ちましたが担当者を書けません（次の巡回でやり直します）",
+	if err := o.setOwnAssigneeValue(ctx, issue); err != nil {
+		o.logger.Warn("入札に勝ちましたが担当continuo の値を書けません（次の巡回でやり直します）",
 			"identifier", issue.Identifier, "error", err)
 		return handoffDecision{}
 	}
-	o.logger.Info("入札に勝ったので担当者になりました",
-		"identifier", issue.Identifier, "担当者", viewer.Login,
+	o.logger.Info("入札に勝ったので担当continuo に自分を書きました",
+		"identifier", issue.Identifier, "担当continuo", o.selfDisplayName(),
 		"判定スコア", winner.Score, "届いた入札", len(bids))
 
-	body := handoff.FormatHold(handoff.Hold{
-		Assignee: viewer.Login,
-		Branch:   o.branchNameFor(issue),
-		At:       o.now(),
-	})
-	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
+	if err := o.postHold(ctx, issue, nodeID); err != nil {
 		// **hold を書けないまま着手させてはならない**（設計 3-77g）。
 		//
-		// **「次の巡回で書き直せる」は成り立たない。**hold を書く箇所はここ1箇所だけであり、
-		// この issue は既に担当者が付いている（claim 済み）ので、次の巡回では
-		// `dispatchCandidates` 冒頭の `lookupRunByID` で弾かれ、`handoffGate` はもう呼ばれない。
-		//
-		// **「hold が無くても、この continuo が続ければよい」も成り立たない。**
-		// 担当者はあるが hold が無い状態は、**別のアカウントの continuo からは
-		// `ActionSkipHumanAssigned`（人間が付けた担当）に見える**
-		// （[assess.go](../handoff/assess.go) の `!hasHold` の行）。
-		// **hold は「この担当者は機械である」の唯一の証拠であり、それが無いと期限で外せない。**
-		// **この機械が落ちても、誰も引き継げなくなる。**
-		// しかも他の continuo は、その issue へ「担当者を外してください」の案内を書きに行く。
-		//
-		// **だから着手しない。**`undoHandoffAcquire` で書いた担当者を消し戻し、
+		// 値はあるが hold が無い状態は、**期限を数える起点が無い**ので、この continuo が落ちても
+		// 他の continuo が期限で外せない（3-77b の「hold が1件も無いときは、欄に触らない」）。
+		// **だから着手しない。**`undoHandoffAcquire` で書いた値を空にし戻し、
 		// 誰も担当していない状態から次の巡回で入札をやり直す。
-		o.logger.Warn("hold のコメントを書けないので、着手を見送って担当者を消し戻します",
+		o.logger.Warn("hold のコメントを書けないので、着手を見送って担当continuo の値を空にし戻します",
 			"identifier", issue.Identifier, "error", err)
 		o.undoHandoffAcquire(ctx, issue)
 		return handoffDecision{}
@@ -467,136 +419,63 @@ func (o *Orchestrator) bidForIssue(
 	return handoffDecision{proceed: true, acquired: true}
 }
 
-// undoHandoffAcquire は、この巡回で書いた担当者を消し戻す（設計 3-77c）。
+// postHold は、この continuo の hold のコメントを1件書く（設計 3-77b）。
 //
-// **着手を取りやめたときに呼ぶ。**担当者と hold を書いたあとで着手をやめると、
-// **ほかの機械はそれを「期限内の担当」と読み、`idle_timeout_ms`（既定18時間）触らない。**
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 対象の issue。
+// nodeID: 下敷きの GitHub issue のノード ID。
+// 戻り値: 書けなかった理由。
+func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID string) error {
+	body := handoff.FormatHold(handoff.Hold{
+		OwnerID: o.selfID(),
+		Owner:   o.selfDisplayName(),
+		Branch:  o.branchNameFor(issue),
+		At:      o.now(),
+	})
+	return o.postOwnMarkedComment(ctx, nodeID, body)
+}
+
+// undoHandoffAcquire は、この巡回で書いた担当continuo の値を空にし戻す（設計 3-77g）。
+//
+// **着手を取りやめたときに呼ぶ。**値と hold を書いたあとで着手をやめると、
+// **ほかの continuo はそれを「期限内の担当」と読み、`idle_timeout_ms`（既定18時間）触らない。**
 // **この機械では通らない検査（信頼していないリポジトリ）でも、別の機械では通ることがある。**
-// 消し戻さないと、その issue は誰にも着手されないまま塞がる。
 //
-// **released のコメントを書く。**担当者を外したことを、ほかの機械と人間の両方が読めるようにする。
+// **released のコメントを書く。**手放したことを、ほかの continuo と人間の両方が読めるようにする。
 // **入札の回もそこで区切られる**（設計 3-77e）。
 //
-// **`RemoveAssignees` 自体が失敗したときは、担当者を残したまま何もせず戻る。**released は書かない
-// （担当を外せていないのに外したと書くと嘘になる）。**そのときの扱いは設計 3-77g に書いてある。**
-// 要点だけ言うと、担当者はあるが hold は無い状態のまま残る。
-// **この continuo は次の巡回で「自分のアカウント1人」と読んで着手するが、hold は無いままである。**
-// **だから、この機械が落ちたときに別のアカウントの continuo が引き継げない**
-// （向こうからは「人間が付けた担当」に見えて、期限で外せない）。
+// **値を空にできなかったときは、何も書かずに戻る**（released も書かない）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 func (o *Orchestrator) undoHandoffAcquire(ctx context.Context, issue tracker.Issue) {
-	login, ok := o.releaseOwnAssignee(ctx, issue, "着手を取りやめましたが")
-	if !ok {
-		return
-	}
-	o.logger.Info("着手を取りやめたので、書いた担当者を消し戻しました",
-		"identifier", issue.Identifier, "担当者", login)
-}
-
-// releaseOwnAssignee は、この機械が書いた担当者を外し、`released` のコメントを1件書く
-// （設計 3-77c / 3-77g）。
-//
-// **外すのは自分1人だけである。**人間が別の担当者を足していたら、その人は残る。
-//
-// **`assigneeIDOf` は使えない。**自分のノード ID を引くには結局 `viewerIdentity` を呼ぶので、
-// **そこから同時に取れる。**issue の写しから探すと、写しの新しさに答えが依存してしまう。
-//
-// **`viewerIdentity` を取れなければ、何もせずに戻る。**外す相手を間違えない。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// issue: 対象の issue。
-// failurePrefix: 外せなかったときの警告の頭に付ける語（呼び出しの文脈で変わる）。
-// 戻り値の1つ目: 外した担当者のログイン名。
-// 戻り値の2つ目: 外せたら true。**外せなければ false**（released も書いていない）。
-func (o *Orchestrator) releaseOwnAssignee(
-	ctx context.Context, issue tracker.Issue, failurePrefix string,
-) (string, bool) {
-	nodeID, viewer, ok := o.releaseTargetFor(ctx, issue, failurePrefix)
-	if !ok {
-		return "", false
-	}
 	// **理由は空で渡す。**ここは着手を取りやめる経路で、`workspace_hooks.after_run` を
 	// 走らせていない。**3-77c の「この branch へ push しないでください」がそのまま正しい。**
-	return o.removeOwnAssignee(ctx, issue, nodeID, viewer, failurePrefix, "")
+	if !o.releaseOwnValue(ctx, issue, "着手を取りやめましたが", "") {
+		return
+	}
+	o.logger.Info("着手を取りやめたので、書いた担当continuo の値を空にし戻しました",
+		"identifier", issue.Identifier, "担当continuo", o.selfDisplayName())
 }
 
-// releaseTargetFor は「誰を、どの issue から外すか」を先に決める（設計 3-77c / 3-77g）。
+// releaseTargetFor は「どの issue から手放すか」を先に決める（設計 3-77c / 3-77g）。
 //
-// **書き込みを1バイトも行わない。**外せるかどうかだけを先に知りたい経路が使う
-// （`after_run` を走らせる前に、外す相手が分かっているかを確かめる）。
+// **書き込みを1バイトも行わない。**手放せるかどうかだけを先に知りたい経路が使う
+// （`after_run` を走らせる前に、draft issue でないかを確かめる）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // failurePrefix: 決められなかったときの警告の頭に付ける語。
-// 戻り値の1つ目: issue のノード ID。
-// 戻り値の2つ目: この機械の担当者。
-// 戻り値の3つ目: 2つとも決まれば true。
-func (o *Orchestrator) releaseTargetFor(
-	ctx context.Context, issue tracker.Issue, failurePrefix string,
-) (string, tracker.Assignee, bool) {
-	nodeID := issueNodeID(issue)
-	if nodeID == "" {
-		// **draft issue には担当者もコメントも書けない。****黙って戻らない。**
+// 戻り値: 手放せる issue なら true。
+func (o *Orchestrator) releaseTargetFor(issue tracker.Issue, failurePrefix string) bool {
+	if issueNodeID(issue) == "" {
+		// **draft issue には担当continuo もコメントも書けない。****黙って戻らない。**
 		// 呼び出し側は毎巡回でここへ来るので、1行も出さないと理由が分からないまま止まる。
-		o.logger.Warn(failurePrefix+"、この issue には担当者を書けません（draft issue です）",
+		o.logger.Warn(failurePrefix+"、この issue には担当continuo を書けません（draft issue です）",
 			"identifier", issue.Identifier)
-		return "", tracker.Assignee{}, false
+		return false
 	}
-	viewer, ok := o.viewerIdentity(ctx)
-	if !ok {
-		o.logger.Warn(failurePrefix+"、gh の持ち主を取れないので担当者を消せません",
-			"identifier", issue.Identifier)
-		return "", tracker.Assignee{}, false
-	}
-	return nodeID, viewer, true
-}
-
-// removeOwnAssignee は担当者を外し、`released` のコメントを1件書く（設計 3-77c / 3-77g）。
-//
-// **外す相手は `releaseTargetFor` が決めてある。**この関数は書き込みだけを行う。
-//
-// ctx: 呼び出しに適用するコンテキスト。
-// issue: 対象の issue。
-// nodeID: issue のノード ID。
-// viewer: 外す担当者（この機械）。
-// failurePrefix: 外せなかったときの警告の頭に付ける語。
-// reason: `released` のコメントへ書く理由（`handoff.ReleaseReason…` の値）。
-// 戻り値の1つ目: 外した担当者のログイン名。
-// 戻り値の2つ目: 外せたら true。
-func (o *Orchestrator) removeOwnAssignee(
-	ctx context.Context, issue tracker.Issue, nodeID string, viewer tracker.Assignee,
-	failurePrefix, reason string,
-) (string, bool) {
-	if _, err := o.tracker.RemoveAssignees(ctx, nodeID, []string{viewer.ID}); err != nil {
-		// **担当者が残る。**hold も released も無いので、次にこの issue を見る機械は
-		// 「hold の無い自分の担当」として待たずに着手を試みる（設計 3-77g / 3-77b）。
-		// **「次の巡回で入札し直す」わけではない。**担当者が消えていない以上、
-		// 入札からはやり直されない。
-		o.logger.Warn(failurePrefix+"、書いた担当者を消し戻せません（担当者が残ります）",
-			"identifier", issue.Identifier, "error", err)
-		return "", false
-	}
-	body := handoff.FormatReleased(handoff.Released{
-		From:   viewer.Login,
-		Branch: o.branchNameFor(issue),
-		At:     o.now(),
-		Reason: reason,
-	})
-	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
-		// **担当は既に外れている。**ここで偽を返して呼び出し側を止めてはならない
-		// （issue #173）。**止めると、担当者のいない issue に pane が付いたまま残る。**
-		//
-		// **ただし、書けなかったことは黙って流さない。**この1件が
-		// **次にこの issue を拾う機械へ「remote に続きが入っているか」を伝える唯一の手段である。**
-		// **無いと、その機械は remote から worktree を作り直す。**
-		// **`after_run` が push していなければ、手元の commit はその機械に見えない**（この機械の worktree には残る）。
-		o.logger.Warn("担当者を消し戻したことを issue へ書けませんでした"+
-			"（次に拾う機械は remote から作り直します。push していない commit は、この機械の worktree にだけ残ります）",
-			"identifier", issue.Identifier, "error", err)
-	}
-	return viewer.Login, true
+	return true
 }
 
 // weeklyWaitExceededWith は「1週間の枠が明けるのを待つ上限を超えたか」を、
@@ -895,8 +774,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **印を消すのは着手と片付けだけである。**先に走らせて外す相手が分からなかった場合、
 	// **この run が枠明けに完走しても `finishRun` の `after_run` が印に弾かれて1回も走らない。**
 	// **draft issue と「`gh` の持ち主を取れない」の2つは、走らせる前に分かる。**
-	nodeID, viewer, ready := o.releaseTargetFor(checkCtx, issue, "枠の上限で担当を手放そうとしましたが")
-	if !ready {
+	if !o.releaseTargetFor(issue, "枠の上限で担当を手放そうとしましたが") {
 		rs.endTerminal()
 		return false
 	}
@@ -958,8 +836,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	if !afterRunOK {
 		reason = handoff.ReleaseReasonWeeklyWaitLimitNoPush
 	}
-	login, ok := o.removeOwnAssignee(writeCtx, issue, nodeID, viewer,
-		"枠の上限で担当を手放そうとしましたが", reason)
+	ok := o.releaseOwnValue(writeCtx, issue, "枠の上限で担当を手放そうとしましたが", reason)
 	cancelWrite()
 	if !ok {
 		// **pane を閉じない。**閉じると `paneStopped` が二度と真を返さず、やり直しが来ない。
@@ -1014,7 +891,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	o.release(rs)
 	o.logger.Info("1週間の枠が明けるのを待つ上限を超えたので、担当を手放しました"+
 		"（次の担当は入札で決め直します。worktree は残します。カンバンへは書きません）",
-		"identifier", issue.Identifier, "外した担当者", login,
+		"identifier", issue.Identifier, "手放した担当continuo", o.selfDisplayName(),
 		"after_run が成功したか", afterRunOK,
 		// **`released` の本文が「どちらかはログに出ています」と約束している**ので、理由を載せる
 		// （実装レビュー2周目の MEDIUM。3周目に別の行から、この行の欄へ移した）。
@@ -1047,7 +924,7 @@ func (o *Orchestrator) postBid(
 		return handoff.Bid{}, false
 	}
 	o.logger.Info("入札しました",
-		"identifier", issue.Identifier, "アカウント", bid.Author,
+		"identifier", issue.Identifier, "continuo", bid.Owner,
 		"5時間余裕値", bid.FiveHour, "1週間余裕値", bid.Weekly, "判定スコア", bid.Score)
 	// **投稿の時刻は自分の時計で埋める。**GitHub が付けた時刻は次の巡回で読み直す。
 	// **この写しを使うのはこの巡回の締め切りの計算だけである。**
@@ -1220,89 +1097,29 @@ func toCommentViews(comments []tracker.Comment) []handoff.CommentView {
 	return out
 }
 
-// assigneeLogins は issue に付いている担当者のログイン名を返す。
-//
-// **`AssigneeCount` が返ってきた件数より大きいときは、埋め草を足して人数を合わせる。**
-// 取得の窓（`assignees(first: 10)`）に収まらないほど付いている issue を
-// 「担当者が1人」と読ませないためである。
-//
-// issue: 対象の issue。
-// 戻り値: 担当者のログイン名（人数ぶん）。
-func assigneeLogins(issue tracker.Issue) []string {
-	out := make([]string, 0, len(issue.Assignees))
-	for _, a := range issue.Assignees {
-		if strings.TrimSpace(a.Login) != "" {
-			out = append(out, a.Login)
-		}
-	}
-	for len(out) < issue.AssigneeCount {
-		out = append(out, unknownAssigneeLogin)
-	}
-	return out
-}
-
-// unknownAssigneeLogin は、人数には数えられているのに名前を取れていない担当者の埋め草である。
-//
-// **GitHub のログイン名に使えない文字を入れる。**実在のアカウントと取り違えられない形にする。
-const unknownAssigneeLogin = "(取得できなかった担当者)"
-
-// assigneeIDOf は、そのログイン名の担当者のノード ID を返す。
-//
-// issue: 対象の issue。
-// login: 探す担当者のログイン名。
-// 戻り値の1つ目: ノード ID。
-// 戻り値の2つ目: 見つかれば true。
-func assigneeIDOf(issue tracker.Issue, login string) (string, bool) {
-	for _, a := range issue.Assignees {
-		if strings.EqualFold(strings.TrimSpace(a.Login), strings.TrimSpace(login)) && a.ID != "" {
-			return a.ID, true
-		}
-	}
-	return "", false
-}
-
-// handoffRecheckIntervalUntilP3 は、消した `recheck_interval_ms` の既定（1時間）である（issue #369）。
-//
-// **担当continuo の欄で引き継ぐ形（段 P3）に置き換えるまでの仮置きである。**
-const handoffRecheckIntervalUntilP3 = time.Hour
-
 // handoffLostOnTurnEnd は、走っている最中に担当が自分でなくなっていないかを確かめる（設計 3-77c）。
 //
-// **確かめるのは `recheck_interval_ms` に1回だけである**（既定1時間）。
-// turn の終わりごとに issue を取り直すと、巡回のリクエストが run の数だけ増える。
+// **turn の終わりごとに毎回見る**（issue #369。`recheck_interval_ms` は消した。設計 5-2）。
+// 値はこの巡回で読んだ写しを使うので、turn の終わりごとのリクエストは増えない
+// （写しに無ければ1本読む）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
 // 戻り値の1つ目: 担当が移っていれば true。
-// 戻り値の2つ目: いま担当になっているアカウントのログイン名。
-// 1つ目が false なら空文字。**1つ目が true のときは必ず1文字以上あるが、実在のアカウントとは限らない。**
-// `assigneeLogins` は、人数には数えられているのに名前を取れなかった担当者を
-// `unknownAssigneeLogin` で埋めるので、**その埋め草が返ることがある。**
+// 戻り値の2つ目: いまの担当continuo の値（選択肢の名前）。1つ目が false なら空文字。
 func (o *Orchestrator) handoffLostOnTurnEnd(ctx context.Context, rs *runState) (bool, string) {
-	// **`recheck_interval_ms` は消した**（issue #369）。担当continuo の欄を巡回と turn の終わりで見る形へ
-	// 段 P3 が直すまでは、消す前の既定（1時間）で確かめる。
-	interval := handoffRecheckIntervalUntilP3
-	if !rs.handoffRecheckDue(o.now(), interval) {
-		return false, ""
-	}
 	return o.verifyHandoff(ctx, rs)
 }
 
 // handoffLostOnResume は、作業を再開する前に担当が自分のままかを確かめる（設計 3-77c）。
 //
-// **1度も確かめていない run にだけ効く。**復元した run と、この機能より前に着手した run が
-// それである。**確かめずに turn を送ると、担当が移っていても丸ごと1回ぶん働く。**
-//
-// **`recheck_interval_ms` が 0 でも行う。**あれは「走っているあいだ確かめ直すか」の設定であり、
-// **再開はそれとは別の場面である**（設計 3-77c の「作業を再開するとき」）。
+// **1度も確かめていない run にだけ効く。**復元した run がそれである。
+// **確かめずに turn を送ると、担当が移っていても丸ごと1回ぶん働く。**
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
 // 戻り値の1つ目: 担当が移っていれば true。
-// 戻り値の2つ目: いま担当になっているアカウントのログイン名。
-// 1つ目が false なら空文字。**1つ目が true のときは必ず1文字以上あるが、実在のアカウントとは限らない。**
-// `assigneeLogins` は、人数には数えられているのに名前を取れなかった担当者を
-// `unknownAssigneeLogin` で埋めるので、**その埋め草が返ることがある。**
+// 戻り値の2つ目: いまの担当continuo の値（選択肢の名前）。1つ目が false なら空文字。
 func (o *Orchestrator) handoffLostOnResume(ctx context.Context, rs *runState) (bool, string) {
 	if !rs.handoffNeverChecked() {
 		return false, ""
@@ -1310,177 +1127,132 @@ func (o *Orchestrator) handoffLostOnResume(ctx context.Context, rs *runState) (b
 	return o.verifyHandoff(ctx, rs)
 }
 
-// verifyHandoff は、いま担当が自分（この機械）のままかを issue から読み直す（設計 3-77c）。
+// verifyHandoff は、いま担当が自分（この continuo）のままかを担当continuo の欄から読み直す（設計 3-77c / 3-77d）。
 //
-// **担当が移っていたら true を返す。**呼び出し側はその run を止める。
-// **push はしない**（設計 3-77c。担当を外された機械が push すると、
-// 新しい担当の機械が書いた続きと衝突する）。
+// **担当が移っていたら true を返す。**呼び出し側はその run を止める
+// （引き継ぎの印・push を頼む turn は段 P3b がこの判定の上に載せる）。
 //
-// **答えを出せたときだけ時計を進める。**進めてしまうと、`gh` に一度届かなかっただけで
-// **次の確かめが `recheck_interval_ms` のあとになる**（既定1時間）。
+//	値が自分の選択肢                                      移っていない
+//	値が他の continuo の選択肢                            移った
+//	値が空 ＋ 生きた hold が自分のもの                    移っていない（選択肢が一瞬消えただけ）
+//	値が空 ＋ いちばん新しい hold が自分のものでない
+//	         か、自分の hold に released が付いた           移った
+//	値が空 ＋ hold を確かめられない                        分からないので止めない
+//	値が continuo の選択肢ではない                         分からないので止めない
+//	値を読めない                                          分からないので止めない
 //
-// **判定の材料は担当者だけである**（設計 3-77-0）。担当者のアカウントが自分なら、担当も自分である。
-// **コメントは判定に使わない。**担当が移ったと分かったあとで、記録をログへ残すためだけに読む。
+// **分からないときは止めない側へ倒す。**`gh` に一度届かなかっただけで走っている run を捨てない。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
 // 戻り値の1つ目: 担当が移っていれば true。
-// 戻り値の2つ目: いま担当になっているアカウントのログイン名。
-// 1つ目が false なら空文字。**1つ目が true のときは必ず1文字以上あるが、実在のアカウントとは限らない。**
-// `assigneeLogins` は、人数には数えられているのに名前を取れなかった担当者を
-// `unknownAssigneeLogin` で埋めるので、**その埋め草が返ることがある。**
+// 戻り値の2つ目: いまの担当continuo の値（選択肢の名前。空なら「（空）」）。1つ目が false なら空文字。
 func (o *Orchestrator) verifyHandoff(ctx context.Context, rs *runState) (bool, string) {
 	issue := rs.issue()
 	nodeID := issueNodeID(issue)
 	if nodeID == "" {
-		// **draft issue には担当者もコメントも書けない。**判定できないものを判定したことにしない。
+		// **draft issue には担当continuo もコメントも書けない。**判定できないものを判定したことにしない。
 		return false, ""
 	}
-	viewer, ok := o.viewerIdentity(ctx)
+	// **巡回の写しは使わず、いま読み直す。**turn の終わりは巡回と別の時刻に来るので、写しは最大で
+	// 巡回1回ぶん古い。自分が書いた値を写しへ入れているので、写しを使うと替わったことが見えない。
+	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
-		// **分からないなら止めない。**止めると、`gh` に一度届かなかっただけで
-		// 走っている run が捨てられる。
 		return false, ""
 	}
-
-	current, found, fresh := o.refreshIssue(ctx, rs, false)
-	if !found {
-		// **issue が見えない。**別の経路（`handleTurnEnd`）が同じ判定で拾う。
+	set, owner := valueOwner(value)
+	self := o.selfID()
+	switch {
+	case set && owner == self:
+		rs.markHandoffChecked(o.now())
 		return false, ""
-	}
-	if !fresh {
-		// **取り直せなかった。**`refreshIssue` は失敗すると、着手したときの古い写しを返す。
-		// **その写しの担当者はまだ自分なので、見分けずに使うと「担当は自分のまま」と答えてしまう。**
-		// **時計も進めない。**進めると、次の確かめが `recheck_interval_ms` のあとになり
-		// （既定1時間）、そのあいだ担当を外された run が push まで走り切る（設計 3-77c が禁じている）。
-		//
-		// **代償は分かって選んでいる。**GitHub が落ちているあいだ、この経路は turn の終わりごとに
-		// **1本ずつ取り直しを試み続ける**（時計が進まないので `handoffRecheckDue` が真のままである）。
-		// **それでも進めないほうを採る。**払うのは失敗するリクエスト1本で、
-		// **進めて払うのは、担当を外された run が1時間 push し続けることである。**
-		o.logger.Warn("担当を確かめ直すために issue を取り直せないので、判定しません（この run は止めません）",
-			"identifier", issue.Identifier)
-		return false, ""
-	}
-	logins := assigneeLogins(current)
-	if len(logins) == 0 {
-		// **担当者が1人もいないだけでは止めない。**
-		//
-		// **「まだ誰も担当していない」と「担当を外された」を見分けられないからである。**
-		// 復元した run・この機能より前に着手した run・hold を書けなかった run は、
-		// どれも担当者が付いていない。**そこで止めると、走っている run が片端から捨てられる。**
-		//
-		// **担当が本当に移ったなら、次の機械が入札に勝って担当者になる。**
-		// そのときは「他人が担当者」として、この関数が真を返す。
+	case set && owner != "":
+		rs.markHandoffChecked(o.now())
+		o.logReleasedRecord(ctx, issue, nodeID)
+		return true, describeValue(value)
+	case set:
+		// **continuo の選択肢ではない値である。**誰へ移ったのかを言えないので止めない。
 		rs.markHandoffChecked(o.now())
 		return false, ""
 	}
-
-	// **判定はここで終わる**（設計 3-77-0）。**材料は担当者だけである。**
-	// 担当者のアカウントが自分なら、担当しているのも自分である。
-	// **同じ GitHub アカウントを複数の機械で使うことはサポートしない**ので、
-	// hold を読んでどの機械かを見分ける段は無い。
-	//
-	// **答えが出たので時計を進める。**この先でコメントを読むが、
-	// **読めても読めなくても判定は変わらない。**
-	rs.markHandoffChecked(o.now())
-	for _, l := range logins {
-		if strings.EqualFold(l, viewer.Login) {
-			return false, ""
-		}
+	// **値が空である。**生きた hold が自分のものなら、選択肢が一瞬消えただけである（3-77b）。
+	hold, known := o.holdStateOf(ctx, issue)
+	if !known {
+		return false, ""
 	}
-
-	// **担当者が他人のアカウントになっている。**担当が移ったということである。
-	// **いま担当しているのは、その担当者のアカウントで動いている continuo である。**
-	//
-	// **ここまで来てから、はじめてコメントを読む**（設計 3-77f の「巡回を塞がない」）。
-	// **判定には使わない。**外された記録をログへ残すためだけである。
-	// **判定の前に読むと、コメントを読めなかっただけで「担当は自分のまま」と答えることになり、
-	// 担当を外された run が push まで走り切る**（設計 3-77c が禁じている）。
-	o.logReleasedRecord(ctx, issue, nodeID, viewer.Login)
-	return true, logins[0]
+	rs.markHandoffChecked(o.now())
+	if hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self) {
+		// **期限が切れていても、いちばん新しい hold が自分のもので released が無いなら、
+		// まだ誰も外していない。**外す側は値を空にしてから released を書くので、その間の窓である。
+		// released が書かれた次の確かめで「移った」になる。
+		return false, ""
+	}
+	if !hold.Found {
+		// **hold が1件も無い。**復元した run・前の版で着手した run がこれに当たる。
+		// 誰のものでもないので、止めずに続ける（3-77b の「hold が1件も無いときは、欄に触らない」と同じ向き）。
+		return false, ""
+	}
+	o.logReleasedRecord(ctx, issue, nodeID)
+	return true, describeValue(value)
 }
 
-// mayReleaseOwnWork は、自分から担当を手放してよいかを issue から読み直す
-// （設計 3-77-0 / 3-27。issue #197）。
+// mayReleaseOwnWork は、自分から担当を手放してよいか（`after_run` の `git push` を走らせてよいか）を
+// 担当continuo の欄から読み直す（設計 3-27。issue #197 / #369）。
 //
 // **`verifyHandoff` と問いが違う。**あちらは「走っている run を止めてよいか」で、
-// **分からないときは止めない側へ倒す**（`gh` に一度届かなかっただけで run を捨てないため）。
-// **こちらは「利用者が書いた `git push` を走らせてよいか」で、
-// 分からないときは走らせない側へ倒す。**倒す向きが逆なので、関数を分ける。
+// **分からないときは止めない側へ倒す。**こちらは「利用者が書いた `git push` を走らせてよいか」で、
+// **分からないときは走らせない側へ倒す。**
 //
-// **担当者が1人もいないときは、手放してよい。**
-// **持ち回りで参加者を見分ける値は担当者のログイン名だけである**（設計 3-77-0）ので、
-// **担当者が0人なら、その issue は誰のものでもない。**
-// 別の continuo が作業を始めるには入札に勝って担当者にならなければならないので、
-// **その窓で push しても、誰の作業とも衝突しない。**
-// **逆に「自分のものではない」へ倒すと、復元した run・この機能より前に着手した run が、
-// `after_run` も `released` も無しに pane を閉じられる**（成果が worktree に残るだけになる）。
-//
-// **コメントは1件も読まない**（設計 3-77-0 と同じ立場）。読むと、
-// **読めなかっただけで答えが変わる。**
+//	値が自分の選択肢       手放してよい
+//	値が空                 手放してよい（誰のものでもない。別の continuo は入札に勝って値を書くまで作業を始めない）
+//	それ以外               手放さない（担当は移っている）
+//	値を読めない           分からない
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
 // 戻り値の1つ目: 手放してよいなら true。
 // 戻り値の2つ目: 答えを出せたなら true。**偽なら「手放してよい」ではなく「分からない」である。**
-// 戻り値の3つ目: 担当が他人になっていたときの、そのアカウントのログイン名。
+// 戻り値の3つ目: 担当が移っていたときの、いまの担当continuo の値。
 func (o *Orchestrator) mayReleaseOwnWork(ctx context.Context, rs *runState) (bool, bool, string) {
 	issue := rs.issue()
 	if issueNodeID(issue) == "" {
-		// **draft issue には担当者を書けない。**判定できないものを判定したことにしない。
+		// **draft issue には担当continuo を書けない。**判定できないものを判定したことにしない。
 		return false, false, ""
 	}
-	viewer, ok := o.viewerIdentity(ctx)
+	// **写しを使わず読み直す。**古い値で push 先を決めない。
+	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
 		return false, false, ""
 	}
-	current, found, fresh := o.refreshIssue(ctx, rs, false)
-	if !found || !fresh {
-		// **取り直せなかった写しを使わない。**`refreshIssue` は失敗すると
-		// **着手した時点の写しを返す**ので、その担当者はまだ自分である。
-		// **見分けずに使うと「担当は自分のまま」という古い答えで push することになる。**
-		return false, false, ""
-	}
-	logins := assigneeLogins(current)
-	if len(logins) == 0 {
+	if value.Empty() || o.isOwnValue(value) {
 		return true, true, ""
 	}
-	for _, l := range logins {
-		if strings.EqualFold(l, viewer.Login) {
-			return true, true, ""
-		}
-	}
-	return false, true, logins[0]
+	return false, true, describeValue(value)
 }
 
 // logReleasedRecord は、この continuo の担当が外された記録が issue にあればログへ残す
 // （RUCM「issueを1件処理する」の代替フロー「担当が移った」の、released のコメントの中身を記録に残す段）。
 //
-// **これが無いと「担当が移った」としか残らず、いつ・どのアカウントが外されたのかを辿れない。**
+// **これが無いと「担当が移った」としか残らず、いつ・どの continuo が外したのかを辿れない。**
 //
 // **読めなくても何も止めない。**判定は呼び出し側で既に出ている。
-// **切れたかどうかは捨てる。**案内を1回にするための照合はしない（設計 7-1）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // nodeID: 下敷きの GitHub issue のノード ID。
-// selfLogin: この continuo が使っている gh の持ち主のログイン名。
-func (o *Orchestrator) logReleasedRecord(
-	ctx context.Context, issue tracker.Issue, nodeID, selfLogin string,
-) {
+func (o *Orchestrator) logReleasedRecord(ctx context.Context, issue tracker.Issue, nodeID string) {
 	comments, _, err := o.tracker.FetchAllComments(ctx, nodeID, o.cfg.Tracker.Provider.Comments)
 	if err != nil {
 		o.logger.Warn("担当が外された記録を読めません（判定は済んでいるので、この run は止めたままです）",
 			"identifier", issue.Identifier, "error", err)
 		return
 	}
-	r, ok := handoff.LatestReleased(toCommentViews(comments))
-	if !ok || !strings.EqualFold(strings.TrimSpace(r.From), selfLogin) {
+	r, ok := handoff.LatestReleasedFrom(toCommentViews(comments), o.selfID())
+	if !ok {
 		return
 	}
 	o.logger.Info("この continuo の担当が外された記録が issue にあります",
-		"identifier", issue.Identifier, "外されたアカウント", r.From,
+		"identifier", issue.Identifier, "外した continuo", r.Owner,
 		"branch", r.Branch, "外した時刻", r.At)
 }
 
@@ -1571,7 +1343,7 @@ func (o *Orchestrator) stopHandoffLostClaimed(ctx context.Context, rs *runState,
 // 担当を外すと戻せないためである。新しい値が無いか、答えが違えば、その巡回では着手も手放しもせず、
 // `Ready` のまま残して次の巡回で判定し直す。
 //
-// **Status を戻すか担当を外す前に、issue を ID で取り直し、Status と担当者がまだそのままかを確かめる。**
+// **Status を戻すか担当を外す前に、issue を ID で取り直し、Status と担当continuo の値がまだそのままかを確かめる。**
 // 候補の一覧は反映が遅れ、直前に `Blocked` にした issue が着手待ちのまま返ることがある。
 //
 // **Status を書かなかったとき（既に `failure_state` だった・人間が動かしていた）は、何も投稿しない。**
@@ -1580,14 +1352,11 @@ func (o *Orchestrator) stopHandoffLostClaimed(ctx context.Context, rs *runState,
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 着手しようとしている issue。
-// nodeID: issue のノード ID。
-// viewer: gh の持ち主（この機械）。
 // fresh: この巡回で読んだ新しい値。新しくなければ nil。
 // usable: 同じ錠で読んだ使える値。読めていなければ nil。
 // 戻り値: 着手してよいか。
 func (o *Orchestrator) ownIssueMarginGate(
-	ctx context.Context, issue tracker.Issue, nodeID string, viewer tracker.Assignee,
-	fresh, usable *ratelimit.Snapshot,
+	ctx context.Context, issue tracker.Issue, fresh, usable *ratelimit.Snapshot,
 ) handoffDecision {
 	if o.marginStatusPath == "" {
 		// **使用率を読まない設定（`rate_limit.source: none`）では、もともと使用率が無い。**
@@ -1612,7 +1381,7 @@ func (o *Orchestrator) ownIssueMarginGate(
 			return handoffDecision{proceed: true}
 		}
 	}
-	if !o.ownIssueStillAsCandidate(ctx, issue, viewer) {
+	if !o.ownIssueStillAsCandidate(ctx, issue) {
 		return handoffDecision{}
 	}
 	if dest == handoff.DestRelease {
@@ -1620,7 +1389,7 @@ func (o *Orchestrator) ownIssueMarginGate(
 		// 途中までのものは諦める」（2026-10-05）のとおり、Claude Code も `after_run` も走らせずに外す。
 		o.logger.Info("使用率100%で Claude Code を起動できないので、Claude Code も after_run も走らせずに担当を外します",
 			"identifier", issue.Identifier)
-		o.removeOwnAssignee(ctx, issue, nodeID, viewer,
+		o.releaseOwnValue(ctx, issue,
 			"使用率100%で担当を外そうとしましたが", handoff.ReleaseReasonWeeklyWaitLimitNotStarted)
 		return handoffDecision{}
 	}
@@ -1640,17 +1409,21 @@ func (o *Orchestrator) ownIssueMarginGate(
 }
 
 // ownIssueStillAsCandidate は、issue を ID で取り直し、Status がまだ着手する Status で、
-// 担当者がまだこの機械だけかを確かめる（issue #262）。
+// 担当continuo の値がまだこの continuo の選択肢かを確かめる（issue #262 / #369）。
 //
 // 戻り値: そのままなら true。取り直せないときも false（次の巡回でやり直す）。
-func (o *Orchestrator) ownIssueStillAsCandidate(ctx context.Context, issue tracker.Issue, viewer tracker.Assignee) bool {
-	ok, state, logins := o.dispatchStatusAllowed(ctx, issue.ID, issue.Identifier)
+func (o *Orchestrator) ownIssueStillAsCandidate(ctx context.Context, issue tracker.Issue) bool {
+	ok, state := o.dispatchStatusAllowed(ctx, issue.ID, issue.Identifier)
 	if !ok {
 		return false
 	}
-	if len(logins) != 1 || !strings.EqualFold(logins[0], viewer.Login) {
-		o.logger.Info("着手の前に取り直したら担当者が変わっていたので、何もしません",
-			"identifier", issue.Identifier, "Status", state, "担当者", strings.Join(logins, ", "))
+	value, read := o.freshAssigneeValue(ctx, issue.ID)
+	if !read {
+		return false
+	}
+	if !o.isOwnValue(value) {
+		o.logger.Info("着手の前に読み直したら担当continuo が変わっていたので、何もしません",
+			"identifier", issue.Identifier, "Status", state, "担当continuo", describeValue(value))
 		return false
 	}
 	return true
@@ -1664,7 +1437,43 @@ func (o *Orchestrator) ownIssueBlockedReason(usable *ratelimit.Snapshot) string 
 	periods := o.beforeDispatchPeriods(usable)
 	return fmt.Sprintf(
 		"担当がこの機械の issue ですが、レートリミットのマージンを切っている（または使用率100%%）ので、"+
-			"**Claude Code を起動せずに** Status を戻しました。**担当者はこの機械のままです。**%s"+
+			"**Claude Code を起動せずに** Status を戻しました。**担当continuo はこの continuo のままです。**%s"+
 			"\n【対処】リセットのあとに Status を着手待ちへ戻してください。リセットの前に戻すと、もう1度この Status へ戻ります。%s",
 		describeMarginPeriods(periods), o.daysTableReturnNote(periods))
+}
+
+// postForeignOptionNotice は、担当continuo の値が continuo の選択肢でないことの案内を、まだ書いていなければ1回だけ書く
+// （設計 7 / 7-1）。
+//
+// **書く前に issue のコメントを読み、前の起動で書いた案内を探す。**メモリの印は再起動で消えるので、
+// 探さないと再起動のたびに同じ案内が増える（消す手段が無い）。
+// **コメントが上限で切れていたら書かない。**前に書いたかどうかを確かめられないからである。
+//
+// ctx: 呼び出しに適用するコンテキスト。
+// issue: 案内を書く issue。
+// nodeID: 下敷きの GitHub issue のノード ID。
+func (o *Orchestrator) postForeignOptionNotice(ctx context.Context, issue tracker.Issue, nodeID string) {
+	if !o.takeHandoffFetch() {
+		// 枠が尽きた。案内は次の巡回で書く（書き終えるまで `noteGate` は真を返し続ける）。
+		return
+	}
+	comments, truncated, err := o.tracker.FetchAllComments(ctx, nodeID, o.cfg.Tracker.Provider.Comments)
+	if err != nil {
+		o.logger.Warn("コメントを読めないので、着手できずに止まっていることの案内はこの巡回では書きません",
+			"identifier", issue.Identifier, "error", err)
+		return
+	}
+	viewer, _ := o.viewerIdentity(ctx)
+	at, found := gateNoticedIn(comments, viewer.Login, GateReasonForeignOption)
+	switch {
+	case found:
+		// **前の起動で書いてある。**印だけ立てて、二度と書かない。**`found` を先に見る。**
+		o.markGateNoticed(issue.ID, GateReasonForeignOption, at)
+	case truncated:
+		o.logger.Warn("コメントが多すぎて、前に案内を書いたかどうかを確かめられないので書きません",
+			"identifier", issue.Identifier)
+		o.markGateNoticeSkipped(issue.ID, GateReasonForeignOption, GateNoticeTooManyComments)
+	default:
+		o.postGateNotice(ctx, issue, nodeID, GateReasonForeignOption)
+	}
 }

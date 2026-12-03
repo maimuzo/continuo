@@ -427,6 +427,11 @@ func TestSampleData_送る文面が使える変数の一覧(t *testing.T) {
 		"progress_interval_minutes": true,
 		// **組み込みの指示書の「レートリミットのマージンを切ったら、切り上げる」が使う**（issue #262）。
 		"margin_status_path": true,
+		// **システムプロンプトの「この issue の値」の表が使う**（issue #369）。スキル「starting-run」が
+		// check-assignee.sh の引数として渡させる。
+		"continuo_ulid": true,
+		"board_owner":   true,
+		"board_number":  true,
 	}
 	got := prompt.SampleData()
 

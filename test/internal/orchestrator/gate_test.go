@@ -10,10 +10,10 @@ import (
 	"github.com/maimuzo/continuo/internal/orchestrator"
 )
 
-// humanLogin は、continuo が使うアカウントではない人間の担当者である。
+// humanLogin は、continuo が使うアカウントではない人間の GitHub アカウントである（コメントの投稿者に使う）。
 const humanLogin = "octocat-human"
 
-// anotherHumanLogin は、2人目の人間の担当者である。
+// anotherHumanLogin は、2人目の人間の GitHub アカウントである。
 const anotherHumanLogin = "octocat-human-2"
 
 // gateViewOf は、着手の関門で止めた記録から identifier で1件を引く。
@@ -59,19 +59,19 @@ func gatedComments(fx *fixture, node string) []string {
 	return out
 }
 
-// 目的: 人間が付けた担当で止めたことが、ダッシュボードの写しに出ることを確かめる
-// （#134（ダッシュボードに「着手できずに止まっているもの」を出す））。
+// 目的: 担当continuo が continuo の選択肢でないので止めたことが、ダッシュボードの写しに出ることを確かめる
+// （#134（ダッシュボードに「着手できずに止まっているもの」を出す）。issue #369 で担当continuo の欄へ移した）。
 //
 // **これがこの変更の成果物そのものである。**いままで手がかりはログの1行だけで、
 // continuo はログをファイルに書かないので、pane を見ていない限り誰にも届かなかった。
 //
-// 与える情報: 人間が担当者になっている issue 1件（hold のコメントは無い）。
-// 成功条件: `GateViews` が1件返し、理由が `human_assigned`、担当者と識別子が入っていること。
-func TestGate_人間が付けた担当はダッシュボードの写しに出る(t *testing.T) {
+// 与える情報: 担当continuo が ULID を含まない選択肢の issue 1件（hold のコメントは無い）。
+// 成功条件: `GateViews` が1件返し、理由が `foreign_option`、値の名前と識別子が入っていること。
+func TestGate_continuoの選択肢でない値はダッシュボードの写しに出る(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	fx.Orc.Tick(context.Background())
 
@@ -79,11 +79,11 @@ func TestGate_人間が付けた担当はダッシュボードの写しに出る
 	if !ok {
 		t.Fatalf("着手できずに止まっているものに出ていない: %+v", fx.Orc.GateViews())
 	}
-	if v.Reason != orchestrator.GateReasonHumanAssigned {
-		t.Errorf("理由が違う: got %q, want %q", v.Reason, orchestrator.GateReasonHumanAssigned)
+	if v.Reason != orchestrator.GateReasonForeignOption {
+		t.Errorf("理由が違う: got %q, want %q", v.Reason, orchestrator.GateReasonForeignOption)
 	}
-	if len(v.Assignees) != 1 || v.Assignees[0] != humanLogin {
-		t.Errorf("担当者が入っていない: %+v", v.Assignees)
+	if len(v.Values) != 1 || v.Values[0] != humanOption {
+		t.Errorf("担当continuo の値が入っていない: %+v", v.Values)
 	}
 	if v.URL == "" {
 		t.Error("URL が入っていない（画面がリンクにできない）")
@@ -99,16 +99,16 @@ func TestGate_人間が付けた担当はダッシュボードの写しに出る
 // 目的: `GateViews` が返したスライスへ書いても、記録そのものが変わらないことを確かめる
 // （設計 3-25。ダッシュボードの都合で内部状態を壊さない）。
 //
-// **`Assignees` はスライスである。**構造体の代入ではヘッダしか写らないので、
+// **`Values` はスライスである。**構造体の代入ではヘッダしか写らないので、
 // 写し直していないと呼び出し側の書き込みが記録へ届く。
 //
-// 与える情報: 人間が担当者になっている issue 1件。
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件。
 // 成功条件: 返ったスライスの中身を書き換えても、次に取り直した写しが元のままであること。
 func TestGate_写しへ書いても記録は変わらない(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	fx.Orc.Tick(context.Background())
 
@@ -116,22 +116,22 @@ func TestGate_写しへ書いても記録は変わらない(t *testing.T) {
 	if !ok {
 		t.Fatal("着手できずに止まっているものに出ていない")
 	}
-	if len(first.Assignees) == 0 {
-		t.Fatal("担当者が入っていない")
+	if len(first.Values) == 0 {
+		t.Fatal("担当continuo の値が入っていない")
 	}
-	first.Assignees[0] = "書き換えた"
+	first.Values[0] = "書き換えた"
 
 	second, ok := gateViewOf(fx, "octocat/hello-world#188")
 	if !ok {
 		t.Fatal("2回目で消えている")
 	}
-	if second.Assignees[0] != humanLogin {
-		t.Errorf("写しへの書き込みが記録へ届いている: got %q, want %q", second.Assignees[0], humanLogin)
+	if second.Values[0] != humanOption {
+		t.Errorf("写しへの書き込みが記録へ届いている: got %q, want %q", second.Values[0], humanOption)
 	}
 }
 
 // 目的: 3巡回目に60秒へ届かなくても、条件が揃った巡回で書けることを確かめる
-// （#140（人間が担当者で着手できないことを、issue のコメントとして1回だけ書く））。
+// （#140（着手できないことを、issue のコメントとして1回だけ書く））。
 //
 // **`Count == 3` と書くと、この場合に永久に書かれない。**
 // `polling.interval_ms` の既定は30000ミリ秒なので、3巡回目はちょうど60秒であり、
@@ -143,8 +143,8 @@ func TestGate_3巡回目が60秒に届かなくても次の巡回で書く(t *te
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	node := issueNode(188)
 
 	tickN(fx, clock, 3, 20*time.Second)
@@ -164,15 +164,15 @@ func TestGate_3巡回目が60秒に届かなくても次の巡回で書く(t *te
 // **書けないことより、同じ案内を2件書くことのほうが困る。**コメントを消す手段が無いためである。
 // 上限に達すると落ちるのは古い側で、**前の起動で書いた案内はそこにある。**
 //
-// 与える情報: 「古い側を読み切れなかった」と名乗るトラッカーと、人間が担当者の issue 1件。
+// 与える情報: 「古い側を読み切れなかった」と名乗るトラッカーと、担当continuo が continuo でない選択肢の issue 1件。
 // 成功条件: 案内が0件で、`NoticeSkip` が `too_many_comments` になっていること。
 func TestGate_コメントが上限で切れていたら書かない(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
 	fx.Tracker.SetCommentsTruncated(true)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	fx.AllowLog("コメントが多すぎて、前に案内を書いたかどうかを確かめられないので書きません")
 
 	tickN(fx, clock, 5, 30*time.Second)
@@ -202,11 +202,11 @@ func TestGate_前の起動で書いた案内があれば二度と書かない(t 
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
 	fx.Tracker.SetCommentsTruncated(true)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
+	valueIssue(fx, 188, "In Progress", humanOption)
 	fx.Tracker.AddCommentBy(issueNode(188), testGHLogin,
-		"<!-- continuo:self -->\n<!-- continuo:gated:human_assigned -->\n前の起動で書いた案内",
+		"<!-- continuo:self -->\n<!-- continuo:gated:foreign_option -->\n前の起動で書いた案内",
 		clock.Now().Add(-24*time.Hour))
-	fx.AllowLog("担当者が付いているので着手しません")
+	fx.AllowLog(foreignValueLog)
 
 	tickN(fx, clock, 5, 30*time.Second)
 
@@ -236,11 +236,11 @@ func TestGate_他人が書いた印は前の案内と読まない(t *testing.T) 
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
+	valueIssue(fx, 188, "In Progress", humanOption)
 	fx.Tracker.AddCommentBy(issueNode(188), humanLogin,
-		"<!-- continuo:gated:human_assigned -->\n人間が印を騙って書いた",
+		"<!-- continuo:gated:foreign_option -->\n人間が印を騙って書いた",
 		clock.Now().Add(-24*time.Hour))
-	fx.AllowLog("担当者が付いているので着手しません")
+	fx.AllowLog(foreignValueLog)
 
 	tickN(fx, clock, 3, 30*time.Second)
 
@@ -249,70 +249,61 @@ func TestGate_他人が書いた印は前の案内と読まない(t *testing.T) 
 	}
 }
 
-// 目的: 理由が変わったら回数を数え直し、**理由ごとの案内の状態は持ち越す**ことを確かめる
+// 目的: 担当continuo の値を continuo でない別の選択肢へ替えても、**同じ理由の案内は1回だけ**であることを確かめる
 // （設計 6-5）。
 //
-// **どちらに倒しても壊れる。**全部数え直すと、担当者を2人と1人で往復させるたびに
-// 同じ案内が積まれる。何も数え直さないと、先に書いたほうの理由が、もう一方の案内を永久に塞ぐ。
+// **理由は `foreign_option` の1つだけになった**（issue #369）。値の名前が変わっても理由は変わらないので、
+// 数え直さず、書いた案内も持ち越す。替えるたびに書くと、人間が選び直すたびに同じ案内が積まれる。
+// **別の continuo の選択肢を挟んでも同じである。**そのあいだは関門で止めない（持ち回りの判定へ進む）が、
+// 案内を書いた事実は消さない。
 //
-// 与える情報: 人間1人で案内まで進めたあと、担当者を2人に増やし、また1人に戻す。
-// 成功条件: 理由ごとに1件ずつ（合わせて2件）書かれ、往復しても3件目が増えないこと。
-func TestGate_理由が変わっても同じ理由の案内は1回だけ(t *testing.T) {
+// 与える情報: continuo でない選択肢で案内まで進めたあと、別の continuo でない選択肢へ替え、
+// 別の continuo の選択肢を挟んで、また continuo でない選択肢へ戻す。
+// 成功条件: 案内が1件のまま増えないこと。
+func TestGate_値を替えても同じ理由の案内は1回だけ(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
-	fx.AllowLog("担当者が2人以上いるので触りません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	node := issueNode(188)
 
-	// 人間1人で案内まで進める。
 	tickN(fx, clock, 3, 30*time.Second)
 	if got := len(gatedComments(fx, node)); got != 1 {
-		t.Fatalf("人間1人の案内が書かれていない: %d 件", got)
+		t.Fatalf("continuo でない選択肢の案内が書かれていない: %d 件", got)
 	}
 
-	// 担当者を2人に増やす。**別の理由なので、この理由でも3巡回と60秒が要る。**
-	fx.Tracker.SetAssignees("PVTI_item188", humanLogin, anotherHumanLogin)
-	tickN(fx, clock, 1, 30*time.Second)
-	if got := len(gatedComments(fx, node)); got != 1 {
-		t.Errorf("理由が変わった1巡回目で書いている（数え直していない）: %d 件", got)
-	}
+	fx.Tracker.SetAssigneeValueByName("PVTI_item188", anotherHumanOption)
+	tickN(fx, clock, 4, 30*time.Second)
+	fx.Tracker.SetAssigneeValueByName("PVTI_item188", testOtherOption)
 	tickN(fx, clock, 2, 30*time.Second)
-	if got := len(gatedComments(fx, node)); got != 2 {
-		t.Fatalf("担当者が2人以上の案内が書かれていない: %d 件", got)
-	}
-
-	// 1人へ戻し、また2人へ増やす。**どちらの理由も、もう書いてある。**
-	fx.Tracker.SetAssignees("PVTI_item188", humanLogin)
-	tickN(fx, clock, 4, 30*time.Second)
-	fx.Tracker.SetAssignees("PVTI_item188", humanLogin, anotherHumanLogin)
+	fx.Tracker.SetAssigneeValueByName("PVTI_item188", humanOption)
 	tickN(fx, clock, 4, 30*time.Second)
 
-	if got := len(gatedComments(fx, node)); got != 2 {
-		t.Errorf("往復のたびに案内が積まれている: %d 件（理由ごとに1件ずつで2件であるべき）", got)
+	if got := len(gatedComments(fx, node)); got != 1 {
+		t.Errorf("値を替えるたびに案内が積まれている: %d 件（1件であるべき）", got)
 	}
 }
 
-// 目的: 担当者を外して着手できるようになったら、記録が消えることを確かめる（設計 6-2）。
+// 目的: 担当continuo を空にして着手できるようになったら、記録が消えることを確かめる（設計 6-2）。
 //
 // **直ったのに残ると、直しても消えない行がダッシュボードに残る。**
 //
-// 与える情報: 人間が担当者の issue 1件と、そのあと担当者を外した状態。
-// 成功条件: 担当者を外した巡回で記録が0件になること。
-func TestGate_担当者を外したら記録が消える(t *testing.T) {
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件と、そのあと値を空にした状態。
+// 成功条件: 値を空にした巡回で記録が0件になること。
+func TestGate_担当continuoを空にしたら記録が消える(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	tickN(fx, clock, 1, 30*time.Second)
 	if _, ok := gateViewOf(fx, "octocat/hello-world#188"); !ok {
 		t.Fatal("止めたのに記録が無い")
 	}
 
-	fx.Tracker.SetAssignees("PVTI_item188")
+	fx.Tracker.SetAssigneeValueByName("PVTI_item188", "")
 	tickN(fx, clock, 1, 30*time.Second)
 
 	if v, ok := gateViewOf(fx, "octocat/hello-world#188"); ok {
@@ -322,14 +313,14 @@ func TestGate_担当者を外したら記録が消える(t *testing.T) {
 
 // 目的: カンバンの候補から消えたら記録も消えることを確かめる（設計 6-3）。
 //
-// 与える情報: 人間が担当者の issue 1件と、そのあとカンバンから外した状態。
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件と、そのあとカンバンから外した状態。
 // 成功条件: 外した巡回で記録が0件になること。
 func TestGate_カンバンから外れたら記録が消える(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	tickN(fx, clock, 1, 30*time.Second)
 	if _, ok := gateViewOf(fx, "octocat/hello-world#188"); !ok {
@@ -348,14 +339,14 @@ func TestGate_カンバンから外れたら記録が消える(t *testing.T) {
 //
 // **失敗した巡回で掃除すると、全件が消える。**v1 の設計はここで落ちた。
 //
-// 与える情報: 人間が担当者の issue 1件と、そのあと候補の取得が失敗する状態。
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件と、そのあと候補の取得が失敗する状態。
 // 成功条件: 失敗した巡回のあとも記録が残っていること。
 func TestGate_候補を取れなかった巡回では記録が減らない(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	fx.AllowLog("候補の取得に失敗しました")
 
 	tickN(fx, clock, 1, 30*time.Second)
@@ -379,14 +370,14 @@ func TestGate_候補を取れなかった巡回では記録が減らない(t *te
 // **`Dispatchable` を偽にして再現する。**`handoffGate` より前にある5つの `continue` の1つで、
 // アダプタが「このリポジトリは信頼されていない」と判定した状態にあたる。
 //
-// 与える情報: 人間が担当者の issue 1件と、そのあと `Dispatchable` を偽にした状態。
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件と、そのあと `Dispatchable` を偽にした状態。
 // 成功条件: 関門より前で飛ばした巡回で記録が消えること。
 func TestGate_関門より前で飛ばしたら記録が消える(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	tickN(fx, clock, 1, 30*time.Second)
 	if _, ok := gateViewOf(fx, "octocat/hello-world#188"); !ok {
@@ -397,7 +388,7 @@ func TestGate_関門より前で飛ばしたら記録が消える(t *testing.T) 
 	tickN(fx, clock, 1, 30*time.Second)
 
 	if v, ok := gateViewOf(fx, "octocat/hello-world#188"); ok {
-		t.Errorf("関門より前で飛ばしたのに、担当者の理由が残っている: %+v", v)
+		t.Errorf("関門より前で飛ばしたのに、関門の理由が残っている: %+v", v)
 	}
 }
 
@@ -414,8 +405,8 @@ func TestGate_関門より前で1巡回飛ばしても案内は2件目を書か�
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin, anotherHumanLogin))
-	fx.AllowLog("担当者が2人以上いるので触りません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	node := issueNode(188)
 
 	tickN(fx, clock, 3, 30*time.Second)
@@ -443,16 +434,16 @@ func TestGate_関門より前で1巡回飛ばしても案内は2件目を書か�
 // （レビューの指摘2。設計 6-1）。
 //
 // **人間が Status を動かした直後は、索引の反映が追いつくまでこの分岐へ落ち続ける。**
-// 消さないと「担当者を全部外してください」という**いまは効かない直し方**を出し続ける。
+// 消さないと「担当continuo を空にしてください」という**いまは効かない直し方**を出し続ける。
 //
-// 与える情報: 人間が担当者の issue 1件と、そのあと `active_states` の外へ動かした状態。
+// 与える情報: 担当continuo が continuo でない選択肢の issue 1件と、そのあと `active_states` の外へ動かした状態。
 // 成功条件: その巡回でダッシュボードから消えること。
 func TestGate_頼んだStatusに無い候補が返ったら画面から消える(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 	fx.AllowLog("頼んだ Status に無い候補が返ったので飛ばします")
 
 	tickN(fx, clock, 1, 30*time.Second)
@@ -461,7 +452,7 @@ func TestGate_頼んだStatusに無い候補が返ったら画面から消える
 	}
 
 	// **候補一覧には載ったまま、Status だけが着手待ちの外になる**（索引の反映待ち）。
-	fx.Tracker.SetExtraCandidates(assignedIssue(188, "Blocked", humanLogin))
+	fx.Tracker.SetExtraCandidates(sampleIssue(188, "Blocked"))
 	fx.Tracker.RemoveIssue("PVTI_item188")
 	tickN(fx, clock, 1, 30*time.Second)
 
@@ -477,15 +468,15 @@ func TestGate_頼んだStatusに無い候補が返ったら画面から消える
 // **そのうえで別の印を出す。**「書いた」と「書こうとして失敗した」が見分けられないと、
 // **issue に1件も無いのに「案内済み」と読める行が残る。**
 //
-// 与える情報: コメントの投稿が必ず失敗するトラッカーと、人間が担当者の issue 1件。
+// 与える情報: コメントの投稿が必ず失敗するトラッカーと、担当continuo が continuo でない選択肢の issue 1件。
 // 成功条件: 写しが `NoticeFailed` を名乗り、issue には1件も書かれていないこと。
 func TestGate_案内の投稿に失敗したことが画面から読める(t *testing.T) {
 	clock := newTestClock()
 	fx := newFixture(t, fixtureOptions{Now: clock.Now})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", humanLogin))
+	valueIssue(fx, 188, "In Progress", humanOption)
 	fx.Tracker.SetPostError(errors.New("GitHub へ書けません"))
-	fx.AllowLog("担当者が付いているので着手しません")
+	fx.AllowLog(foreignValueLog)
 	fx.AllowLog("着手できずに止まっていることを issue へ書けませんでした")
 
 	tickN(fx, clock, 5, 30*time.Second)

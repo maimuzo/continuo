@@ -234,7 +234,7 @@ func Test_人間がpaneに入って直接続ける_P007_印を持つrunの担当
 		}
 
 		fx.Tracker.ResetCalls()
-		fx.Tracker.SetAssignees(issue.ID, "someone-else")
+		fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 		fx.Orc.Tick(context.Background())
 		synctest.Wait()
 
@@ -258,31 +258,37 @@ func Test_人間がpaneに入って直接続ける_P007_印を持つrunの担当
 
 // {"RUCM-PATH": "P008"}
 //
-// Test_人間がpaneに入って直接続ける_P008_印を持つrunの担当者が0人になったらfailure_stateへ動かし指示を送らない は、
-// 3-83h の判定の表の順1（印を持っている機械）を確かめる。
+// Test_人間がpaneに入って直接続ける_P008_印を持つrunの担当continuoが空になったらfailure_stateへ動かし指示を送らない は、
+// 3-83h の判定の表の順1・順2（印を持っている continuo）を確かめる。
 //
-// 目的: **入ったあとも毎巡回同じ判定を当てる**（人間の決定）。direct chat の最中に担当者を外すと
-// `failure_state` へ落ちてチャットが切れる。**書けるまでの巡回で turn を送らないよう、印も立てる。**
-// 与える情報: 印を持つ run。カードを direct chat へ動かし、担当者を0人にする。
-// 成功条件: Status が `failure_state` になり、コメントが1件あり、指示を1つも送っていないこと。
+// 目的: **入ったあとも毎巡回同じ判定を当てる**（人間の決定）。direct chat の最中に担当continuo を空にすると、
+// 巡回2回続けて空なら `failure_state` へ落ちてチャットが切れる。**書けるまでの巡回で turn を送らないよう、印も立てる。**
+// 与える情報: 印を持つ run。カードを direct chat へ動かし、担当continuo は空のまま。
+// 成功条件: 1巡回目は Status を動かさず、2巡回目で `failure_state` になり、コメントが1件あり、指示を1つも送っていないこと。
 // そのあとの巡回で、`failure_state` の既存の出口が pane を閉じること。
-func Test_人間がpaneに入って直接続ける_P008_印を持つrunの担当者が0人になったらfailure_stateへ動かし指示を送らない(t *testing.T) {
+func Test_人間がpaneに入って直接続ける_P008_印を持つrunの担当continuoが空になったらfailure_stateへ動かし指示を送らない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := withDirectChatState(t)
-		issue := adoptRun(fx, 305) // 担当者は付けない
+		issue := adoptRun(fx, 305) // 担当continuo は空
 		fx.Tracker.SetState(issue.ID, humanState)
 
+		// **空は巡回2回続けてから落とす**（3-83h）。1回目は direct chat の印を立てるだけで、指示も送らない。
+		fx.Orc.Tick(context.Background())
+		synctest.Wait()
+		if got := fx.Tracker.StateOf(issue.ID); got != humanState {
+			t.Fatalf("空の1回目で Status を動かした: %q", got)
+		}
 		fx.Orc.Tick(context.Background())
 		synctest.Wait()
 
 		if got, want := fx.Tracker.StateOf(issue.ID), fx.Config.Tracker.FailureState; got != want {
-			t.Fatalf("担当者が0人になったのに failure_state へ動かしていない: %q（期待 %q）", got, want)
+			t.Fatalf("担当continuo が2巡回続けて空なのに failure_state へ動かしていない: %q（期待 %q）", got, want)
 		}
 		if n := commentsContaining(fx.Tracker, "I_node305", assigneesInvalidMarker); n != 1 {
-			t.Fatalf("「担当者を1人に」のコメントが1件ではない: %d 件", n)
+			t.Fatalf("「担当continuo を1つ選んで」のコメントが1件ではない: %d 件", n)
 		}
 		if got := fx.Herdr.Prompts(); len(got) != 0 {
-			t.Fatalf("担当者が1人でない direct chat の run へ指示を送った: %v", got)
+			t.Fatalf("担当continuo が空の direct chat の run へ指示を送った: %v", got)
 		}
 
 		// **次の巡回で、`failure_state` の既存の出口（3-83g）が pane を閉じる。**
@@ -300,15 +306,18 @@ func Test_人間がpaneに入って直接続ける_P008_印を持つrunの担当
 //
 // 目的: 拒否リストは「カンバンの選択肢のうち direct chat 以外の全部」で作る。
 // **写しが空なら、書かずに WARN を1行出す**（空の拒否リストで書くと、人間が戻した直後のカードを上書きする）。
-// 与える情報: 選択肢を1つも読めていない状態で、担当者0人の direct chat の run。
+// 与える情報: 選択肢を1つも読めていない状態で、担当continuo が空の direct chat の run（2巡回回す）。
 // 成功条件: `UpdateStatus` を1回も呼ばず、Status が direct chat のままであること。
 func Test_人間がpaneに入って直接続ける_P008_選択肢の写しが空なら書く経路は書かない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := withDirectChatState(t)
 		fx.Tracker.SetStatusOptions()
-		issue := adoptRun(fx, 308) // 担当者0人
+		issue := adoptRun(fx, 308) // 担当continuo は空
 		fx.Tracker.SetState(issue.ID, humanState)
 
+		// 空の2回目で書く経路に入る。
+		fx.Orc.Tick(context.Background())
+		synctest.Wait()
 		fx.Orc.Tick(context.Background())
 		synctest.Wait()
 
@@ -339,7 +348,7 @@ func Test_人間がpaneに入って直接続ける_P003_コメントを書かせ
 	fx := newDirectChatFixture(t, nil)
 	issue := sampleIssue(341, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	transcriptDir := t.TempDir()
 	path := writeTranscript(t, transcriptDir, "session-1.jsonl", []any{
@@ -472,7 +481,7 @@ func Test_人間がpaneに入って直接続ける_P003_turnの終わりを待�
 	fx.AllowLog("herdr へ届かなかったので", "herdr との通信が一時的に失敗した")
 	issue := sampleIssue(356, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	fx.Herdr.DropConnection(herdr.MethodAgentPrompt)
 
 	fx.Orc.Tick(context.Background())
@@ -511,7 +520,7 @@ func Test_人間がpaneに入って直接続ける_P006_Doneへ直接抜けた�
 	holdPrompt(fx)
 	issue := sampleIssue(345, "Ready")
 	fx.Tracker.AddIssue(issue)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	fx.Orc.Tick(context.Background())
 	waitFor(t, 15*time.Second, "1回目の turn が送られる", func() bool {
 		return fx.Herdr.CountMethod(herdr.MethodAgentPrompt) > 0
@@ -545,12 +554,12 @@ func Test_人間がpaneに入って直接続ける_P006_Doneへ直接抜けた�
 // 成功条件: `agent.prompt` が増えず、pane を閉じ、印を外すこと。Status を書かないこと。
 func Test_人間がpaneに入って直接続ける_P007_turnの終わりに引き取りを見たあと手を離す巡回では指示を送らない(t *testing.T) {
 	fx := newDirectChatFixture(t, nil)
-	fx.AllowLog("この PC の continuo は手を離します")
+	fx.AllowLog("この continuo は手を離します")
 	issue := turnEndSeesDirectChat(t, fx, 353)
 	sent := fx.Herdr.CountMethod(herdr.MethodAgentPrompt)
 	state := fx.Tracker.StateOf(issue.ID)
 
-	fx.Tracker.SetAssignees(issue.ID, "someone-else")
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testOtherOption)
 	fx.Orc.Tick(context.Background())
 	waitFor(t, 15*time.Second, "手を離して印を外す", func() bool {
 		return len(fx.Orc.RunningIdentifiers()) == 0

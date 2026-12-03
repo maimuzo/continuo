@@ -42,7 +42,7 @@ func (o *Orchestrator) renderFirstPrompt(issue tracker.Issue, attempt *int) (str
 	// **同じ `prompt.RenderData` を呼ぶ。**別々に組み立てると、片方を直したときにずれ、
 	// **あのコマンドが「送られる文面」ではないものを見せることになる。**
 	data := prompt.RenderData(issue, attempt, o.cfg.Tracker.Provider.Handoff.ProgressIntervalMs,
-		o.cfg.RateLimit, o.stateDir)
+		o.cfg.RateLimit, o.stateDir, o.continuoValues())
 
 	out, err := o.promptFragments.RenderFirst(data)
 	if err != nil {
@@ -322,9 +322,7 @@ func buildUntrustedComment(owner, repo, reason string) string {
 // **担当者のログイン名を1文字も書かない**（設計 8-1）。コメントを書き換える経路も
 // 消す経路も無いので、担当者が変わっても書き直せない。**書き直すとは「もう1件足す」ことでしかなく、
 // 担当者を付け替えるたびに古い案内が積まれる。**
-// **やることは担当者が誰であっても同じである**（担当者を外すか、処理させたい PC の gh の持ち主にする）。
-// いま誰が付いているかは issue の画面の右側に出ているし、
-// WARN の1行とダッシュボードにも常に最新の値が出る。
+// **いまの値は、カンバンと WARN の1行とダッシュボードに出る。**本文には書かない。
 //
 // **1行目の印は理由ごとに違う。**再起動をまたいだ照合に使うので、
 // 理由が変わったら別の案内として1回だけ書けるようにする（設計 6-5）。
@@ -333,31 +331,18 @@ func buildUntrustedComment(owner, repo, reason string) string {
 // **`internal/i18n` は使わない。**`internal/orchestrator` の人間向けの文言は
 // 「まとめて資源へ移す」と決まっており、この issue だけ先に移すと揃わない。
 //
-// reason: 止めた理由の種類。**`GateReasonManyAssigneesWithSelf` はここへ来ない**
-// （その理由では issue へ1バイトも書かない。設計 8-3）。来たら空文字を返す。
+// reason: 止めた理由の種類。知らない理由なら空文字を返す。
 // 戻り値: コメント本文（2行目以降）。
 func buildGatedComment(reason GateReason) string {
 	switch reason {
-	case GateReasonHumanAssigned:
+	case GateReasonForeignOption:
 		return gateNoticeMarker(reason) + "\n" +
-			"この issue には担当者が付いているため、continuo は着手しません。\n" +
-			"continuo が付けた担当ではないので、人間が作業中だと判断しています。\n\n" +
-			"着手させるには、GitHub の画面でその担当者を外してください。\n\n" +
-			"担当者を、この issue を処理させたい PC の gh の持ち主にしておく道もあります。その PC が着手します。\n" +
-			"ただし、そのアカウントを使う continuo が1台だけのときに限ります。\n" +
-			"同じアカウントで2台以上動かしていると、2台とも「自分の担当だ」と読み、同時に着手します。\n\n" +
-			"どちらの道も、いま付いている担当者が作業中でないことを確かめてから行ってください。\n\n" +
-			"この案内は、この理由につき、そのアカウントにつき1回だけ書きます。\n"
-	case GateReasonManyAssignees:
-		return gateNoticeMarker(reason) + "\n" +
-			"この issue には担当者が2人以上付いているため、continuo は着手しません。\n" +
-			"人間が作業を分担していると判断しています。\n\n" +
-			"着手させるには、GitHub の画面で担当者を1人も付いていない状態にしてください。\n\n" +
+			"この issue の担当continuo に、continuo の選択肢ではない値が入っているため、continuo は着手しません。\n" +
+			"continuo の選択肢は、名前が continuo の ULID（26文字）そのものか、`_<ULID>` で終わるものです。\n\n" +
+			"着手させるには、GitHub のカンバンでこの issue の担当continuo を空にするか、処理させたい continuo の選択肢を選んでください。\n" +
+			"空にすると、動いている continuo が入札して担当を決めます。\n\n" +
 			"この案内は、この理由につき1回だけ書きます。\n" +
-			"ただし、この issue が着手待ちの一覧から一度外れて戻ると、もう一度書くことがあります。\n" +
-			"外れるのは、continuo を再起動したとき、Status を着手待ちから一度外して戻したとき、\n" +
-			"GitHub の検索の反映が遅れて1巡回だけ一覧に出なかったときです。\n" +
-			"この経路は issue のコメントを読まないので、前に書いたことを手元から確かめられません。\n"
+			"ただし、continuo を再起動したときや、この issue が着手待ちの一覧から一度外れて戻ったときは、もう一度書くことがあります。\n"
 	default:
 		// **知らない理由で issue へ書かない。**空文字なら postGateNotice が投稿を見送る。
 		return ""

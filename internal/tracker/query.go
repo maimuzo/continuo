@@ -265,8 +265,8 @@ query($login: String!, $number: Int!) {
 
 // updateStatusMutation は Status を書き込むミューテーションである（設計「その4」）。
 // 1件の Status 値だけを書く `updateProjectV2ItemFieldValue` を使う。
-// Status の選択肢そのものを書き換える mutation（選択肢の指定が全件置き換えとして扱われ、
-// 設定済みの Status を全部消す）は使わない。
+// Status の選択肢そのものを書き換える mutation（渡した一覧で選択肢を置き換えるので、
+// 既存の選択肢の id を添えなければ、その値が消える）は使わない。
 const updateStatusMutation = `
 mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
   updateProjectV2ItemFieldValue(

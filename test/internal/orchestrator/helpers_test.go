@@ -891,8 +891,10 @@ type fakeTracker struct {
 	viewer tracker.Assignee
 	// viewerErr は FetchViewer が返すエラーである。
 	viewerErr error
-	// assignErr は AddAssignees / RemoveAssignees が返すエラーである。
+	// assignErr は SetAssigneeValue / ClearAssigneeValue が返すエラーである（issue #369）。
 	assignErr error
+	// assignee は担当continuo の欄の状態である（issue #369。assignee_fake_test.go）。
+	assignee fakeAssigneeState
 	// extraCandidates は FetchIssuesByStates が「頼んだ Status に無いのに返してくる」
 	// item である（設計 3-34 の read-after-write の食い違いの再現）。
 	//
@@ -947,6 +949,15 @@ func newFakeTracker(now func() time.Time) *fakeTracker {
 		// **持ち主を最初から持たせる。**担当の持ち回りの判定（設計 3-77b）は
 		// 「自分が誰か」が分からないと、担当のある issue に一切触らない。
 		viewer: tracker.Assignee{ID: fakeViewerID, Login: fakeViewerLogin},
+		// **担当continuo の欄と自分の選択肢を最初から持たせる**（issue #369）。
+		// 本番では daemon が巡回より前に `PrepareAssigneeField` で用意する。巡回だけを回す検査で
+		// 欄が無いと、巡回ごとに「欄がありません」の WARN が出る。
+		assignee: fakeAssigneeState{
+			field: &tracker.AssigneeField{
+				ProjectID: "PVT_fake", FieldID: "PVTSSF_assignee",
+				Options: []tracker.AssigneeOption{{ID: "OPT_self", Name: testSelfOption, Color: "GRAY"}},
+			},
+		},
 	}
 }
 
@@ -1271,29 +1282,6 @@ func (ft *fakeTracker) StateOf(id string) string {
 		}
 	}
 	return ""
-}
-
-// SetAssignees はカンバンの issue の担当者を差し替える（設計 3-77b）。
-//
-// **人間や別の機械が担当を書き換えた状況の再現に使う。**
-//
-// id: project item の ID。
-// logins: 担当者のログイン名（ノード ID は `U_` + ログイン名にする）。
-func (ft *fakeTracker) SetAssignees(id string, logins ...string) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	for i := range ft.board {
-		if ft.board[i].ID != id {
-			continue
-		}
-		out := make([]tracker.Assignee, 0, len(logins))
-		for _, l := range logins {
-			out = append(out, tracker.Assignee{ID: "U_" + l, Login: l})
-		}
-		ft.board[i].Assignees = out
-		ft.board[i].AssigneeCount = len(out)
-		return
-	}
 }
 
 // IssueByID はカンバンの issue を1件返す（担当者の変化を確かめるために使う）。
@@ -1775,84 +1763,6 @@ func (ft *fakeTracker) FetchViewer(_ context.Context) (tracker.Assignee, error) 
 	return ft.viewer, nil
 }
 
-// AddAssignees は issue に担当者を書き足す（設計 3-77b）。**置き換えではない。**
-func (ft *fakeTracker) AddAssignees(
-	_ context.Context, issueNodeID string, assigneeIDs []string,
-) ([]tracker.Assignee, error) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	ft.record("AddAssignees")
-	if ft.assignErr != nil {
-		return nil, ft.assignErr
-	}
-	for i := range ft.board {
-		if issueNodeID != nodeIDOfIssue(ft.board[i]) {
-			continue
-		}
-		for _, id := range assigneeIDs {
-			if id == "" || hasAssigneeID(ft.board[i].Assignees, id) {
-				continue
-			}
-			ft.board[i].Assignees = append(ft.board[i].Assignees,
-				tracker.Assignee{ID: id, Login: ft.loginOfAssigneeID(id)})
-		}
-		ft.board[i].AssigneeCount = len(ft.board[i].Assignees)
-		return append([]tracker.Assignee(nil), ft.board[i].Assignees...), nil
-	}
-	return nil, nil
-}
-
-// RemoveAssignees は issue から担当者を外す（設計 3-77c）。**名指しした1人だけを外す。**
-func (ft *fakeTracker) RemoveAssignees(
-	_ context.Context, issueNodeID string, assigneeIDs []string,
-) ([]tracker.Assignee, error) {
-	ft.mu.Lock()
-	defer ft.mu.Unlock()
-	ft.record("RemoveAssignees")
-	if ft.assignErr != nil {
-		return nil, ft.assignErr
-	}
-	for i := range ft.board {
-		if issueNodeID != nodeIDOfIssue(ft.board[i]) {
-			continue
-		}
-		kept := make([]tracker.Assignee, 0, len(ft.board[i].Assignees))
-		for _, a := range ft.board[i].Assignees {
-			if containsString(assigneeIDs, a.ID) {
-				continue
-			}
-			kept = append(kept, a)
-		}
-		ft.board[i].Assignees = kept
-		ft.board[i].AssigneeCount = len(kept)
-		return append([]tracker.Assignee(nil), kept...), nil
-	}
-	return nil, nil
-}
-
-// loginOfAssigneeID は、そのノード ID に対応するログイン名を返す。
-//
-// **持ち主のノード ID なら持ち主のログイン名を返す。**それ以外は ID をそのまま名前にする
-// （テストでは名前の中身より「誰の担当か」が変わることのほうが大事である）。
-//
-// **呼び出し側が ft.mu を保持したまま呼ぶ。**
-func (ft *fakeTracker) loginOfAssigneeID(id string) string {
-	if id == ft.viewer.ID {
-		return ft.viewer.Login
-	}
-	return id
-}
-
-// hasAssigneeID は、一覧にそのノード ID の担当者がいるかを返す。
-func hasAssigneeID(list []tracker.Assignee, id string) bool {
-	for _, a := range list {
-		if a.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 // containsString は一覧に値があるかを返す。
 func containsString(list []string, v string) bool {
 	for _, s := range list {
@@ -1885,7 +1795,7 @@ func (ft *fakeTracker) SetViewerError(err error) {
 	ft.viewerErr = err
 }
 
-// SetAssignError は AddAssignees / RemoveAssignees が返すエラーを差し替える。
+// SetAssignError は SetAssigneeValue / ClearAssigneeValue が返すエラーを差し替える。
 func (ft *fakeTracker) SetAssignError(err error) {
 	ft.mu.Lock()
 	defer ft.mu.Unlock()

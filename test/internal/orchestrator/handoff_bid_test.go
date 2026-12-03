@@ -1,7 +1,7 @@
 // **同じカンバンを複数の機械で見張るときの、担当の決め方の検査である**（設計 3-77 / 3-77b / 3-77c）。
 //
 // **見張っているのは1点である。**「2台が同じ issue を掴まない」こと。
-// そのために、担当者（assignee）と hold のコメントだけで判定が閉じているかを確かめる。
+// そのために、担当continuo の欄と hold のコメントだけで判定が閉じているかを確かめる（issue #369）。
 package orchestrator_test
 
 import (
@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/maimuzo/continuo/internal/config"
+	"github.com/maimuzo/continuo/internal/handoff"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
 
-// rivalLogin は別の機械が使っている gh の持ち主である（架空の名前）。
+// rivalLogin は別の continuo が使っている gh の持ち主である（架空の名前。コメントの投稿者に使う）。
 const rivalLogin = "octocat-bot-b"
 
 // testBidWindow は、別の機械の入札を組み立てるときに渡す締め切りまでの長さである。
@@ -50,7 +51,10 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-// assignedIssue は担当者の付いた issue を作る。
+// assignedIssue は GitHub の担当者（assignee）の付いた issue を作る。
+//
+// **担当の判定にはもう使わない**（issue #369。判定は担当continuo の欄で決まる）。
+// 担当者が付いていても着手が変わらないことを確かめる検査が使う。
 //
 // number: issue 番号。
 // state: Status の値。
@@ -65,47 +69,43 @@ func assignedIssue(number int, state string, assignees ...string) tracker.Issue 
 	return issue
 }
 
-// 目的: 人間が付けた担当で飛ばすとき、**WARN の水準で、直し方を添えて**知らせることを確かめる
-// （issue #131）。
+// 目的: 担当continuo の値が continuo の選択肢でないので飛ばすとき、**WARN の水準で、直し方を添えて**知らせることを確かめる
+// （issue #131。issue #369 で担当者から担当continuo の欄へ移した）。
 //
 // **これがこの変更の成果物そのものである。**expectedWarnings への登録は「出てよい」を許すだけで
 // 「出ること」を求めないので、Warn を Info へ戻しても、案内の1文を消しても、それだけでは
 // どのテストも落ちない。**水準と文面の両方を、ここで固定する。**
 //
-// **文面を固定する理由。**[docs/FAQ.md](../../../docs/FAQ.md) が
-// `grep '担当者が付いているので着手しません' <ログの出力先>` を唯一の手がかりとして公開している。
-// 文面が変わると、その案内が空振りする。
-//
-// 与える情報: ほかの人が担当していて、hold のコメントが1件も無い issue。
-// 成功条件: level=WARN の行に、飛ばした理由と直し方と担当者が載っていること。
-func TestHandoff_人間が付けた担当はWARNで直し方つきで知らせる(t *testing.T) {
+// 与える情報: 担当continuo が ULID を含まない選択肢で、hold のコメントが1件も無い issue。
+// 成功条件: level=WARN の行に、飛ばした理由と直し方と値の名前が載っていること。
+func TestHandoff_continuoの選択肢でない値はWARNで直し方つきで知らせる(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{})
 	holdPrompt(fx)
-	fx.Tracker.AddIssue(assignedIssue(188, "In Progress", rivalLogin))
-	fx.AllowLog("担当者が付いているので着手しません")
+	valueIssue(fx, 188, "In Progress", humanOption)
+	fx.AllowLog(foreignValueLog)
 
 	fx.Orc.Tick(context.Background())
 
 	var line string
 	for _, l := range strings.Split(fx.Logs.String(), "\n") {
-		if strings.Contains(l, "担当者が付いているので着手しません") {
+		if strings.Contains(l, foreignValueLog) {
 			line = l
 			break
 		}
 	}
 	if line == "" {
-		t.Fatal("人間が付けた担当で飛ばしたのに、その旨のログが1行も出ていない")
+		t.Fatal("continuo の選択肢でない値で飛ばしたのに、その旨のログが1行も出ていない")
 	}
 	if !strings.Contains(line, "level=WARN") {
 		t.Errorf("WARN で出ていない（INFO だと、ログを見ていても異常だと気づけない）: %s", line)
 	}
 	// **直し方が同じ行にあること。**別の行にあると、grep で拾った人に届かない。
-	if !strings.Contains(line, "その担当者を外してください") {
+	if !strings.Contains(line, "担当continuo を空にするか") {
 		t.Errorf("直し方が同じ行に無い: %s", line)
 	}
-	// **誰が担当者かが分かること。**
-	if !strings.Contains(line, rivalLogin) {
-		t.Errorf("担当者が載っていない: %s", line)
+	// **どの値で止めたかが分かること。**
+	if !strings.Contains(line, humanOption) {
+		t.Errorf("値の名前が載っていない: %s", line)
 	}
 }
 
@@ -114,7 +114,8 @@ func TestHandoff_人間が付けた担当はWARNで直し方つきで知らせ�
 // **ほかのアカウントの入札と混ぜて数えない。**巡回のたびに増えるのはこの continuo の入札であり、
 // **そこが増えないことが「次の回が始まった」の証拠である。**
 //
-// **投稿者で絞る**（設計 3-77-0）。入札の JSON には、自分で名乗る欄が無い。
+// **`owner_id` で絞る**（issue #369）。同じ GitHub アカウントを複数の continuo で使うことがあるので、
+// 投稿者では見分けられない。
 //
 // fx: 検査対象。
 // node: 下敷きの GitHub issue のノード ID。
@@ -122,7 +123,7 @@ func TestHandoff_人間が付けた担当はWARNで直し方つきで知らせ�
 func ownBidsOf(fx *fixture, node string) []tracker.Comment {
 	out := make([]tracker.Comment, 0, 4)
 	for _, c := range fx.Tracker.MarkedHandoffCommentsOf(node, config.HandoffBidMarker) {
-		if strings.EqualFold(c.Author, testGHLogin) {
+		if b, ok := handoff.ParseBid(c.Body, c.Author, c.CreatedAt); ok && b.OwnerID == testSelfULID {
 			out = append(out, c)
 		}
 	}

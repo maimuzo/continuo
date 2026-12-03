@@ -11,38 +11,70 @@ import (
 )
 
 // selfLogin はテストで使う「この機械の gh の持ち主」である（架空の名前）。
+//
+// **担当の判定には使わない**（issue #369。担当は担当continuo の欄の ULID で決める）。
+// コメントの投稿者と、立場を確かめるかの判定（`NeedsTrustCheck`）にだけ使う。
 const selfLogin = "octocat-bot-a"
 
 // otherLogin はテストで使う「別の機械の gh の持ち主」である（架空の名前）。
 const otherLogin = "octocat-bot-b"
+
+// selfID はテストで使う「この continuo の ULID」である（架空の値）。
+//
+// **ULID の形（26文字。数字と、I・L・O・U を除く英大文字）に合わせる。**
+const selfID = "01J9ZK3M5N7P8Q2R4S6T0V1W2X"
+
+// otherID はテストで使う「別の continuo の ULID」である（架空の値）。
+const otherID = "01J9ZK3M5N7P8Q2R4S6T0V1W2Y"
+
+// thirdID はテストで使う「3台目の continuo の ULID」である（架空の値）。
+const thirdID = "01J9ZK3M5N7P8Q2R4S6T0V1W2Z"
 
 // idleTimeout はテストで使う担当の期限である（設計 3-77b の既定と同じ18時間）。
 const idleTimeout = 18 * time.Hour
 
 // holdComment は hold のコメント1件を組み立てる。
 //
-// author: 書き手のログイン名。**hold の `assignee` にも同じ値が入る。**
+// ownerID: hold の持ち主の ULID。
 // created: 作成時刻。
 // 戻り値: 判定へ渡す形のコメント。
-func holdComment(author string, created time.Time) handoff.CommentView {
-	return holdCommentOn(author, "continuo/octocat/hello-world/188", created)
+func holdComment(ownerID string, created time.Time) handoff.CommentView {
+	return holdCommentOn(ownerID, "continuo/octocat/hello-world/188", created)
 }
 
 // holdCommentOn は branch の名前を指定して hold のコメント1件を組み立てる。
 //
 // **どの hold を読んだかを見分けるために branch を使う。**
-// 持ち回りで参加者を見分ける値はアカウントのログイン名なので（設計 3-77-0）、
-// **同じ担当者の hold は、branch でしか見分けられない。**
+// 同じ持ち主の hold は、branch でしか見分けられない。
 //
-// author: 書き手のログイン名。
+// **投稿者は持ち主によらず同じログイン名にする。**持ち主は投稿者ではなく `owner_id` で決まる
+// （同じ GitHub アカウントを複数の continuo が使ってよい。issue #369）。
+//
+// ownerID: hold の持ち主の ULID。
 // branch: hold に書く branch の名前。
 // created: 作成時刻。
 // 戻り値: 判定へ渡す形のコメント。
-func holdCommentOn(author, branch string, created time.Time) handoff.CommentView {
+func holdCommentOn(ownerID, branch string, created time.Time) handoff.CommentView {
 	return handoff.CommentView{
-		Author: author,
+		Author: selfLogin,
 		Body: handoff.FormatHold(handoff.Hold{
-			Assignee: author, Branch: branch, At: created,
+			OwnerID: ownerID, Owner: "octocat-mac", Branch: branch, At: created,
+		}),
+		CreatedAt: created,
+	}
+}
+
+// releasedCommentBy は released のコメント1件を組み立てる。
+//
+// writer: released を書いた continuo の ULID（`owner_id`）。
+// from: 担当を外された continuo の ULID（`from`）。
+// created: 作成時刻。
+// 戻り値: 判定へ渡す形のコメント。
+func releasedCommentBy(writer, from string, created time.Time) handoff.CommentView {
+	return handoff.CommentView{
+		Author: selfLogin,
+		Body: handoff.FormatReleased(handoff.Released{
+			OwnerID: writer, From: from, Branch: "continuo/octocat/hello-world/188", At: created,
 		}),
 		CreatedAt: created,
 	}
@@ -65,11 +97,13 @@ func progressComment(author string, created, updated time.Time) handoff.CommentV
 	}
 }
 
-// 目的: 見えているものと判定の対応が、設計 3-77b の表のとおりであることを確認する。
+// 目的: 見えているものと判定の対応が、設計 3-77b の「見えているものと、その扱い」の表と
+// 「期限切れ」のとおりであることを確認する。
 //
-// **この表が壊れると、人間が付けた担当を機械が奪う。**
+// **この表が壊れると、人間が選んだ担当を機械が奪うか、誰も着手しなくなる。**
 //
-// 与える情報: 表の6行それぞれに当たる状況。
+// 与える情報: 表の各行（欄が自分・他の continuo・空・continuo の選択肢でない）と、
+// 生きた hold・期限切れの hold・hold 無しの組み合わせ。
 // 成功条件: それぞれ表のとおりの判定になること。
 func TestAssess_見えているものと判定の対応(t *testing.T) {
 	now := at()
@@ -82,54 +116,98 @@ func TestAssess_見えているものと判定の対応(t *testing.T) {
 		want handoff.Action
 	}{
 		{
-			name: "担当者が無い",
-			s:    handoff.Situation{SelfLogin: selfLogin},
+			name: "欄が空で生きたholdも無い",
+			s:    handoff.Situation{SelfID: selfID, Now: now, IdleTimeout: idleTimeout},
 			want: handoff.ActionBid,
 		},
 		{
-			name: "担当者が自分1人",
-			s:    handoff.Situation{Assignees: []string{selfLogin}, SelfLogin: selfLogin},
-			want: handoff.ActionProceed,
-		},
-		{
-			name: "担当者が2人以上",
-			s:    handoff.Situation{Assignees: []string{selfLogin, otherLogin}, SelfLogin: selfLogin},
-			want: handoff.ActionSkipManyAssignees,
-		},
-		{
-			name: "他人1人でholdが1件も無い",
+			name: "欄が空で生きたholdが他の持ち主のもの",
 			s: handoff.Situation{
-				Assignees: []string{otherLogin},
-				Comments:  []handoff.CommentView{{Author: otherLogin, Body: "進めています", CreatedAt: fresh}},
-				SelfLogin: selfLogin,
-			},
-			want: handoff.ActionSkipHumanAssigned,
-		},
-		{
-			name: "他人1人でholdありで期限内",
-			s: handoff.Situation{
-				Assignees:   []string{otherLogin},
-				Comments:    []handoff.CommentView{holdComment(otherLogin, fresh)},
-				SelfLogin:   selfLogin,
-				Now:         now,
-				IdleTimeout: idleTimeout,
+				Comments: []handoff.CommentView{holdComment(otherID, fresh)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
 			},
 			want: handoff.ActionSkipHeld,
 		},
 		{
-			name: "他人1人でholdありで期限切れ",
+			name: "欄が空で生きたholdが自分のもの",
 			s: handoff.Situation{
-				Assignees:   []string{otherLogin},
-				Comments:    []handoff.CommentView{holdComment(otherLogin, stale)},
-				SelfLogin:   selfLogin,
-				Now:         now,
-				IdleTimeout: idleTimeout,
+				Comments: []handoff.CommentView{holdComment(selfID, fresh)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionProceed,
+		},
+		{
+			name: "欄が空でholdが期限切れ",
+			s: handoff.Situation{
+				Comments: []handoff.CommentView{holdComment(otherID, stale)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionBid,
+		},
+		{
+			name: "欄が自分でholdが無い",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: selfID,
+				SelfID: selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionProceed,
+		},
+		{
+			name: "欄が自分で生きたholdが他の持ち主のもの",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: selfID,
+				Comments: []handoff.CommentView{holdComment(otherID, fresh)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionWaitPrevious,
+		},
+		{
+			name: "欄が他のcontinuoでholdが無い",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: otherID,
+				SelfID: selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionSkipHeld,
+		},
+		{
+			name: "欄が他のcontinuoで生きたholdがその持ち主のもの",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: otherID,
+				Comments: []handoff.CommentView{holdComment(otherID, fresh)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionSkipHeld,
+		},
+		{
+			name: "欄が他のcontinuoでその持ち主のholdが期限切れ",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: otherID,
+				Comments: []handoff.CommentView{holdComment(otherID, stale)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
 			},
 			want: handoff.ActionRelease,
 		},
 		{
-			name: "gh の持ち主が分からない",
-			s:    handoff.Situation{Assignees: []string{otherLogin}, SelfLogin: ""},
+			// **人間が別の continuo へ書き換えたときは、欄に触らない**（設計 3-77b の「期限切れ」）。
+			name: "欄が他のcontinuoで期限切れのholdの持ち主が違う",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: otherID,
+				Comments: []handoff.CommentView{holdComment(thirdID, stale)},
+				SelfID:   selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionSkipHeld,
+		},
+		{
+			name: "欄がcontinuoの選択肢ではない",
+			s: handoff.Situation{
+				ValueSet: true, ValueOwnerID: "",
+				SelfID: selfID, Now: now, IdleTimeout: idleTimeout,
+			},
+			want: handoff.ActionSkipForeignValue,
+		},
+		{
+			name: "自分のULIDが分からない",
+			s:    handoff.Situation{ValueSet: true, ValueOwnerID: otherID, SelfID: "", Now: now, IdleTimeout: idleTimeout},
 			want: handoff.ActionSkipSelfUnknown,
 		},
 	}
@@ -144,22 +222,23 @@ func TestAssess_見えているものと判定の対応(t *testing.T) {
 	}
 }
 
-// 目的: 期限を「担当者の最後の進捗報告」から数えることを確認する（設計 3-77b / 5-3l）。
+// 目的: 期限を「hold の時刻と、それより後の最新の進捗報告の遅いほう」から数えることを確認する
+// （設計 3-77b の「期限」/ 5-3l）。
 //
 // **hold を書いた時刻から数えてはならない。**進捗を書き続けている機械が
 // 18時間で担当を外されることになる。
 //
-// 与える情報: hold は19時間前だが、担当者の進捗報告は1時間前にある状況。
-// 成功条件: 担当を外さない（`期限内の担当`）こと。
+// 与える情報: 欄は他の continuo。その hold は19時間前だが、進捗報告は1時間前にある状況。
+// 成功条件: 担当を外さない（`ActionSkipHeld`）こと。期限の起点が進捗報告の時刻であること。
 func TestAssess_進捗を書き続けている機械の担当は外さない(t *testing.T) {
 	now := at()
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
-			holdComment(otherLogin, now.Add(-19*time.Hour)),
+			holdComment(otherID, now.Add(-19*time.Hour)),
 			progressComment(otherLogin, now.Add(-time.Hour), time.Time{}),
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -168,34 +247,33 @@ func TestAssess_進捗を書き続けている機械の担当は外さない(t *
 		t.Fatalf("進捗を書いている機械の担当を外そうとしている: got %v, want %v",
 			got.Action, handoff.ActionSkipHeld)
 	}
-	if !got.LastProgress.Equal(now.Add(-time.Hour)) {
+	if !got.Hold.LastActive.Equal(now.Add(-time.Hour)) {
 		t.Errorf("期限の起点が最後の進捗報告になっていない: got %v, want %v",
-			got.LastProgress, now.Add(-time.Hour))
+			got.Hold.LastActive, now.Add(-time.Hour))
 	}
 }
 
 // 目的: 進捗報告の印が付いていないコメントでは、持ち回りの期限が1秒も延びないことを固定する
 // （#194（進捗コメントの間隔と重ね方が、人間の決定と逆に実装されている）。設計 5-3l）。
 //
-// **なぜ要るか。**エージェントも continuo も人間も、同じ GitHub アカウントで投稿する
-// （[internal/tracker/ghuser.go:23-25](../../../internal/tracker/ghuser.go#L23-L25)）。
-// **投稿者だけで数えると、人間が無関係なコメントを1件書いただけで期限が18時間先へ延びる。**
-// **黙り込んだエージェントを、別の機械が永久に拾い直せない。**死活確認そのものが成り立たない。
+// **なぜ要るか。**エージェントも continuo も人間も、同じ GitHub アカウントで投稿する。
+// **印で絞らずに数えると、人間が無関係なコメントを1件書いただけで期限が18時間先へ延びる。**
+// **黙り込んだエージェントを、別の機械が永久に拾い直せない。**
 //
-// 与える情報: hold は19時間前。担当者のアカウントで、印の無いコメントが1分前に投稿されている状況。
+// 与える情報: 欄は他の continuo。その hold は19時間前。印の無いコメントが1分前に投稿されている状況。
 // 成功条件: 担当を外すこと。期限の起点が hold の時刻（19時間前）のままであること。
 func TestAssess_印の無いコメントでは期限が延びない(t *testing.T) {
 	now := at()
 	held := now.Add(-19 * time.Hour)
 
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
-			holdComment(otherLogin, held),
-			// **人間が書いた無関係なコメントである。**投稿者は担当者と同じアカウントになる。
+			holdComment(otherID, held),
+			// **人間が書いた無関係なコメントである。**
 			{Author: otherLogin, Body: "ここはどうなっていますか", CreatedAt: now.Add(-time.Minute)},
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -204,9 +282,9 @@ func TestAssess_印の無いコメントでは期限が延びない(t *testing.T
 		t.Fatalf("印の無いコメント1件で、黙り込んだ機械の担当が延びている: got %v, want %v",
 			got.Action, handoff.ActionRelease)
 	}
-	if !got.LastProgress.Equal(held) {
+	if !got.Hold.LastActive.Equal(held) {
 		t.Errorf("期限の起点が印の無いコメントへ動いている: got %v, want %v（hold の時刻）",
-			got.LastProgress, held)
+			got.Hold.LastActive, held)
 	}
 }
 
@@ -216,7 +294,7 @@ func TestAssess_印の無いコメントでは期限が延びない(t *testing.T
 // **なぜ要るか。**入札に勝った直後には、進捗報告がまだ1件も無い。
 // **下限を置かないと、その場で「18時間経った」と読まれ、着手する前に担当が外れる。**
 //
-// 与える情報: hold だけがある状況（1時間前と、18時間1分前の2通り）。
+// 与える情報: 欄は他の continuo。その hold だけがある状況（1時間前と、18時間1分前の2通り）。
 // 成功条件: 1時間前なら触らない。18時間1分前なら担当を外すこと。
 func TestAssess_進捗報告が無ければholdの時刻から数える(t *testing.T) {
 	now := at()
@@ -230,29 +308,28 @@ func TestAssess_進捗報告が無ければholdの時刻から数える(t *testi
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := handoff.Assess(handoff.Situation{
-				Assignees:   []string{otherLogin},
-				Comments:    []handoff.CommentView{holdComment(otherLogin, c.held)},
-				SelfLogin:   selfLogin,
+				ValueSet: true, ValueOwnerID: otherID,
+				Comments:    []handoff.CommentView{holdComment(otherID, c.held)},
+				SelfID:      selfID,
 				Now:         now,
 				IdleTimeout: idleTimeout,
 			})
 			if got.Action != c.want {
 				t.Fatalf("判定が違う: got %v, want %v", got.Action, c.want)
 			}
-			if !got.LastProgress.Equal(c.held) {
+			if !got.Hold.LastActive.Equal(c.held) {
 				t.Errorf("期限の起点が hold の時刻になっていない: got %v, want %v",
-					got.LastProgress, c.held)
+					got.Hold.LastActive, c.held)
 			}
 		})
 	}
 }
 
-// 目的: 前の担当のときに書かれた古い進捗報告で、始めたばかりの担当を外さないことを固定する
-// （設計 5-3l）。
+// 目的: hold より前に書かれた古い進捗報告で、始めたばかりの担当を外さないことを固定する
+// （設計 3-77b の「期限」/ 5-3l）。
 //
 // **なぜ要るか。**進捗報告のコメントは、担当が移っても消えない。
-// **hold の時刻を下限に置かないと、古い進捗報告のほうが「最後の進捗」として読まれ、
-// 1分前に担当を取ったばかりの機械がその場で外される。**
+// **hold より前の進捗報告を数えると、1分前に担当を取ったばかりの機械がその場で外される。**
 //
 // 与える情報: 100時間前の進捗報告が残っており、hold は1分前に書かれた状況。
 // 成功条件: 担当を外さないこと。期限の起点が hold の時刻であること。
@@ -261,12 +338,12 @@ func TestAssess_前の担当の古い進捗報告では新しい担当を外さ�
 	held := now.Add(-time.Minute)
 
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
 			progressComment(otherLogin, now.Add(-100*time.Hour), time.Time{}),
-			holdComment(otherLogin, held),
+			holdComment(otherID, held),
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -275,9 +352,9 @@ func TestAssess_前の担当の古い進捗報告では新しい担当を外さ�
 		t.Fatalf("担当を取ったばかりの機械を、古い進捗報告を根拠に外している: got %v, want %v",
 			got.Action, handoff.ActionSkipHeld)
 	}
-	if !got.LastProgress.Equal(held) {
+	if !got.Hold.LastActive.Equal(held) {
 		t.Errorf("期限の起点が古い進捗報告へ落ちている: got %v, want %v（hold の時刻）",
-			got.LastProgress, held)
+			got.Hold.LastActive, held)
 	}
 }
 
@@ -315,17 +392,17 @@ func TestIsProgressReport_印を含むものだけを数える(t *testing.T) {
 //
 // **古い hold を読むと、既に使われていない branch の名前を released のコメントへ書くことになる。**
 //
-// 与える情報: hold が2件（古いほうの branch が `old-branch`、新しいほうが `new-branch`）ある状況。
+// 与える情報: 同じ持ち主の hold が2件（古いほうの branch が `old-branch`、新しいほうが `new-branch`）。
 // 成功条件: 新しいほうの branch の名前が返ること。
 func TestAssess_担当を外すとき新しいholdのbranchを返す(t *testing.T) {
 	now := at()
 	got := handoff.Assess(handoff.Situation{
-		Assignees: []string{otherLogin},
+		ValueSet: true, ValueOwnerID: otherID,
 		Comments: []handoff.CommentView{
-			holdCommentOn(otherLogin, "old-branch", now.Add(-100*time.Hour)),
-			holdCommentOn(otherLogin, "new-branch", now.Add(-50*time.Hour)),
+			holdCommentOn(otherID, "old-branch", now.Add(-100*time.Hour)),
+			holdCommentOn(otherID, "new-branch", now.Add(-50*time.Hour)),
 		},
-		SelfLogin:   selfLogin,
+		SelfID:      selfID,
 		Now:         now,
 		IdleTimeout: idleTimeout,
 	})
@@ -333,8 +410,8 @@ func TestAssess_担当を外すとき新しいholdのbranchを返す(t *testing.
 	if got.Action != handoff.ActionRelease {
 		t.Fatalf("期限切れなのに担当を外さない: got %v", got.Action)
 	}
-	if got.Hold.Branch != "new-branch" {
-		t.Errorf("いちばん新しい hold を読んでいない: got %q, want %q", got.Hold.Branch, "new-branch")
+	if got.Hold.Hold.Branch != "new-branch" {
+		t.Errorf("いちばん新しい hold を読んでいない: got %q, want %q", got.Hold.Hold.Branch, "new-branch")
 	}
 }
 
@@ -345,13 +422,13 @@ func TestAssess_担当を外すとき新しいholdのbranchを返す(t *testing.
 // **`host` のキーが1つも無いこと**（設計 3-77-0。誰が書いたかは投稿者が答える）。
 // 時刻がその機械のタイムゾーンのままであること。読み戻すと同じ値になること。
 func TestFormatBid_コメントの形と読み戻し(t *testing.T) {
-	bid := handoff.Bid{Author: selfLogin, FiveHour: 87, Weekly: 16, Score: 190, At: at()}
+	bid := handoff.Bid{OwnerID: selfID, Owner: "octocat-mac", FiveHour: 87, Weekly: 16, Score: 190, At: at()}
 	body := handoff.FormatBid(bid, 3*time.Minute)
 
 	if !strings.HasPrefix(body, config.HandoffBidMarker+"\n") {
 		t.Fatalf("入札の印で始まっていない:\n%s", body)
 	}
-	for _, key := range []string{`"five_hour":87`, `"weekly":16`, `"score":190`} {
+	for _, key := range []string{`"owner_id":"` + selfID + `"`, `"five_hour":87`, `"weekly":16`, `"score":190`} {
 		if !strings.Contains(body, key) {
 			t.Errorf("入札の JSON に %s がない:\n%s", key, body)
 		}
@@ -370,7 +447,7 @@ func TestFormatBid_コメントの形と読み戻し(t *testing.T) {
 	if !ok {
 		t.Fatalf("書いた入札を読み戻せない:\n%s", body)
 	}
-	if got.Author != selfLogin || got.Score != bid.Score || got.FiveHour != bid.FiveHour || got.Weekly != bid.Weekly {
+	if got.Author != selfLogin || got.OwnerID != selfID || got.Score != bid.Score || got.FiveHour != bid.FiveHour || got.Weekly != bid.Weekly {
 		t.Errorf("読み戻した入札が違う: got %+v, want %+v", got, bid)
 	}
 	if !got.PostedAt.Equal(posted) {
@@ -401,7 +478,7 @@ func TestParseBid_読めない入札は数えない(t *testing.T) {
 	}
 
 	valid := config.HandoffBidMarker + "\n" +
-		`{"five_hour":100,"weekly":100,"score":300,"at":"2026-08-29T16:45:00+09:00"}`
+		`{"owner_id":"` + otherID + `","five_hour":100,"weekly":100,"score":300,"at":"2026-08-29T16:45:00+09:00"}`
 	if _, ok := handoff.ParseBid(valid, "", at()); ok {
 		t.Error("投稿者の分からないコメントを入札として読んでいる")
 	}
@@ -411,7 +488,7 @@ func TestParseBid_読めない入札は数えない(t *testing.T) {
 	// **印だけ真似た本文は数えない。**時刻が入っていないものは continuo が書いたものではない。
 	for _, body := range []string{
 		config.HandoffBidMarker + "\n{}",
-		config.HandoffBidMarker + "\n" + `{"five_hour":100,"weekly":100,"score":300}`,
+		config.HandoffBidMarker + "\n" + `{"owner_id":"` + otherID + `","five_hour":100,"weekly":100,"score":300}`,
 	} {
 		if _, ok := handoff.ParseBid(body, selfLogin, at()); ok {
 			t.Errorf("時刻の無いコメントを入札として読んでいる:\n%s", body)
@@ -422,39 +499,41 @@ func TestParseBid_読めない入札は数えない(t *testing.T) {
 	if !ok {
 		t.Fatal("いまの形の入札を読めていない")
 	}
-	if got.Author != selfLogin {
-		t.Errorf("入札の識別子に投稿者が入っていない: got %q, want %q", got.Author, selfLogin)
+	if got.Author != selfLogin || got.OwnerID != otherID {
+		t.Errorf("入札の投稿者と持ち主が違う: got author %q owner_id %q, want %q と %q",
+			got.Author, got.OwnerID, selfLogin, otherID)
 	}
 }
 
-// 目的: released のコメントに、引き継ぐアカウントの名前を書かないことを確認する（設計 3-77c）。
+// 目的: released のコメントに、引き継ぐ continuo を書かないことを確認する（設計 3-77c）。
 //
 // **外すのは入札をやり直す前なので、そのとき勝つ continuo はまだ決まっていない。**
 // 書くと、外した側が負けたときに嘘になる。
 //
-// **`from` には、担当を外されたアカウントのログイン名が入る**（設計 3-77-0）。
+// **`from` には、担当を外された continuo の ULID が入る**（issue #369）。
+// 外した側は相手の呼び名を知らないので、人間が読む文にも ULID を出す。
 //
 // 与える情報: released 1件。
-// 成功条件: 印で始まり、`from` と `branch` と `at` だけを持ち、`to` を持たないこと。
+// 成功条件: 印で始まり、`owner_id` と `from` を持ち、`to` を持たないこと。
 // 本文に「push しないでください」にあたる文言が入っていること。
 func TestFormatReleased_引き継ぐアカウントは書かない(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
 	body := handoff.FormatReleased(handoff.Released{
-		From: otherLogin, Branch: "continuo/octocat/hello-world/188", At: at(),
+		OwnerID: selfID, Owner: "octocat-mac", From: otherID, Branch: "continuo/octocat/hello-world/188", At: at(),
 	})
 
 	if !strings.HasPrefix(body, config.HandoffReleasedMarker+"\n") {
 		t.Fatalf("released の印で始まっていない:\n%s", body)
 	}
-	if !strings.Contains(body, `"from":"`+otherLogin+`"`) {
-		t.Errorf("外したアカウントの名前が入っていない:\n%s", body)
+	if !strings.Contains(body, `"from":"`+otherID+`"`) {
+		t.Errorf("外された continuo の ULID が入っていない:\n%s", body)
 	}
 	if strings.Contains(body, `"to":`) {
 		t.Errorf("引き継ぐアカウントを書いている（この段では決まっていない）:\n%s", body)
 	}
-	if !strings.Contains(body, otherLogin+" のアカウントで走っていた作業") {
+	if !strings.Contains(body, otherID+" で走っていた作業") {
 		t.Errorf("push してはならないことが人間に読める形で書かれていない:\n%s", body)
 	}
 }
@@ -485,24 +564,30 @@ func TestIsMarked_外すのは3つの印だけ(t *testing.T) {
 	}
 }
 
-// 目的: 同じアカウントが入札を2件書かないための判定が効くことを確認する（設計 3-77a）。
+// 目的: 同じ continuo が入札を2件書かないための判定が効くことを確認する（設計 3-77a）。
+//
+// **見分けるのは `owner_id` である**（issue #369）。投稿者のログイン名は、同じ GitHub アカウントを
+// 使う複数の continuo で同じになりうる。
 //
 // **これを見ないと、巡回のたびに入札が1件ずつ増える。**
 //
 // 与える情報: 自分の入札を含む入札2件。
-// 成功条件: 自分の入札が見つかること。書いていないアカウントでは見つからないこと。
+// 成功条件: 自分の ULID で自分の入札が見つかること。投稿者が同じでも、書いていない ULID では見つからないこと。
 func TestHasBidBy_自分の入札を見つける(t *testing.T) {
 	base := at()
 	bids := []handoff.Bid{
-		{Author: otherLogin, Score: 100, PostedAt: base},
-		{Author: selfLogin, Score: 190, PostedAt: base.Add(time.Minute)},
+		{OwnerID: otherID, Author: selfLogin, Score: 100, PostedAt: base},
+		{OwnerID: selfID, Author: selfLogin, Score: 190, PostedAt: base.Add(time.Minute)},
 	}
 
-	if _, ok := handoff.HasBidBy(bids, selfLogin); !ok {
-		t.Error("自分の入札を見つけられていない")
+	if got, ok := handoff.HasBidBy(bids, selfID); !ok || got.Score != 190 {
+		t.Errorf("自分の入札を見つけられていない: got %+v ok=%v", got, ok)
 	}
-	if _, ok := handoff.HasBidBy(bids, "octocat-bot-z"); ok {
-		t.Error("書いていないアカウントの入札を見つけている")
+	if _, ok := handoff.HasBidBy(bids, thirdID); ok {
+		t.Error("書いていない continuo の入札を見つけている")
+	}
+	if _, ok := handoff.HasBidBy(bids, ""); ok {
+		t.Error("空の ULID で入札を見つけている")
 	}
 }
 
@@ -521,7 +606,7 @@ func TestHasBidBy_自分の入札を見つける(t *testing.T) {
 func TestFormatBid_人間が読む行を足してもJSONが壊れない(t *testing.T) {
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	bid := handoff.Bid{Author: selfLogin, FiveHour: 87, Weekly: 16, Score: 190, At: at()}
+	bid := handoff.Bid{OwnerID: selfID, Owner: "octocat-mac", FiveHour: 87, Weekly: 16, Score: 190, At: at()}
 
 	for _, lang := range []i18n.Lang{i18n.LangJA, i18n.LangEN} {
 		i18n.Use(lang)
@@ -535,7 +620,7 @@ func TestFormatBid_人間が読む行を足してもJSONが壊れない(t *testi
 		if !ok {
 			t.Fatalf("[%s] 人間が読む行を足した入札を読み戻せない:\n%s", lang, body)
 		}
-		if got.Author != bid.Author || got.FiveHour != bid.FiveHour ||
+		if got.OwnerID != bid.OwnerID || got.FiveHour != bid.FiveHour ||
 			got.Weekly != bid.Weekly || got.Score != bid.Score {
 			t.Errorf("[%s] 読み戻した入札が違う: got %+v, want %+v", lang, got, bid)
 		}
@@ -556,9 +641,9 @@ func TestFormatBid_立候補と締め切りが人間に読める(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	body := handoff.FormatBid(handoff.Bid{Author: selfLogin, Score: 190, At: at()}, 3*time.Minute)
+	body := handoff.FormatBid(handoff.Bid{OwnerID: selfID, Owner: "octocat-mac", Score: 190, At: at()}, 3*time.Minute)
 
-	if !strings.Contains(body, selfLogin+" がこの issue の担当に立候補しています") {
+	if !strings.Contains(body, "octocat-mac がこの issue の担当に立候補しています") {
 		t.Errorf("立候補していることが人間に読める形で書かれていない:\n%s", body)
 	}
 	if !strings.Contains(body, "約3分後") {
@@ -578,7 +663,7 @@ func TestFormatBid_締め切りの書き方(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	bid := handoff.Bid{Author: selfLogin, Score: 190, At: at()}
+	bid := handoff.Bid{OwnerID: selfID, Owner: "octocat-mac", Score: 190, At: at()}
 
 	if got := handoff.FormatBid(bid, 30*time.Second); !strings.Contains(got, "約1分後") {
 		t.Errorf("1分未満の締め切りが「約1分後」になっていない:\n%s", got)
@@ -607,7 +692,7 @@ func TestFormatBid_英語でも1分の締め切りが崩れない(t *testing.T) 
 	i18n.Use(i18n.LangEN)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	bid := handoff.Bid{Author: selfLogin, Score: 190, At: at()}
+	bid := handoff.Bid{OwnerID: selfID, Owner: "octocat-mac", Score: 190, At: at()}
 
 	for _, window := range []time.Duration{30 * time.Second, time.Minute} {
 		got := handoff.FormatBid(bid, window)
@@ -626,9 +711,9 @@ func TestFormatBid_英語でも1分の締め切りが崩れない(t *testing.T) 
 
 // 目的: hold のコメントへ人間が読む行を足しても、JSON が壊れないことを確認する（設計 3-77b）。
 //
-// **壊れると担当の判定そのものが落ちる。**hold は「その担当者は機械である」の唯一の証拠なので、
-// 読めなくなると、**別の機械がこの issue を「人間が付けた担当」と読んで触らなくなる**か、
-// 逆に担当を奪う側へ倒れる。
+// **壊れると担当の判定そのものが落ちる。**hold は「いまどの continuo が担当しているか」と
+// 期限の起点の唯一の記録なので、読めなくなると、期限切れの担当を誰も外せなくなるか、
+// 欄が空のときに生きた担当へ入札してしまう。
 //
 // 与える情報: hold 1件。
 // 成功条件: どちらの言語でも `}` が JSON の分の1つだけで、読み戻すと元の値が全部取れること。
@@ -636,9 +721,10 @@ func TestFormatHold_人間が読む行を足してもJSONが壊れない(t *test
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
 	hold := handoff.Hold{
-		Assignee: selfLogin,
-		Branch:   "continuo/octocat/hello-world/188",
-		At:       at(),
+		OwnerID: selfID,
+		Owner:   "octocat-mac",
+		Branch:  "continuo/octocat/hello-world/188",
+		At:      at(),
 	}
 
 	for _, lang := range []i18n.Lang{i18n.LangJA, i18n.LangEN} {
@@ -653,7 +739,7 @@ func TestFormatHold_人間が読む行を足してもJSONが壊れない(t *test
 		if !ok {
 			t.Fatalf("[%s] 人間が読む行を足した hold を読み戻せない:\n%s", lang, body)
 		}
-		if got.Assignee != hold.Assignee || got.Branch != hold.Branch {
+		if got.OwnerID != hold.OwnerID || got.Owner != hold.Owner || got.Branch != hold.Branch {
 			t.Errorf("[%s] 読み戻した hold が違う: got %+v, want %+v", lang, got, hold)
 		}
 		if !got.At.Equal(hold.At) {
@@ -665,20 +751,21 @@ func TestFormatHold_人間が読む行を足してもJSONが壊れない(t *test
 // 目的: hold のコメントが、担当の決まり方と次に始まることを人間に伝えることを確認する（設計 3-77b）。
 //
 // 与える情報: hold 1件（branch の名前あり）。
-// 成功条件: どのアカウントが担当になったか・なぜそのアカウントか・どの branch で始まるかが
+// 成功条件: どの continuo が担当になったか（表示名）・なぜその continuo か・どの branch で始まるかが
 // 本文に出ていること。
 func TestFormatHold_担当の決まり方が人間に読める(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
 	body := handoff.FormatHold(handoff.Hold{
-		Assignee: selfLogin,
-		Branch:   "continuo/octocat/hello-world/188",
-		At:       at(),
+		OwnerID: selfID,
+		Owner:   "octocat-mac",
+		Branch:  "continuo/octocat/hello-world/188",
+		At:      at(),
 	})
 
-	if !strings.Contains(body, "担当は "+selfLogin+" に決まりました") {
-		t.Errorf("どのアカウントが担当になったかが人間に読める形で書かれていない:\n%s", body)
+	if !strings.Contains(body, "担当は octocat-mac に決まりました") {
+		t.Errorf("どの continuo が担当になったかが人間に読める形で書かれていない:\n%s", body)
 	}
 	if !strings.Contains(body, "余裕がいちばん大きい") {
 		t.Errorf("なぜそのアカウントが選ばれたのかが書かれていない:\n%s", body)
@@ -699,7 +786,7 @@ func TestFormatHold_branchの名前が無いとき(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	body := handoff.FormatHold(handoff.Hold{Assignee: selfLogin, At: at()})
+	body := handoff.FormatHold(handoff.Hold{OwnerID: selfID, Owner: "octocat-mac", At: at()})
 
 	if strings.Contains(body, "branch  で") {
 		t.Errorf("branch の名前が空のまま差し込まれている:\n%s", body)

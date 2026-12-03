@@ -660,6 +660,11 @@ func runPromptExpanded(
 	// **求められなかったときは、置き換える語のまま出し、そのことを標準エラーに断る。**
 	// 「送る文面と1バイトも違わない」の約束の例外になるためである。
 	stateDir := ""
+	// **ULID は、まだ起動していなければ `<ULID>` のまま出す**（`.continuo_state/` を作らない）。
+	continuoValues := prompt.ContinuoValues{
+		BoardOwner:  cfg.Tracker.Provider.Owner,
+		BoardNumber: cfg.Tracker.Provider.ProjectNumber,
+	}
 	paths, pathErr := instance.PathsForConfig(configPath)
 	if pathErr != nil {
 		fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIPromptWarnNoPluginDir, pathErr))
@@ -670,6 +675,9 @@ func runPromptExpanded(
 		}
 	} else {
 		stateDir = paths.StateDir()
+		if ulid := instance.ULIDOrPlaceholder(paths); ulid != instance.ULIDPlaceholder {
+			continuoValues.ULID = ulid
+		}
 	}
 	plugin := prompt.Plugin{}
 	if stateDir != "" {
@@ -679,7 +687,7 @@ func runPromptExpanded(
 		}
 	}
 	data := prompt.RenderData(issue, attempt, cfg.Tracker.Provider.Handoff.ProgressIntervalMs,
-		cfg.RateLimit, stateDir)
+		cfg.RateLimit, stateDir, continuoValues)
 	// **全文と断片を一度に受け取る。**別々に呼ぶと、同じ解釈と実行を2回することになる。
 	text, system, first, err := frag.RenderShow(data, plugin)
 	if err != nil {

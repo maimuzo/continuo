@@ -1280,29 +1280,14 @@ const (
 	KeyDashboardNoGated Key = "dashboard.no_gated"
 	// KeyDashboardNoteGated は着手できずに止まっているものの表の下の注記に出る。
 	KeyDashboardNoteGated Key = "dashboard.note_gated"
-	// KeyDashboardGateReasonHumanAssigned は担当者が1人付いている行の理由に出る。
-	KeyDashboardGateReasonHumanAssigned Key = "dashboard.gate_reason_human_assigned"
-	// KeyDashboardGateReasonManyAssignees は担当者が2人以上いる行の理由に出る。
-	KeyDashboardGateReasonManyAssignees Key = "dashboard.gate_reason_many_assignees"
-	// KeyDashboardGateReasonManyAssigneesWithSelf は、担当者が2人以上いて
-	// gh の持ち主も混じっている行の理由に出る。
-	KeyDashboardGateReasonManyAssigneesWithSelf Key = "dashboard.gate_reason_many_assignees_with_self"
-	// KeyDashboardGateRemedyHumanAssigned は担当者が1人付いている行の直し方に出る。
-	KeyDashboardGateRemedyHumanAssigned Key = "dashboard.gate_remedy_human_assigned"
-	// KeyDashboardGateRemedyManyAssignees は担当者が2人以上いる行の直し方に出る。
-	KeyDashboardGateRemedyManyAssignees Key = "dashboard.gate_remedy_many_assignees"
-	// KeyDashboardGateRemedyManyAssigneesWithSelf は、担当者が2人以上いて
-	// gh の持ち主も混じっている行の直し方に出る。
-	KeyDashboardGateRemedyManyAssigneesWithSelf Key = "dashboard.gate_remedy_many_assignees_with_self"
+	// KeyDashboardGateReasonForeignOption は、担当continuo の値が continuo の選択肢ではない行の理由に出る（値）。
+	KeyDashboardGateReasonForeignOption Key = "dashboard.gate_reason_foreign_option"
+	// KeyDashboardGateRemedyForeignOption は、担当continuo の値が continuo の選択肢ではない行の直し方に出る。
+	KeyDashboardGateRemedyForeignOption Key = "dashboard.gate_remedy_foreign_option"
 	// KeyDashboardBadgeNotNoticed は案内をまだ書いていない行の印に出る。
 	KeyDashboardBadgeNotNoticed Key = "dashboard.badge_not_noticed"
-	// KeyDashboardBadgeNoticeOff は on_assignee_gate: warn_only で切ってある行の印に出る。
-	KeyDashboardBadgeNoticeOff Key = "dashboard.badge_notice_off"
 	// KeyDashboardBadgeNoticeCapped はコメントが上限で切れていて確かめられなかった行の印に出る。
 	KeyDashboardBadgeNoticeCapped Key = "dashboard.badge_notice_capped"
-	// KeyDashboardBadgeNoticeUnclearOwner は、gh の持ち主が担当者に混じっていて
-	// 切り分けられなかった行の印に出る。
-	KeyDashboardBadgeNoticeUnclearOwner Key = "dashboard.badge_notice_unclear_owner"
 	// KeyDashboardBadgeNoticeNoBody は、その理由に issue へ書く本文が
 	// 用意されていない行の印に出る。
 	KeyDashboardBadgeNoticeNoBody Key = "dashboard.badge_notice_no_body"
@@ -2669,6 +2654,17 @@ const (
 	// **これは失敗ではない。**受けた側は pane を閉じず、1回目の turn も送らずに、
 	// 走っている turn の終わりを待つ。
 	KeyOrchestratorErrStartupBusy Key = "orchestrator.err_startup_busy"
+	// KeyOrchestratorAssigneeFieldWriteRefused は、起動時に担当continuo の欄か自分の選択肢の書き込みを
+	// GitHub が断ったので起動を止めるときに出る（issue #369。欄の名前・表示名・理由）。画面で足す手を添える。
+	KeyOrchestratorAssigneeFieldWriteRefused Key = "orchestrator.assignee_field.write_refused"
+	// KeyOrchestratorAssigneeFieldPrepareFailed は、起動時に担当continuo の欄と自分の選択肢を用意できなかったときに出る
+	// （issue #369。欄の名前・理由）。
+	KeyOrchestratorAssigneeFieldPrepareFailed Key = "orchestrator.assignee_field.prepare_failed"
+	// KeyOrchestratorAssigneeOwnOptionMissing は、選択肢を作り直したのに自分の選択肢が見当たらないときのエラーである（issue #369）。
+	KeyOrchestratorAssigneeOwnOptionMissing Key = "orchestrator.assignee_field.own_option_missing"
+	// KeyOrchestratorAssociationUnreadable は、印を書いた人の立場を読めなかったときの番兵エラーである（issue #369）。
+	// **これが返った issue は、その巡回では判定しない。**
+	KeyOrchestratorAssociationUnreadable Key = "orchestrator.assignee_field.association_unreadable"
 	// KeyOrchestratorDirectChatReady は、direct chat の pane を用意したときに issue へ書く案内である
 	// （設計 3-83d の用意の段3）。表明の書き出し・failure_state・active_states の一覧を差し込む。
 	KeyOrchestratorDirectChatReady Key = "orchestrator.direct_chat.ready"
@@ -2676,12 +2672,9 @@ const (
 	// issue へ書く「閉じた記録」の2行目である（設計 3-85。issue #246）。1行目は `<!-- continuo:closed -->`
 	// で、その印はコードが付ける（言語で変えない）。差し込む値は無い。
 	KeyOrchestratorRelayClosedRecord Key = "orchestrator.relay.closed_record"
-	// KeyOrchestratorDirectChatAssigneesInvalid は、direct chat のカードの担当者が1人ではないので
-	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。人数・担当者の一覧・
-	// direct_chat_state・failure_state を差し込む。
-	KeyOrchestratorDirectChatAssigneesInvalid Key = "orchestrator.direct_chat.assignees_invalid"
-	// KeyOrchestratorDirectChatNoAssignees は、担当者の一覧が空のときに一覧の代わりに出る（設計 3-83h）。
-	KeyOrchestratorDirectChatNoAssignees Key = "orchestrator.direct_chat.no_assignees"
+	// KeyOrchestratorDirectChatAssigneeEmpty は、direct chat のカードの担当continuo が巡回2回続けて空なので
+	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。direct_chat_state・failure_state を差し込む。
+	KeyOrchestratorDirectChatAssigneeEmpty Key = "orchestrator.direct_chat.assignee_empty"
 	// KeyOrchestratorDirectChatSetupLimit は、direct chat の用意が上限まで続けて落ちたので
 	// failure_state へ動かしたときに issue へ書く（設計 3-83h）。回数・最後の理由・
 	// direct_chat_state・failure_state を差し込む。**担当者を直せとは書かない。**
@@ -3570,16 +3563,10 @@ var allKeys = []Key{
 	KeyDashboardColGatedRemedy,
 	KeyDashboardNoGated,
 	KeyDashboardNoteGated,
-	KeyDashboardGateReasonHumanAssigned,
-	KeyDashboardGateReasonManyAssignees,
-	KeyDashboardGateReasonManyAssigneesWithSelf,
-	KeyDashboardGateRemedyHumanAssigned,
-	KeyDashboardGateRemedyManyAssignees,
-	KeyDashboardGateRemedyManyAssigneesWithSelf,
+	KeyDashboardGateReasonForeignOption,
+	KeyDashboardGateRemedyForeignOption,
 	KeyDashboardBadgeNotNoticed,
-	KeyDashboardBadgeNoticeOff,
 	KeyDashboardBadgeNoticeCapped,
-	KeyDashboardBadgeNoticeUnclearOwner,
 	KeyDashboardBadgeNoticeNoBody,
 	KeyDashboardBadgeNoticeFailed,
 	KeyDashboardCaptionQuota,
@@ -4077,10 +4064,13 @@ var allKeys = []Key{
 	KeyOrchestratorBlockedScreenCauseCommentTurn,
 	KeyOrchestratorCommentRequestEscNote,
 	KeyOrchestratorErrStartupBusy,
+	KeyOrchestratorAssigneeFieldWriteRefused,
+	KeyOrchestratorAssigneeFieldPrepareFailed,
+	KeyOrchestratorAssigneeOwnOptionMissing,
+	KeyOrchestratorAssociationUnreadable,
 	KeyOrchestratorDirectChatReady,
 	KeyOrchestratorRelayClosedRecord,
-	KeyOrchestratorDirectChatAssigneesInvalid,
-	KeyOrchestratorDirectChatNoAssignees,
+	KeyOrchestratorDirectChatAssigneeEmpty,
 	KeyOrchestratorDirectChatSetupLimit,
 	KeyOrchestratorRestoreBrokenWorktreeStop,
 	KeyOrchestratorRestoreHookListenFailed,

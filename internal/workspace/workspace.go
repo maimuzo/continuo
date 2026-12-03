@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maimuzo/continuo/internal/claudedir"
 	"github.com/maimuzo/continuo/internal/config"
 	"github.com/maimuzo/continuo/internal/herdr"
 	"github.com/maimuzo/continuo/internal/i18n"
@@ -288,11 +289,17 @@ func New(opts Options) (*Manager, error) {
 		settingsRoot = filepath.Clean(settingsRoot)
 	}
 
-	// **どのホームディレクトリの `~/.claude.json` で信頼を判定するかを1回だけ残す**
+	// **どの `.claude.json` で信頼を判定するかを1回だけ残す**
 	// （3-6）。HOME を差し替えた環境で起動すると判定の根拠ごと変わるので、
 	// あとから「どのファイルを見ていたのか」を追えるようにしておく。**中身は出さない。**
-	logger.Info("リポジトリの信頼はこのファイルで判定します",
-		"claude_config", filepath.Join(homeDir, ClaudeConfigFileName))
+	// **判定が実際に読むパス（claudeConfigPath と同じ claudedir.ConfigFile）を出す**（issue #369）。
+	// `claude.config_dir` を書いた continuo では `<config_dir>/.claude.json` を読むので、
+	// ホームの直下を出すと、見ていないファイルを名乗ることになる。
+	claudeConfig, cfgErr := claudedir.ConfigFile(opts.Config.Claude.ConfigDir, homeDir)
+	if cfgErr != nil {
+		claudeConfig = filepath.Join(homeDir, ClaudeConfigFileName)
+	}
+	logger.Info("リポジトリの信頼はこのファイルで判定します", "claude_config", claudeConfig)
 
 	return &Manager{
 		cfg:             opts.Config,

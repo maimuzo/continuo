@@ -13,24 +13,24 @@ import (
 
 // sampleGates は、着手できずに止まっているものの写しを2件返す。
 //
-// 戻り値: 理由の違う2件（人間が付けた担当と、担当者が2人以上）。
+// 戻り値: 担当continuo の値が continuo の選択肢ではない2件（issue #369）。
 func sampleGates() []orchestrator.GateView {
 	return []orchestrator.GateView{
 		{
 			Identifier: "octocat/hello-world#42",
-			Title:      "担当者が付いたままの issue",
+			Title:      "人間が足した選択肢を選んだ issue",
 			URL:        "https://github.com/octocat/hello-world/issues/42",
-			Reason:     orchestrator.GateReasonHumanAssigned,
-			Assignees:  []string{"octocat-human"},
+			Reason:     orchestrator.GateReasonForeignOption,
+			Values:     []string{"octocat-human"},
 			Since:      testTime.Add(-40 * time.Minute),
 			Noticed:    true,
 		},
 		{
 			Identifier: "octocat/hello-world#43",
-			Title:      "担当者が2人いる issue",
+			Title:      "別の選択肢を選んだ issue",
 			URL:        "https://github.com/octocat/hello-world/issues/43",
-			Reason:     orchestrator.GateReasonManyAssignees,
-			Assignees:  []string{"octocat-human", "octocat-human-2"},
+			Reason:     orchestrator.GateReasonForeignOption,
+			Values:     []string{"レビュー待ち"},
 			Since:      testTime.Add(-10 * time.Minute),
 		},
 	}
@@ -41,8 +41,8 @@ func sampleGates() []orchestrator.GateView {
 //
 // **これがこの変更の成果物そのものである。**いままで手がかりはログの1行だけだった。
 //
-// 与える情報: 理由の違う2件の写し。
-// 成功条件: 200 が返り、識別子・題名・理由・担当者・直し方が本文に含まれること。
+// 与える情報: 担当continuo の値が continuo の選択肢ではない2件の写し。
+// 成功条件: 200 が返り、識別子・題名・理由・担当continuo の値・直し方が本文に含まれること。
 func TestIndex_着手できずに止まっているものを出せる(t *testing.T) {
 	s, _ := newTestServerWithGates(t, nil, sampleGates())
 	code, body := get(t, s, http.MethodGet, "/")
@@ -53,12 +53,11 @@ func TestIndex_着手できずに止まっているものを出せる(t *testing
 	for _, want := range []string{
 		"着手できずに止まっているもの",
 		"octocat/hello-world#42",
-		"担当者が付いたままの issue",
-		"担当者が付いています（octocat-human）",
-		"GitHub の画面でその担当者を外してください。",
+		"人間が足した選択肢を選んだ issue",
+		"担当continuo の値が continuo の選択肢ではありません（octocat-human）",
+		"カンバンでこの issue の担当continuo を空にするか、処理させたい continuo の選択肢を選んでください。",
 		"octocat/hello-world#43",
-		"担当者が2人以上います（octocat-human, octocat-human-2）",
-		"GitHub の画面で担当者を1人も付いていない状態にしてください。",
+		"担当continuo の値が continuo の選択肢ではありません（レビュー待ち）",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("画面に %q が出ていない", want)
@@ -98,9 +97,9 @@ func TestIndex_着手できずに止まっているものが無ければ1行だ�
 func TestIndex_止まった時刻が同じなら識別子の昇順に並べる(t *testing.T) {
 	same := testTime.Add(-5 * time.Minute)
 	gates := []orchestrator.GateView{
-		{Identifier: "octocat/hello-world#9", Reason: orchestrator.GateReasonHumanAssigned, Since: same},
-		{Identifier: "octocat/hello-world#12", Reason: orchestrator.GateReasonHumanAssigned, Since: same},
-		{Identifier: "octocat/hello-world#1", Reason: orchestrator.GateReasonHumanAssigned, Since: same},
+		{Identifier: "octocat/hello-world#9", Reason: orchestrator.GateReasonForeignOption, Since: same},
+		{Identifier: "octocat/hello-world#12", Reason: orchestrator.GateReasonForeignOption, Since: same},
+		{Identifier: "octocat/hello-world#1", Reason: orchestrator.GateReasonForeignOption, Since: same},
 	}
 	s, _ := newTestServerWithGates(t, nil, gates)
 
@@ -133,27 +132,18 @@ func TestIndex_止まった時刻が同じなら識別子の昇順に並べる(t
 // **投稿に失敗した行は `Noticed` も真である**（印は残す。設計 8-2）。
 // **それでも印を出す。**出さないと、issue に1件も無いのに「案内済み」と読める。
 //
-// 与える情報: 「書き終えた」「まだ書いていない」「設定で切ってある」
-// 「コメントが多すぎる」「切り分けられない」「投稿に失敗した」の6件。
-// 成功条件: 書き終えた1件には印が付かず、残る5件にそれぞれの印が付くこと。
+// 与える情報: 「書き終えた」「まだ書いていない」「コメントが多すぎる」「投稿に失敗した」の4件。
+// 成功条件: 書き終えた1件には印が付かず、残る3件にそれぞれの印が付くこと。
 func TestIndex_案内の状態ごとに印を変える(t *testing.T) {
 	gates := []orchestrator.GateView{
-		{Identifier: "octocat/hello-world#1", Reason: orchestrator.GateReasonHumanAssigned, Noticed: true},
-		{Identifier: "octocat/hello-world#2", Reason: orchestrator.GateReasonHumanAssigned},
+		{Identifier: "octocat/hello-world#1", Reason: orchestrator.GateReasonForeignOption, Noticed: true},
+		{Identifier: "octocat/hello-world#2", Reason: orchestrator.GateReasonForeignOption},
 		{
-			Identifier: "octocat/hello-world#3", Reason: orchestrator.GateReasonHumanAssigned,
-			NoticeSkip: orchestrator.GateNoticeOffByConfig,
-		},
-		{
-			Identifier: "octocat/hello-world#4", Reason: orchestrator.GateReasonHumanAssigned,
+			Identifier: "octocat/hello-world#4", Reason: orchestrator.GateReasonForeignOption,
 			NoticeSkip: orchestrator.GateNoticeTooManyComments,
 		},
 		{
-			Identifier: "octocat/hello-world#5", Reason: orchestrator.GateReasonManyAssigneesWithSelf,
-			NoticeSkip: orchestrator.GateNoticeUnclearOwner,
-		},
-		{
-			Identifier: "octocat/hello-world#6", Reason: orchestrator.GateReasonHumanAssigned,
+			Identifier: "octocat/hello-world#6", Reason: orchestrator.GateReasonForeignOption,
 			Noticed: true, NoticeFailed: true,
 		},
 	}
@@ -175,9 +165,7 @@ func TestIndex_案内の状態ごとに印を変える(t *testing.T) {
 	want := map[string]string{
 		"octocat/hello-world#1": "",
 		"octocat/hello-world#2": "issue へは未通知",
-		"octocat/hello-world#3": "issue へは書かない設定です",
 		"octocat/hello-world#4": "コメントが多すぎて確かめられません",
-		"octocat/hello-world#5": "別の機械の担当かどうかを切り分けられません",
 		"octocat/hello-world#6": "issue へ書けませんでした",
 	}
 	for _, g := range snap.Gated {

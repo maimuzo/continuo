@@ -132,12 +132,26 @@ type Tracker interface {
 	// 2つ目の戻り値は、ページ数の上限で古い側を読み切れなかったら true である。
 	FetchRelayComments(ctx context.Context, issueNodeID string) ([]tracker.Comment, bool, error)
 	// FetchViewer は、いま使っているトークンの持ち主を返す（設計 3-77b）。
-	// **担当者を書き足すにはノード ID が要る。**
+	// **自分のログイン名で書かれた印は、投稿者の立場を確かめずに数える**ために使う（issue #369）。
 	FetchViewer(ctx context.Context) (tracker.Assignee, error)
-	// AddAssignees は issue に担当者を書き足す（設計 3-77b）。**置き換えではない。**
-	AddAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]tracker.Assignee, error)
-	// RemoveAssignees は issue から担当者を外す（設計 3-77c）。**名指しした1人だけを外す。**
-	RemoveAssignees(ctx context.Context, issueNodeID string, assigneeIDs []string) ([]tracker.Assignee, error)
+	// LookupAssigneeField は担当continuo の欄と選択肢を読む（issue #369）。
+	//
+	// **issue の担当者（assignee）は読みも書きもしない。**担当は担当continuo の欄の値で決める。
+	LookupAssigneeField(ctx context.Context) (tracker.AssigneeFieldLookup, error)
+	// FetchAssigneeValues はカンバンの全部の item の担当continuo の値を読む（起動時の控えの作り直し）。
+	FetchAssigneeValues(ctx context.Context) (tracker.AssigneeValues, error)
+	// FetchAssigneeValuesByItemIDs は名指しした item の担当continuo の値を読む（巡回ごと・書く直前）。
+	FetchAssigneeValuesByItemIDs(ctx context.Context, itemIDs []string) ([]tracker.AssigneeItemValue, error)
+	// SetAssigneeValue は item の担当continuo の値を、その選択肢にする。
+	SetAssigneeValue(ctx context.Context, itemID, optionID string) error
+	// ClearAssigneeValue は item の担当continuo の値を空にする。
+	ClearAssigneeValue(ctx context.Context, itemID string) error
+	// ApplyAssigneeOptions は担当continuo の欄の選択肢を足す・外す（欄が無ければ作る）。
+	ApplyAssigneeOptions(ctx context.Context, change tracker.AssigneeOptionChange) (tracker.AssigneeOptionWrite, error)
+	// ConsolidateOwnAssigneeOptions は、自分の ULID の選択肢を、いまの表示名の1つにまとめる。
+	ConsolidateOwnAssigneeOptions(ctx context.Context, ulid string, keep tracker.AssigneeOptionSpec) (tracker.AssigneeConsolidation, error)
+	// CommentAuthorAssociation はコメントの投稿者の立場（author_association）を REST で読む。
+	CommentAuthorAssociation(ctx context.Context, owner, repo, commentURL string) (string, error)
 	// VerifyStatusOptions は Status の選択肢名がまだ設定と一致するかを検査し直す（設計 3-6）。
 	VerifyStatusOptions(ctx context.Context, cfg config.TrackerConfig) error
 	// StatusOptionNames はカンバン側の Status の選択肢名を全部返す（設計 3-83）。
@@ -330,7 +344,9 @@ type Orchestrator struct {
 	// stateDir は `.continuo_state/` の絶対パスである（issue #369。Options.StateDir）。
 	stateDir string
 	// inst はこの continuo の ULID・表示名・置き場所である（issue #369。nil ならテストの既定）。
-	inst           *instance.Instance
+	inst *instance.Instance
+	// assignees は担当continuo の欄について持つ状態である（issue #369。assignee.go）。
+	assignees      assigneeBook
 	continuoPath   string
 	transcriptRoot string
 	// configDirNotPassedWarned は「CLAUDE_CONFIG_DIR が pane に届いていない」を1度書いた印である（issue #369。hookinput.go）。
@@ -763,6 +779,13 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	// **巡回を始める前に、担当continuo の欄と自分の選択肢を用意する**（issue #369。assignee.go）。
+	// **用意できなければ巡回を始めずに誤りを返す。**daemon はそれを起動の失敗として返す。
+	// 担当を判定できないまま巡回すると、自分の担当の issue を他の continuo の入札に渡しうる。
+	if err := o.PrepareAssigneeField(ctx); err != nil {
+		return err
+	}
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -871,6 +894,12 @@ func (o *Orchestrator) Tick(ctx context.Context) {
 		// **取得に失敗した巡回では呼ばない。**呼ぶと記録が全件消える。
 		o.forgetGatedNotOnBoard(candidates)
 	}
+
+	// **担当の判定より先に、自分の選択肢が在るかを確かめる**（issue #369。assignee.go）。
+	// 消えていれば足し直し、控えた item のうち空になったものへ自分の値を書き戻す。
+	o.maintainOwnOption(ctx)
+	// **この巡回で使う担当continuo の値をまとめて読む**（候補と走っている run の item）。
+	o.refreshAssigneeValues(ctx, tick, o.assigneeItemIDsForTick(candidates))
 
 	o.reconcileRunning(ctx)
 	o.reconcileWorktrees(ctx)

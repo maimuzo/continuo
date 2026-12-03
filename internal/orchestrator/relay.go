@@ -632,8 +632,8 @@ func (o *Orchestrator) recordWorkerClosed(ctx context.Context, issue tracker.Iss
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closedRecordWriteTimeout)
 	defer cancel()
 	if o.judgeDirectChatAssignees(writeCtx, issue) == assigneeOther {
-		o.logger.Info("担当者が別のアカウントなので、Claude Code を閉じた記録は書きません",
-			"identifier", issue.Identifier, "担当者", strings.Join(assigneeLogins(issue), ", "))
+		o.logger.Info("担当continuo が別の continuo なので、Claude Code を閉じた記録は書きません",
+			"identifier", issue.Identifier)
 		return
 	}
 	body := config.ClosedMarker + "\n" + i18n.T(i18n.KeyOrchestratorRelayClosedRecord)

@@ -70,7 +70,7 @@ func withDirectChatStateOn(t *testing.T, ft *fakeTracker) *stubFixture {
 // 戻り値: 入れた issue。
 func adoptOwnRun(fx *stubFixture, number int) tracker.Issue {
 	issue := adoptRun(fx, number)
-	fx.Tracker.SetAssignees(issue.ID, fakeViewerLogin)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	return issue
 }
 
@@ -344,7 +344,7 @@ func TestDirectChat_段2の拒否リストにdirectChatのStatusが入ってい�
 }
 
 // assigneesInvalidMarker は、担当者が1人でないときに issue へ書くコメントにだけ出る文字列である（設計 3-83h）。
-const assigneesInvalidMarker = "担当者を1人だけにしてください"
+const assigneesInvalidMarker = "担当continuo を1つ選んでください"
 
 // commentsContaining は、issue のコメントのうち本文に substr を含むものの数を返す。
 //
@@ -391,10 +391,10 @@ func TestDirectChat_印を持つrunはログイン名が取れなくてもdirect
 
 // TestDirectChat_戻したときにholdを書く は、3-83h の「戻したときに hold を書く」を確かめる。
 //
-// 目的: 用意した run には hold が1件も無い。**書かないと、別の機械からは「人間が付けた担当者」に見え、
-// 「担当者を外してください」という案内を公開の issue へ投稿する。**
+// 目的: 用意した run には hold が1件も無い。**書かないと、別の continuo からは生きた hold が見えず、
+// 期限の判定の起点が無くなる**（3-77b）。
 // 与える情報: direct chat に入った run を、作業中の Status へ戻す。
-// 成功条件: hold の印で始まるコメントが1件あり、JSON に自分のログイン名が入り、
+// 成功条件: hold の印で始まるコメントが1件あり、JSON に自分の ULID が入り、
 // 人間向けの文が direct chat から戻したことを言っていること。
 func TestDirectChat_戻したときにholdを書く(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -415,8 +415,8 @@ func TestDirectChat_戻したときにholdを書く(t *testing.T) {
 			t.Fatalf("戻したときの hold が1件ではない: %d 件", len(holds))
 		}
 		body := holds[0].Body
-		if !strings.Contains(body, `"assignee":"`+fakeViewerLogin+`"`) {
-			t.Errorf("hold の JSON に自分のログイン名が無い（hold として数えられない）: %q", body)
+		if !strings.Contains(body, `"owner_id":"`+testSelfULID+`"`) {
+			t.Errorf("hold の JSON に自分の ULID が無い（hold として数えられない）: %q", body)
 		}
 		if !strings.Contains(body, "direct chat") {
 			t.Errorf("hold の人間向けの文が direct chat から戻したことを言っていない: %q", body)

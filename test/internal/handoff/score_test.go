@@ -17,8 +17,8 @@ import (
 	"github.com/maimuzo/continuo/internal/ratelimit"
 )
 
-// testAccount はテストで使う「この continuo が使う gh の持ち主」である（架空の名前）。
-const testAccount = "octocat-bot-c"
+// testOwnerID はテストで使う「この continuo の ULID」である（架空の値。selfID・otherID と別のもの）。
+const testOwnerID = "01J9ZK3M5N7P8Q2R4S6T0V1W30"
 
 // at はテストで使う固定の時刻を返す。
 //
@@ -75,10 +75,9 @@ func TestEvaluate_余裕値と判定スコアが式のとおりに出る(t *test
 	if bid.Score != 184 {
 		t.Errorf("判定スコアが式と違う: got %d, want 184（87 × 2 + 10）", bid.Score)
 	}
-	// **`Evaluate` は識別子を入れない**（設計 3-77-0）。枠の判定は gh の持ち主を引くより
-	// 先に走るので、この時点では持ち主が分かっていない。**埋めるのは `bidForIssue` である。**
-	if bid.Author != "" {
-		t.Errorf("枠の判定が識別子を入れている（持ち主はまだ分かっていない）: got %q", bid.Author)
+	// **`Evaluate` は持ち主を入れない**（issue #369）。**埋めるのは `bidForIssue` である。**
+	if bid.Author != "" || bid.OwnerID != "" {
+		t.Errorf("枠の判定が持ち主を入れている: got author %q owner_id %q", bid.Author, bid.OwnerID)
 	}
 	if _, offset := bid.At.Zone(); offset != 9*60*60 {
 		t.Errorf("時刻がその機械のタイムゾーンで入っていない（Z に直してはならない）: %s", bid.At.Format(time.RFC3339))
@@ -216,21 +215,26 @@ func TestWinner_同点なら最初に投稿した機械が勝つ(t *testing.T) {
 	}
 }
 
-// 目的: 投稿の時刻まで同じでも、機械ごとに違う勝者を選ばないことを確認する。
+// 目的: 投稿の時刻まで同じなら `owner_id`（ULID）の小さいほうが勝ち、機械ごとに違う勝者を選ばないことを
+// 確認する（設計 3-77d。issue #369）。
 //
 // **決め手を最後まで用意しないと、2台が同じ issue を掴む。**
+// **投稿者では決めない。**同じ GitHub アカウントを使う continuo は投稿者が同じになる。
 //
-// 与える情報: 判定スコアも投稿の時刻も同じ入札2件を、並び順を変えて2回。
-// 成功条件: どちらの並びでも同じアカウントが勝つこと。
-func TestWinner_全部同じでも同じ勝者を選ぶ(t *testing.T) {
+// 与える情報: 判定スコアも投稿の時刻も投稿者も同じで、`owner_id` だけが違う入札2件を、並び順を変えて2回。
+// 成功条件: どちらの並びでも、`owner_id` の小さいほうが勝つこと。
+func TestWinner_全部同じならowner_idの小さいほうが勝つ(t *testing.T) {
 	base := at()
-	a := handoff.Bid{Author: "alpha", Score: 190, PostedAt: base}
-	b := handoff.Bid{Author: "beta", Score: 190, PostedAt: base}
+	a := handoff.Bid{OwnerID: selfID, Author: selfLogin, Score: 190, PostedAt: base}
+	b := handoff.Bid{OwnerID: otherID, Author: selfLogin, Score: 190, PostedAt: base}
+	if !(selfID < otherID) {
+		t.Fatalf("検査の前提が崩れている（%s が %s より小さくない）", selfID, otherID)
+	}
 
 	first, _ := handoff.Winner([]handoff.Bid{a, b})
 	second, _ := handoff.Winner([]handoff.Bid{b, a})
-	if first.Author != second.Author {
-		t.Fatalf("並び順で勝者が変わった: %q と %q", first.Author, second.Author)
+	if first.OwnerID != selfID || second.OwnerID != selfID {
+		t.Fatalf("owner_id の小さいほうが勝っていない: %q と %q, want %q", first.OwnerID, second.OwnerID, selfID)
 	}
 }
 
@@ -282,44 +286,43 @@ func TestDeadline_最初の入札から数える(t *testing.T) {
 // **本文から読み直させる。**Bid の値を直に並べると、印の付け方や JSON の形が
 // 変わったことに気づけない。
 //
-// **投稿者を必ず入れる。**持ち回りで参加者を見分ける値はここである（設計 3-77-0）。
-// 入れないと `CollectBids` が1件も返さない。
+// **持ち主は `owner_id` で見分ける**（issue #369）。投稿者は全部同じログイン名にする。
+// **投稿者は必ず入れる。**入れないと `CollectBids` が1件も返さない。
 //
-// account: 入札したアカウントのログイン名。
+// ownerID: 入札した continuo の ULID。
 // score: 判定スコア。
 // postedAt: GitHub がそのコメントに付けた作成時刻。
 // 戻り値: 入札のコメント。
-func bidComment(account string, score int, postedAt time.Time) handoff.CommentView {
+func bidComment(ownerID string, score int, postedAt time.Time) handoff.CommentView {
 	return handoff.CommentView{
-		Author:    account,
-		Body:      handoff.FormatBid(handoff.Bid{Author: account, Score: score, At: postedAt}, 3*time.Minute),
+		Author:    selfLogin,
+		Body:      handoff.FormatBid(handoff.Bid{OwnerID: ownerID, Score: score, At: postedAt}, 3*time.Minute),
 		CreatedAt: postedAt,
 	}
 }
 
 // releasedComment は released のコメントを1件組み立てる。
 //
-// from: 担当を外されたアカウントのログイン名。
+// **書いたのは3台目の continuo とする。**
+//
+// from: 担当を外された continuo の ULID。
 // postedAt: 作成時刻。
 // 戻り値: released のコメント。
 func releasedComment(from string, postedAt time.Time) handoff.CommentView {
-	return handoff.CommentView{
-		Body:      handoff.FormatReleased(handoff.Released{From: from, At: postedAt}),
-		CreatedAt: postedAt,
-	}
+	return releasedCommentBy(thirdID, from, postedAt)
 }
 
-// accountsOf は入札の一覧からアカウントの名前を並べる。
+// accountsOf は入札の一覧から持ち主の ULID を並べる。
 //
 // bids: 並べる入札。
-// 戻り値: アカウントの名前をカンマでつないだもの（読めない失敗表示にしないため）。
+// 戻り値: ULID をカンマでつないだもの（読めない失敗表示にしないため）。
 func accountsOf(bids []handoff.Bid) string {
 	out := ""
 	for i, b := range bids {
 		if i > 0 {
 			out += ", "
 		}
-		out += b.Author
+		out += b.OwnerID
 	}
 	return "[" + out + "]"
 }
@@ -339,12 +342,12 @@ func TestRoundBids_古い入札が残っていても次の回が始まる(t *tes
 	base := at()
 	window := 3 * time.Minute
 	comments := []handoff.CommentView{
-		bidComment(otherLogin, 300, base),
-		bidComment(testAccount, 190, base.Add(10*time.Minute)),
+		bidComment(otherID, 300, base),
+		bidComment(testOwnerID, 190, base.Add(10*time.Minute)),
 	}
 
 	got := handoff.RoundBids(comments, base.Add(10*time.Minute), window)
-	if len(got) != 1 || got[0].Author != testAccount {
+	if len(got) != 1 || got[0].OwnerID != testOwnerID {
 		t.Fatalf("いまの回の入札だけが返っていない: %s", accountsOf(got))
 	}
 	deadline, ok := handoff.Deadline(got, window)
@@ -355,7 +358,7 @@ func TestRoundBids_古い入札が残っていても次の回が始まる(t *tes
 
 	// **次の巡回。**ここで空が返ると、呼び出し側は入札をもう1件書いてしまう。
 	next := handoff.RoundBids(comments, base.Add(10*time.Minute+30*time.Second), window)
-	if len(next) != 1 || next[0].Author != testAccount {
+	if len(next) != 1 || next[0].OwnerID != testOwnerID {
 		t.Errorf("次の巡回でいまの回の入札を落としている: %s", accountsOf(next))
 	}
 }
@@ -370,7 +373,7 @@ func TestRoundBids_古い入札が残っていても次の回が始まる(t *tes
 func TestRoundBids_終わった回の入札は数えない(t *testing.T) {
 	base := at()
 	window := 3 * time.Minute
-	comments := []handoff.CommentView{bidComment(otherLogin, 300, base)}
+	comments := []handoff.CommentView{bidComment(otherID, 300, base)}
 
 	// 締め切り（base+3分）からさらに3分。**回は終わっている。**
 	if got := handoff.RoundBids(comments, base.Add(6*time.Minute+time.Second), window); len(got) != 0 {
@@ -397,13 +400,13 @@ func TestRoundBids_終わった回が積まれていても数え直す(t *testin
 	base := at()
 	window := 3 * time.Minute
 	comments := []handoff.CommentView{
-		bidComment(otherLogin, 300, base),
-		bidComment(selfLogin, 280, base.Add(10*time.Minute)),
-		bidComment(testAccount, 190, base.Add(20*time.Minute)),
+		bidComment(otherID, 300, base),
+		bidComment(selfID, 280, base.Add(10*time.Minute)),
+		bidComment(testOwnerID, 190, base.Add(20*time.Minute)),
 	}
 
 	got := handoff.RoundBids(comments, base.Add(20*time.Minute), window)
-	if len(got) != 1 || got[0].Author != testAccount {
+	if len(got) != 1 || got[0].OwnerID != testOwnerID {
 		t.Fatalf("いまの回の入札だけが返っていない: %s", accountsOf(got))
 	}
 }
@@ -418,15 +421,15 @@ func TestRoundBids_終わった回が積まれていても数え直す(t *testin
 func TestRoundBids_holdより前の入札は前の回のもの(t *testing.T) {
 	base := at()
 	comments := []handoff.CommentView{
-		bidComment(otherLogin, 300, base),
-		holdComment(otherLogin, base.Add(3*time.Minute)),
-		bidComment(testAccount, 190, base.Add(19*time.Hour)),
+		bidComment(otherID, 300, base),
+		holdComment(otherID, base.Add(3*time.Minute)),
+		bidComment(testOwnerID, 190, base.Add(19*time.Hour)),
 	}
 	now := base.Add(19 * time.Hour)
 
 	for _, window := range []time.Duration{3 * time.Minute, 0} {
 		got := handoff.RoundBids(comments, now, window)
-		if len(got) != 1 || got[0].Author != testAccount {
+		if len(got) != 1 || got[0].OwnerID != testOwnerID {
 			t.Errorf("hold より前の入札を数えている（締め切り %s）: %s", window, accountsOf(got))
 		}
 	}
@@ -444,14 +447,14 @@ func TestRoundBids_releasedと同じ時刻の入札は残す(t *testing.T) {
 	base := at()
 	now := base.Add(19 * time.Hour)
 	comments := []handoff.CommentView{
-		bidComment(otherLogin, 300, base),
-		holdComment(otherLogin, base.Add(3*time.Minute)),
-		releasedComment(otherLogin, now),
-		bidComment(testAccount, 190, now),
+		bidComment(otherID, 300, base),
+		holdComment(otherID, base.Add(3*time.Minute)),
+		releasedComment(otherID, now),
+		bidComment(testOwnerID, 190, now),
 	}
 
 	got := handoff.RoundBids(comments, now, 3*time.Minute)
-	if len(got) != 1 || got[0].Author != testAccount {
+	if len(got) != 1 || got[0].OwnerID != testOwnerID {
 		t.Fatalf("released と同じ時刻の入札を落としている: %s", accountsOf(got))
 	}
 }
@@ -463,9 +466,9 @@ func TestRoundBids_releasedと同じ時刻の入札は残す(t *testing.T) {
 func TestRoundStart_いちばん新しいholdかreleasedを採る(t *testing.T) {
 	base := at()
 	comments := []handoff.CommentView{
-		bidComment(otherLogin, 300, base),
-		holdComment(otherLogin, base.Add(3*time.Minute)),
-		releasedComment(otherLogin, base.Add(19*time.Hour)),
+		bidComment(otherID, 300, base),
+		holdComment(otherID, base.Add(3*time.Minute)),
+		releasedComment(otherID, base.Add(19*time.Hour)),
 	}
 
 	got, ok := handoff.RoundStart(comments)
@@ -477,7 +480,7 @@ func TestRoundStart_いちばん新しいholdかreleasedを採る(t *testing.T) 
 			got.Format(time.RFC3339), base.Add(19*time.Hour).Format(time.RFC3339))
 	}
 
-	if _, ok := handoff.RoundStart([]handoff.CommentView{bidComment(testAccount, 190, base)}); ok {
+	if _, ok := handoff.RoundStart([]handoff.CommentView{bidComment(testOwnerID, 190, base)}); ok {
 		t.Error("入札だけの issue で回の区切りが返った（入札は回を閉じない）")
 	}
 }

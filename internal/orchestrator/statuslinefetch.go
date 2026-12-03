@@ -69,6 +69,10 @@ const (
 	fetchNoLine
 	// fetchCanceled は止めるときの取り消しを表す（WARN を出さない）。
 	fetchCanceled
+	// fetchCloneBusy は、選んだ clone で別の continuo（か同じ continuo の着手・片付け）が workspace を
+	// 開け閉めしているので、この回は workspace を作らずに見送ったことを表す（issue #369）。
+	// **WARN を出さない。**同じ機械で2つの continuo が動けばふつうに起き、次の回にやり直す。
+	fetchCloneBusy
 )
 
 // maybeStartStatuslineFetch は、巡回の最後に statusline取得を開く条件を見て、満たせば
@@ -295,6 +299,8 @@ func statuslineFetchResultName(result statuslineFetchResult) string {
 		return "no_line"
 	case fetchCanceled:
 		return "canceled"
+	case fetchCloneBusy:
+		return "clone_busy"
 	default:
 		return "unknown"
 	}
@@ -338,6 +344,10 @@ func (o *Orchestrator) statuslineAttempt(
 		}
 		if ctx.Err() != nil {
 			return fetchCanceled, "", false
+		}
+		if errors.Is(err, workspace.ErrStatuslineCloneBusy) {
+			// **clone のロックを取れなかった。**workspace は作っていない（閉じ残しも無い）。
+			return fetchCloneBusy, err.Error(), false
 		}
 		return fetchMidwayError, err.Error(), false
 	}
@@ -488,6 +498,11 @@ func (o *Orchestrator) closeStatuslineFetchWorkspace(
 func (o *Orchestrator) reportStatuslineFetch(result statuslineFetchResult, detail string, startup time.Duration) {
 	switch result {
 	case fetchValueArrived, fetchCanceled:
+	case fetchCloneBusy:
+		// **WARN にしない**（issue #369）。同じ clone を別の continuo か自分の着手が使っているだけで、
+		// 次の回にやり直す。取得止めの判定にも入らない（haiku に話しかけていない）。
+		o.logger.Info("statusline取得を見送ります（この clone で別の continuo か着手・片付けが workspace を開け閉めしています。次の回にやり直します）",
+			"error", detail)
 	case fetchBlocked:
 		o.logger.Warn("statusline取得ができません（確認の画面で止まった: 選んだ clone を Claude Code が信頼済みと見なしていません。" +
 			"~/.claude.json の記録と Claude Code の版を確かめてください）")

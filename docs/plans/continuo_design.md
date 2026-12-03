@@ -13675,14 +13675,14 @@ tracker:
       max: 50                               # 1回の取得で何件ずつ取るか。GitHub は一度に100件までしか返さない。
                                             # 打ち切りの件数ではない。続きがある限り取り直して、コメントは全部読む
       order: oldest_first                   # 読む順番。古いコメントから読む
-    handoff:                                # 同じカンバンを複数の機械で見張るときの取り決め。担当は issue の担当者で持つ
+    handoff:                                # 同じカンバンを複数の continuo で見張るときの取り決め。担当はカンバンの「担当continuo」の欄で持つ
       bid_window_ms: 180000                 # 入札を締め切るまでの待ち時間。180000 なら3分。
                                             # 数えはじめるのは、その issue へ最初の入札が入った時刻である。
                                             # 下の polling.interval_ms より十分長く取ること
-      idle_timeout_ms: 64800000             # 担当者の最後の進捗報告からこれだけ経つと担当を外して入札をやり直す。
+      idle_timeout_ms: 64800000             # 担当の最後の進捗報告（無ければ hold の時刻）からこれだけ経つと、担当continuo の欄を空にして入札をやり直す。
                                             # 64800000 なら18時間。終業時に機械を落とした人が翌朝に再開できる長さ。
                                             # 数えるのは <!-- continuo:progress --> が付いたコメントだけである。
-                                            # hold のコメントが1件も無い担当は、人間が付けたものなので外さない
+                                            # hold が1件も無いときと、担当continuo の値が最新の hold の持ち主と違うときは外さない
       progress_interval_ms: 3600000         # エージェントに進捗報告を書かせる間隔（5-3n）。3600000 なら1時間。
                                             # この値は continuo が測るのではなく、送る文面へ分に直して埋める。
                                             # 上の idle_timeout_ms より短くすること
@@ -13749,9 +13749,9 @@ tracker:
   direct_chat_state: "Direct Chat"          # 人間が pane に入って直接エージェントと話すあいだだけ置く Status。
                                             # ここへ動かすと continuo は指示を送らず、応答の1行も読まず、
                                             # Status も動かさず、pane を閉じず worktree も消さない。
-                                            # 動かす前に、issue の担当者を、pane を開きたい PC の continuo の
-                                            # gh のアカウント1人だけにすること。0人か2人以上だと failure_state へ動かして知らせる。
-                                            # 途中で担当者を別の1人に替えると、この PC の continuo は pane を閉じて手を離す。
+                                            # 動かす前に、担当continuo の欄で、pane を開きたい PC の continuo を選ぶこと。
+                                            # 空のまま巡回2回が過ぎると failure_state へ動かして知らせる。
+                                            # 途中で担当continuo を別の continuo に替えると、この continuo は pane を閉じて手を離す。
                                             # pane がまだ無ければ、ここで1つ用意する
                                             # （continuo がその issue をまだ抱えていないときだけ。
                                             #   やり直し待ちの issue も「抱えている」に入る）。

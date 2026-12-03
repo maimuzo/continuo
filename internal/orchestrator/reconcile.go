@@ -230,15 +230,15 @@ func (o *Orchestrator) updateDirectChatMode(ctx context.Context, rs *runState, i
 	o.mu.Unlock()
 
 	if config.IsDirectChatState(o.cfg.Tracker, issue.State) {
-		// 段1: 担当者を 3-83h の判定の表で判定する。**毎巡回当てる。入るときだけにしない。**
+		// 段1: 担当continuo の値を 3-83h の判定の表で判定する。**毎巡回当てる。入るときだけにしない。**
 		switch o.judgeDirectChatAssignees(ctx, issue) {
-		case assigneeInvalidCount:
+		case assigneeEmptyRepeated:
 			// **印を持っていれば、あわせて direct chat の印も立てる**（書けるまでの巡回で turn を送らないため）。
 			// 書いたあと、次の巡回で `failure_state` の既存の出口（3-83g）が pane を閉じる。
 			o.enterDirectChat(rs, issue)
 			o.writeDirectChatAssigneeFailureAsync(ctx, issue)
-		case assigneeLoginUnknown, assigneeSelf:
-			// **判定できないあいだは turn を送らない側へ倒す**（順2）。
+		case assigneeUnreadable, assigneeSelf, assigneeEmptyFirst:
+			// **判定できないあいだ・空の1回目は turn を送らない側へ倒す**（順2・順3）。
 			o.enterDirectChat(rs, issue)
 		case assigneeOther:
 			if preparing {

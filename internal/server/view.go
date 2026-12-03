@@ -76,8 +76,8 @@ type Gated struct {
 	ReasonText string `json:"reason_text"`
 	// Remedy は直し方の1行である（資源から引いた文言）。
 	Remedy string `json:"remedy"`
-	// Assignees は担当者のログイン名を `, ` で繋いだものである。
-	Assignees string `json:"assignees"`
+	// AssigneeValue は担当continuo の値（選択肢の名前）を `, ` で繋いだものである（issue #369）。
+	AssigneeValue string `json:"assignee_value"`
 	// Since は最初にこの理由で止めた時刻である。
 	Since time.Time `json:"since"`
 	// SinceAgo は Since からの経過を人間向けに書いたものである。
@@ -155,17 +155,9 @@ var quotaKindKeys = map[string]i18n.Key{
 // **キーを文字列から組み立てない。**組み立てると internal/i18n の `allKeys` に載らない
 // キーが生まれ、日英の突き合わせの検査を素通りする。**表なら、キーは全部ここに書いてある。**
 var gateReasonKeys = map[orchestrator.GateReason]struct{ Reason, Remedy i18n.Key }{
-	orchestrator.GateReasonHumanAssigned: {
-		Reason: i18n.KeyDashboardGateReasonHumanAssigned,
-		Remedy: i18n.KeyDashboardGateRemedyHumanAssigned,
-	},
-	orchestrator.GateReasonManyAssignees: {
-		Reason: i18n.KeyDashboardGateReasonManyAssignees,
-		Remedy: i18n.KeyDashboardGateRemedyManyAssignees,
-	},
-	orchestrator.GateReasonManyAssigneesWithSelf: {
-		Reason: i18n.KeyDashboardGateReasonManyAssigneesWithSelf,
-		Remedy: i18n.KeyDashboardGateRemedyManyAssigneesWithSelf,
+	orchestrator.GateReasonForeignOption: {
+		Reason: i18n.KeyDashboardGateReasonForeignOption,
+		Remedy: i18n.KeyDashboardGateRemedyForeignOption,
 	},
 }
 
@@ -399,27 +391,27 @@ func humanizeUntil(d time.Duration) string {
 // now: いまの時刻（経過の計算に使う）。
 // 戻り値: 表示用の1行。
 func newGated(v orchestrator.GateView, now time.Time) Gated {
-	assignees := strings.Join(v.Assignees, ", ")
+	value := strings.Join(v.Values, ", ")
 	reasonText := string(v.Reason)
 	remedy := ""
 	if keys, ok := gateReasonKeys[v.Reason]; ok {
-		reasonText = i18n.T(keys.Reason, assignees)
+		reasonText = i18n.T(keys.Reason, value)
 		remedy = i18n.T(keys.Remedy)
 	}
 	return Gated{
-		Identifier:   v.Identifier,
-		Title:        v.Title,
-		URL:          v.URL,
-		Reason:       string(v.Reason),
-		ReasonText:   reasonText,
-		Remedy:       remedy,
-		Assignees:    assignees,
-		Since:        v.Since,
-		SinceAgo:     humanizeSince(v.Since, now),
-		Noticed:      v.Noticed,
-		NoticeSkip:   string(v.NoticeSkip),
-		NoticeFailed: v.NoticeFailed,
-		NoticeBadge:  gateNoticeBadge(v),
+		Identifier:    v.Identifier,
+		Title:         v.Title,
+		URL:           v.URL,
+		Reason:        string(v.Reason),
+		ReasonText:    reasonText,
+		Remedy:        remedy,
+		AssigneeValue: value,
+		Since:         v.Since,
+		SinceAgo:      humanizeSince(v.Since, now),
+		Noticed:       v.Noticed,
+		NoticeSkip:    string(v.NoticeSkip),
+		NoticeFailed:  v.NoticeFailed,
+		NoticeBadge:   gateNoticeBadge(v),
 	}
 }
 
@@ -441,12 +433,8 @@ func gateNoticeBadge(v orchestrator.GateView) string {
 	switch v.NoticeSkip {
 	case "":
 		return i18n.T(i18n.KeyDashboardBadgeNotNoticed)
-	case orchestrator.GateNoticeOffByConfig:
-		return i18n.T(i18n.KeyDashboardBadgeNoticeOff)
 	case orchestrator.GateNoticeTooManyComments:
 		return i18n.T(i18n.KeyDashboardBadgeNoticeCapped)
-	case orchestrator.GateNoticeUnclearOwner:
-		return i18n.T(i18n.KeyDashboardBadgeNoticeUnclearOwner)
 	case orchestrator.GateNoticeNoBody:
 		return i18n.T(i18n.KeyDashboardBadgeNoticeNoBody)
 	default:

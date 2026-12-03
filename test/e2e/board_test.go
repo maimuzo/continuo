@@ -141,6 +141,26 @@ func (b *ghBoard) findIssueByItemID(itemID string) *ghIssue {
 	return nil
 }
 
+// commentURL は、コメントの URL を本物と同じ形
+// （`https://github.com/<owner>/<repo>/issues/<番号>#issuecomment-<数>`）で組み立てる（issue #369）。
+//
+// **continuo は印を書いた人の立場を REST で確かめるとき、この URL から数を取り出す**
+// （`tracker.CommentIDFromURL`）。形が違うと立場を読めず、その issue の担当を判定しない。
+// 数はノード ID `IC_<数>` の数で、テスト用GraphQL mock の REST の応答（`handleREST`）と揃える。
+//
+// nodeID: コメントの付いた issue のノード ID。
+// commentID: コメントのノード ID（`IC_<数>`）。
+// 戻り値: コメントの URL。issue を引けなければ issue の部分を省いた形にする。
+func (b *ghBoard) commentURL(nodeID, commentID string) string {
+	num := strings.TrimPrefix(commentID, "IC_")
+	for _, is := range b.Issues {
+		if is.NodeID == nodeID {
+			return fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%s", is.Repo, is.Number, num)
+		}
+	}
+	return "https://github.com/comment/" + commentID
+}
+
 // onBoard はカンバンに載っている issue を、載せた順に返す。
 func (b *ghBoard) onBoard() []*ghIssue {
 	var out []*ghIssue
@@ -660,7 +680,7 @@ func commentsPayload(b *ghBoard, vars map[string]any) map[string]any {
 	for i := len(list) - 1; i >= 0; i-- {
 		nodes = append(nodes, map[string]any{
 			"id":        list[i].ID,
-			"url":       "https://github.com/comment/" + list[i].ID,
+			"url":       b.commentURL(nodeID, list[i].ID),
 			"body":      list[i].Body,
 			"createdAt": list[i].CreatedAt,
 			"author":    map[string]any{"login": list[i].Author, "id": "U_" + list[i].Author},
@@ -689,7 +709,7 @@ func relayCommentsPayload(b *ghBoard, vars map[string]any) map[string]any {
 		}
 		nodes = append(nodes, map[string]any{
 			"id":                list[i].ID,
-			"url":               "https://github.com/comment/" + list[i].ID,
+			"url":               b.commentURL(nodeID, list[i].ID),
 			"body":              list[i].Body,
 			"createdAt":         list[i].CreatedAt,
 			"author":            map[string]any{"login": list[i].Author, "id": "U_" + list[i].Author},

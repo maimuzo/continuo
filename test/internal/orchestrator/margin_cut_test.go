@@ -62,10 +62,10 @@ func isRunning(fx *stubFixture, identifier string) bool {
 //
 // **人間の決定は「担当になっているが一度blockedなどになっている状態で、余裕%が0%以下なら、
 // In Progressステータスなどに遷移しても新たにrunを開始せず即座にblockedに遷移する」である**（2026-10-05）。
-// **担当者は残す。**理由のコメントに、切った期間とリセットの時刻を書く。
+// **担当continuoは残す。**理由のコメントに、切った期間とリセットの時刻を書く。
 //
-// 与える情報: 5時間の期間が 93%（マージン 10）を返す usage API。この機械が担当者の `Ready` の issue が1件。
-// 成功条件: run が始まらず、Status が `Blocked` になり、担当者がこの機械のままで、理由のコメントが1件あること。
+// 与える情報: 5時間の期間が 93%（マージン 10）を返す usage API。担当continuo がこの continuo の `Ready` の issue が1件。
+// 成功条件: run が始まらず、Status が `Blocked` になり、担当continuo がこの continuo のままで、理由のコメントが1件あること。
 func TestMarginCut_着手の前に5時間の期間を切っていればBlockedへ戻す(t *testing.T) {
 	resets := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
 	fx, _ := marginFixture(t, []map[string]any{
@@ -74,6 +74,7 @@ func TestMarginCut_着手の前に5時間の期間を切っていればBlocked�
 	}, nil)
 	issue := assignedIssue(301, "Ready", testGHLogin)
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 
@@ -83,8 +84,8 @@ func TestMarginCut_着手の前に5時間の期間を切っていればBlocked�
 	if got := fx.Tracker.StateOf(issue.ID); got != "Blocked" {
 		t.Errorf("Status = %q（Blocked を期待）:\n%s", got, fx.Logs.String())
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
-		t.Errorf("担当者を残していません: %v", got)
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
+		t.Errorf("担当continuoを残していません: %v", got)
 	}
 	found := false
 	for _, c := range fx.Tracker.HandoffCommentsOf("I_node301") {
@@ -102,7 +103,7 @@ func TestMarginCut_着手の前に5時間の期間を切っていればBlocked�
 // ことを確かめる（issue #262。人間の「まだAIが動くならpushと引き継ぎコメントを書いてから担当を剥がす」）。
 //
 // 与える情報: 1週間の期間が 93% でリセットが3日先（待つ上限は既定300分）。5時間の期間は 20%。
-// 成功条件: run が始まり、担当者がまだ外れていないこと（外すのは最初の turn の切り上げのあと）。
+// 成功条件: run が始まり、担当continuo がまだ空になっていないこと（外すのは最初の turn の切り上げのあと）。
 func TestMarginCut_着手の前に上限を超えていても動けるなら着手する(t *testing.T) {
 	fx, _ := marginFixture(t, []map[string]any{
 		{"kind": "session", "percent": 20, "resets_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
@@ -110,13 +111,14 @@ func TestMarginCut_着手の前に上限を超えていても動けるなら着�
 	}, nil)
 	issue := assignedIssue(302, "Ready", testGHLogin)
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 
 	if !isRunning(fx, issue.Identifier) {
 		t.Fatalf("Claude Code が動けるのに着手していません:\n%s", fx.Logs.String())
 	}
-	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testGHLogin {
+	if got := assigneeLoginsOf(fx, issue.ID); len(got) != 1 || got[0] != testSelfOption {
 		t.Errorf("切り上げの前に担当を外しています: %v", got)
 	}
 }
@@ -127,7 +129,7 @@ func TestMarginCut_着手の前に上限を超えていても動けるなら着�
 // **人間の「レートリミットに達していたらもう何もできないので途中までのものは諦める」（2026-10-05）。**
 //
 // 与える情報: 1週間の期間が 100% でリセットが3日先。
-// 成功条件: run が始まらず、担当者が外れ、released の本文に `weekly_wait_limit_not_started` が載ること。
+// 成功条件: run が始まらず、担当continuo が空になり、released の本文に `weekly_wait_limit_not_started` が載ること。
 func TestMarginCut_着手の前に上限を超えて動けなければrunを始めずに担当を外す(t *testing.T) {
 	fx, _ := marginFixture(t, []map[string]any{
 		{"kind": "session", "percent": 20, "resets_at": time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), "severity": "normal"},
@@ -135,6 +137,7 @@ func TestMarginCut_着手の前に上限を超えて動けなければrunを始�
 	}, nil)
 	issue := assignedIssue(303, "Ready", testGHLogin)
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 
@@ -188,7 +191,7 @@ func TestMarginCut_巡回のたびにmargin_statusを書く(t *testing.T) {
 // 与える情報: 着手のときは 5時間の期間が 50%。1回目の turn のあいだに 93%（マージン 10）へ上がる。
 // 1回目と2回目の応答は、どちらも `CONTINUO-STATUS: working`。2回目の turn で、エージェントの引き継ぎのコメントが書かれる。
 // 成功条件: 2回目に送った文面が切り上げの指示で、「続けてください」を含まず、run が終わって Status が `Blocked` になり、
-// 担当者がこの機械のままであること。
+// 担当continuo がこの continuo のままであること。
 func TestMarginCut_走っている最中に切ったら切り上げさせてBlockedへ戻す(t *testing.T) {
 	var percent atomic.Int32
 	percent.Store(50)
@@ -270,8 +273,8 @@ func TestMarginCut_走っている最中に切ったら切り上げさせてBloc
 	if got := fx.Tracker.StateOf("PVTI_item188"); got != "Blocked" {
 		t.Errorf("Status = %q（Blocked を期待）:\n%s", got, fx.Logs.String())
 	}
-	if got := assigneeLoginsOfFixture(fx, "PVTI_item188"); len(got) != 1 || got[0] != testGHLogin {
-		t.Errorf("担当者を残していません: %v", got)
+	if got := assigneeLoginsOfFixture(fx, "PVTI_item188"); len(got) != 1 || got[0] != testSelfOption {
+		t.Errorf("担当continuoを残していません: %v", got)
 	}
 }
 
@@ -282,7 +285,7 @@ func TestMarginCut_走っている最中に切ったら切り上げさせてBloc
 // 書かせる**（切り上げの turn）。担当を外すのは今の巡回の手放しで、印の立った run は3つの待ちを飛ばす。
 //
 // 与える情報: 着手のときは1週間の期間が 50%。1回目の turn のあいだに 93% へ上がる（リセットは3日先。待つ上限は既定300分）。
-// 成功条件: 2回目に送った文面が切り上げの指示で、3回目の turn が送られず、巡回を回すうちに担当者が外れ、
+// 成功条件: 2回目に送った文面が切り上げの指示で、3回目の turn が送られず、巡回を回すうちに担当continuo が空になり、
 // released の本文が自分から手放した側のものであること。
 func TestMarginCut_1週間の期間で上限を超えたら切り上げてから巡回が担当を外す(t *testing.T) {
 	var percent atomic.Int32
@@ -319,6 +322,7 @@ func TestMarginCut_1週間の期間で上限を超えたら切り上げてから
 	})
 	issue := assignedIssue(189, "Ready", testGHLogin)
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 	transcriptDir := t.TempDir()
 	first := writeTranscript(t, transcriptDir, "first.jsonl", []any{
@@ -382,7 +386,7 @@ func TestMarginCut_1週間の期間で上限を超えたら切り上げてから
 	if len(texts) > 2 {
 		t.Errorf("「行き先を待つ」run に指示を送っている（%d 回）:\n%s", len(texts), texts[2])
 	}
-	// **担当を外してから released を書く**（`removeOwnAssignee`）ので、担当者が外れた直後はまだ無いことがある。
+	// **担当を外してから released を書く**（`releaseOwnValue`）ので、担当continuo が空になった直後はまだ無いことがある。
 	waitFor(t, 10*time.Second, "released のコメントが書かれる", func() bool {
 		return releasedBodyOfFixture(fx, issue) != ""
 	})
@@ -392,23 +396,19 @@ func TestMarginCut_1週間の期間で上限を超えたら切り上げてから
 	}
 }
 
-// assigneeLoginsOfFixture は、本物に近い組み立て（fixture）で、issue の担当者のログイン名を返す。
+// assigneeLoginsOfFixture は、本物に近い組み立て（fixture）で、issue の担当continuo の値を返す（issue #369）。
+// 値が空なら空の一覧、値があればその1件を返す。
 func assigneeLoginsOfFixture(fx *fixture, id string) []string {
-	issue, ok := fx.Tracker.IssueByID(id)
-	if !ok {
-		return nil
+	if v := fx.Tracker.AssigneeValueName(id); v != "" {
+		return []string{v}
 	}
-	out := make([]string, 0, len(issue.Assignees))
-	for _, a := range issue.Assignees {
-		out = append(out, a.Login)
-	}
-	return out
+	return nil
 }
 
 // 目的: 最初の turn でマージンを切っていたら、指示書と人間のコメントの節のいちばん後ろに、作業を始めずに
 // 切り上げるよう添えることを確かめる（issue #262。設計 3-27a の場面 2 の2つ目の枝）。
 //
-// 与える情報: この機械が担当者の `Ready` の issue。1週間の期間が 93% でリセットが3日先（待つ上限を超える）。
+// 与える情報: 担当continuo がこの continuo の `Ready` の issue。1週間の期間が 93% でリセットが3日先（待つ上限を超える）。
 // 5時間の期間は 20%（Claude Code は動ける）。
 // 成功条件: エージェントが読むもの（最初のプロンプト・システムプロンプト・スキル）が
 // 「レートリミットのマージンを切ったら、切り上げる」の節を含み、1回目に送った文面がいちばん最後に切り上げの文を持つこと。
@@ -429,6 +429,7 @@ func TestMarginCut_最初のturnで切っていたら指示書の最後に切り
 	fx.AllowLog("rate_limit.refresh_interval_ms が polling.interval_ms 以下")
 	prompts := recordPrompts(fx)
 	fx.Tracker.AddIssue(assignedIssue(190, "Ready", testGHLogin))
+	fx.Tracker.SetAssigneeValueByName("PVTI_item190", testSelfOption)
 
 	fx.Orc.Tick(context.Background())
 	waitFor(t, 10*time.Second, "1回目の turn が送られる", func() bool { return len(prompts()) > 0 })
@@ -561,6 +562,7 @@ func awaitScenario(t *testing.T, number int) (*fixture, func() []string, func(in
 	// 止まったと見なさないので、担当を外さない（`noteQuotaProbe`）。
 	issue := assignedIssue(number, "Ready", testGHLogin)
 	fx.Tracker.AddIssue(issue)
+	fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 	node := fmt.Sprintf("I_node%d", number)
 	transcriptDir := t.TempDir()
 	first := writeTranscript(t, transcriptDir, "first.jsonl", []any{
@@ -615,7 +617,7 @@ func awaitScenario(t *testing.T, number int) (*fixture, func() []string, func(in
 //
 // 与える情報: 印が立ったあと、1週間の期間が別の期間に替わって使用率が 50% へ戻る（アカウントを替えたなど。
 // **同じ期間の中では、保管値は使用率を下げない**ので、リセットの時刻も変える）。
-// 成功条件: 3回目の turn が送られ、それが「続けてください」であること。担当者は外れていないこと。
+// 成功条件: 3回目の turn が送られ、それが「続けてください」であること。担当continuo は空になっていないこと。
 func TestMarginCut_行き先を待つrunはマージンが戻ったら作業へ戻す(t *testing.T) {
 	fx, texts, setPercent, setReset := awaitScenario(t, 193)
 	setReset(100 * time.Hour)
@@ -635,7 +637,7 @@ func TestMarginCut_行き先を待つrunはマージンが戻ったら作業へ�
 		t.Errorf("マージンが戻ったのに、作業へ戻す指示になっていません:\n%s", got)
 	}
 	if got := assigneeLoginsOfFixture(fx, "PVTI_item193"); len(got) != 1 {
-		t.Errorf("担当者を外しています: %v", got)
+		t.Errorf("担当continuo を空にしています: %v", got)
 	}
 }
 
@@ -643,7 +645,7 @@ func TestMarginCut_行き先を待つrunはマージンが戻ったら作業へ�
 // Status を戻すことを確かめる（issue #262。設計 3-27a の巡回の側の段2）。
 //
 // 与える情報: 印が立ったあと、1週間の期間のリセットが2時間後になる（待つ上限は既定300分）。
-// 成功条件: Status が `Blocked` になり、担当者がこの機械のままで、3回目の turn が送られないこと。
+// 成功条件: Status が `Blocked` になり、担当continuo がこの continuo のままで、3回目の turn が送られないこと。
 func TestMarginCut_行き先を待つrunは行き先がBlockedに変わったらStatusを戻す(t *testing.T) {
 	fx, texts, _, setReset := awaitScenario(t, 194)
 	setReset(2 * time.Hour)
@@ -651,8 +653,8 @@ func TestMarginCut_行き先を待つrunは行き先がBlockedに変わったら
 		fx.Orc.Tick(context.Background())
 		return fx.Tracker.StateOf("PVTI_item194") == "Blocked"
 	})
-	if got := assigneeLoginsOfFixture(fx, "PVTI_item194"); len(got) != 1 || got[0] != testGHLogin {
-		t.Errorf("担当者を残していません: %v", got)
+	if got := assigneeLoginsOfFixture(fx, "PVTI_item194"); len(got) != 1 || got[0] != testSelfOption {
+		t.Errorf("担当continuoを残していません: %v", got)
 	}
 	if got := texts(); len(got) > 2 {
 		t.Errorf("Blocked へ戻す run に指示を送っています（%d 回）:\n%s", len(got), got[2])
@@ -701,7 +703,7 @@ func TestMarginCut_margin_statusは残り日数の値で書く(t *testing.T) {
 // **足さないと、人間は戻せる日数ぶん issue を止めたままにする。足しすぎると、早く戻した issue が `Blocked` へ跳ね返される。**
 //
 // 与える情報: 待つ上限を 0（上限なし）にし、1週間全体の枠が 96%（リセットまで50時間 = 残り3日。その日の値は weekly_margin_percent の 10）。
-// この機械が担当者の `Ready` の issue が1件。表は2通り（{1: 0} は1日目に 0 へ下がる。{1: 20} は下がる日が無い）。
+// 担当continuo がこの continuo の `Ready` の issue が1件。表は2通り（{1: 0} は1日目に 0 へ下がる。{1: 20} は下がる日が無い）。
 // 成功条件: どちらも `Blocked` へ戻り、{1: 0} のときだけ理由のコメントにその1文があること。
 func TestMarginCut_表でマージンが下がる日があるときだけ早く戻せる旨を書く(t *testing.T) {
 	const note = "から余裕が戻ります。その時刻のあとに戻せば"
@@ -730,6 +732,7 @@ func TestMarginCut_表でマージンが下がる日があるときだけ早く�
 			})
 			issue := assignedIssue(331, "Ready", testGHLogin)
 			fx.Tracker.AddIssue(issue)
+			fx.Tracker.SetAssigneeValueByName(issue.ID, testSelfOption)
 
 			fx.Orc.Tick(context.Background())
 

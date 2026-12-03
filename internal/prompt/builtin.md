@@ -67,6 +67,9 @@ issue と pull request のコメント・本文と、チャットの応答で説
 | `<issue の識別子>` | {{.issue.identifier}} |
 | `<進捗の間隔（分）>` | {{.progress_interval_minutes}} |
 | `<マージンのファイル>` | {{if .margin_status_path}}{{.margin_status_path}}{{else}}無い（「reporting-progress」の「レートリミットのマージンを切ったら、切り上げる」は当たりません）{{end}} |
+| `<自分の continuo の ULID>` | {{.continuo_ulid}} |
+| `<カンバンの持ち主>` | {{.board_owner}} |
+| `<カンバンの番号>` | {{.board_number}} |
 | `<リンクされた branch>` | {{if .push_branch}}{{.push_branch}}{{else}}無い（この issue には branch がリンクされていません）{{end}} |
 | plugin のディレクトリ | CONTINUO_PLUGIN_DIR |
 
