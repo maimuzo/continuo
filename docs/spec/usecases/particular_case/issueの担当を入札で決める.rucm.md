@@ -15,7 +15,8 @@
 - `docs/plans/continuo_design.md#3-77j`（入札を見送った理由を、既定のログの水準で1行出す）
 - `internal/ratelimit/ratelimit.go` の `Snapshot`、`Snapshot.AnySelected`、`Snapshot.SelectedKinds`
 - `internal/orchestrator/quota.go` の `quotaForBid`、`quotaFreshLocked`、`quotaRefreshInterval`、`OnAPISnapshot`
-- `internal/orchestrator/handoff.go` の `handoffGate`、`evaluateBidWith`、`releaseExpiredAssignee`、`assigneeIDOf`、`bidForIssue`、`postBid`、`undoHandoffAcquire`、`releaseOwnAssignee`、`removeOwnAssignee`、`takeHandoffFetch`、`viewerIdentity`
+- `internal/orchestrator/handoff.go` の `handoffGate`、`evaluateBidWith`、`clearExpiredValue`、`bidForIssue`、`postBid`、`undoHandoffAcquire`、`takeHandoffFetch`、`viewerIdentity`
+- `internal/orchestrator/assignee.go` の `isOwnValue`、`releaseOwnValue`
 - `internal/orchestrator/gate.go` の `noteGate`、`postGateNotice`、`gateNoticedIn`
 - `internal/handoff/assess.go` の `Assess`、`LatestHoldFor`、`RoundStart`、`HasBidBy`
 - `internal/handoff/handoff.go` の `Evaluate`、`WeeklyPercent`、`Short`、`ShortWeekly`、`ThresholdPercent`、`RoundBids`、`Deadline`、`BidsBefore`、`Winner`
@@ -425,8 +426,8 @@ released（期限の切れた担当の欄を空にしたとき1件だけ。`他�
 <!-- continuo:released -->
 {"owner_id":"01JG4A9R5X6P7Q8S9T0V1W2K7M","owner":"01JG4A9R5X6P7Q8S9T0V1W2K7M","from":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00"}
 
-**この issue の担当は外れました。次の担当は入札で決め直します。**
-**01JF3Z8Q4W5N6P7R8S9T0V1X2Y の continuo で走っていた作業は、この branch へ push しないでください。**
+**この issue の担当continuo は空になりました。次の担当は入札で決め直します。**
+**01JF3Z8Q4W5N6P7R8S9T0V1X2Y で走っていた作業は、この branch へ push しないでください。**
 ```
 
 **入札と hold で足す文に `}` を入れてはならない。**読み取りは最初の `{` と**最後の `}`** の間を

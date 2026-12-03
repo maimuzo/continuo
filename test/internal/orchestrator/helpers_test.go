@@ -884,6 +884,10 @@ type fakeTracker struct {
 	valueOnPostMarker string
 	valueOnPostItem   string
 	valueOnPostName   string
+	// afterPostMarker・afterPostFn は、本文がその印で始まるコメントを書いた直後に、錠を放してから1回だけ
+	// afterPostFn を呼ぶ仕掛けである（SetAfterPost。呼ぶ側が orchestrator を呼び返せるように錠の外で呼ぶ）。
+	afterPostMarker string
+	afterPostFn     func()
 	// updateGate は UpdateStatus を待たせる関門である（nil なら待たせない。HoldUpdate が仕掛ける）。
 	updateGate chan struct{}
 	// updateEntered は UpdateStatus が関門に着いたことをテストへ知らせるチャネルである。
@@ -1597,6 +1601,13 @@ func (ft *fakeTracker) FetchComments(_ context.Context, issueNodeID string, _ co
 
 // PostComment は continuo 自身のコメントを足す。
 func (ft *fakeTracker) PostComment(_ context.Context, issueNodeID, body, selfMarker string) (*tracker.Comment, error) {
+	// **錠を放したあとに呼ぶ**（defer は後入れ先出し。この defer は ft.mu.Unlock のあとに走る）。
+	var after func()
+	defer func() {
+		if after != nil {
+			after()
+		}
+	}()
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 	ft.record("PostComment")
@@ -1627,7 +1638,18 @@ func (ft *fakeTracker) PostComment(_ context.Context, issueNodeID, body, selfMar
 		ft.setValueLocked(ft.valueOnPostItem, ft.valueOnPostName)
 		ft.valueOnPostMarker = ""
 	}
+	if ft.afterPostMarker != "" && strings.HasPrefix(body, ft.afterPostMarker) {
+		after = ft.afterPostFn
+		ft.afterPostMarker, ft.afterPostFn = "", nil
+	}
 	return &c, nil
+}
+
+// SetAfterPost は、本文が marker で始まるコメントを書けた直後に、錠を放してから1回だけ fn を呼ぶ。
+func (ft *fakeTracker) SetAfterPost(marker string, fn func()) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.afterPostMarker, ft.afterPostFn = marker, fn
 }
 
 // FetchAllComments は issue のコメントを1件残らず返す（設計 3-77a）。
@@ -2020,6 +2042,9 @@ func (fx *fixture) unexpectedLogLines() []string {
 type fixtureOptions struct {
 	// Mutate は設定を書き換える関数である。nil なら既定のまま。
 	Mutate func(cfg *config.Config)
+	// TrackBranches は、workspace の Manager に branch の控え（branches.json）を持たせるかである
+	// （issue #369 実装レビュー3周目）。偽なら控えを持たない（接頭辞だけで決める）。
+	TrackBranches bool
 	// RateLimit は usage API の読み取りである（issue #284）。nil なら usage API を読まない。
 	RateLimit *ratelimit.Reader
 	// Untrusted を真にすると、リポジトリを信頼登録しない
@@ -2191,6 +2216,7 @@ func newFixture(t *testing.T, opts fixtureOptions) *fixture {
 		},
 		SettingsRoot: settingsRoot,
 		RemoveAll:    opts.RemoveAll,
+		BranchesPath: branchesPathFor(t, opts.TrackBranches),
 	})
 	if err != nil {
 		t.Fatalf("workspace.New に失敗した: %v", err)
@@ -2670,4 +2696,13 @@ func tempRoot(t *testing.T) string {
 		t.Fatalf("一時ディレクトリの根を解決できません: %v", err)
 	}
 	return resolved
+}
+
+// branchesPathFor は、branch の控えを持たせるときだけ、検査ごとの branches.json のパスを返す（持たせないなら空文字）。
+func branchesPathFor(t *testing.T, track bool) string {
+	t.Helper()
+	if !track {
+		return ""
+	}
+	return filepath.Join(t.TempDir(), "branches.json")
 }

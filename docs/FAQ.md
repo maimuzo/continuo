@@ -1565,7 +1565,7 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 <!-- continuo:released -->
 {"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","from":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00","reason":"weekly_wait_limit"}
 
-**この issue の担当は外れました。次の担当は入札で決め直します。**
+**この issue の担当continuo は空になりました。次の担当は入札で決め直します。**
 **worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**workspace_hooks.after_run は実行済みです。**その中身が `git push` を含むなら、この branch を次に取る機械は remote の続きから始められます。**含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。
 ```
 
@@ -1588,7 +1588,7 @@ workspace_hooks.after_run を設定している機械では、この attempt で
 
 | 何 | どうなるか |
 | --- | --- |
-| **worktree** | **残ります。**消しません |
+| **worktree** | **手放したときは残ります。**消しません。**あとで担当continuo の欄が別の continuo の選択肢になると、この機械の continuo が次の巡回で扱います。**remote に載っていて手元に変更が無ければ片付け、push していない変更が残っていれば worktree を残して、そのことと `continuo abandon` の案内を issue に書きます |
 | **カンバンの Status** | **動きません。**`In Progress` のままです |
 | **herdr の pane** | **閉じます** |
 | **`workspace_hooks.after_run`** | **担当を外す前に走ります。**ここに `git push` を書いている人は、手放す前に push されます。**ただし下の表に当たると、1回も走りません** |

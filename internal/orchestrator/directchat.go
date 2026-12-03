@@ -987,7 +987,7 @@ func (o *Orchestrator) postDirectChatHold(ctx context.Context, issue tracker.Iss
 		return
 	}
 	// **入札の hold と同じ道で書く**（postHoldWith）。書けたら released.json の控えを消す。
-	if err := o.postHoldWith(ctx, issue, nodeID, handoff.FormatDirectChatHold); err != nil {
+	if _, err := o.postHoldWith(ctx, issue, nodeID, handoff.FormatDirectChatHold); err != nil {
 		o.logger.Warn("direct chat から戻したことを hold に書けませんでした（run は続けます）",
 			"identifier", issue.Identifier, "error", err)
 	}

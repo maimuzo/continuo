@@ -141,7 +141,11 @@ func runCheckAssignee(t *testing.T, shell string, c caCase, args ...string) stri
 	}
 	nodes := []any{
 		// 別のカンバンの item。**番号か持ち主が違うものは読まない。**
+		// 番号が違うもの（持ち主は同じ）と、番号が同じで持ち主が違うものを、本物より前に置く。
+		// どちらの絞りが抜けても、先頭の囮の値（自分の ULID）を読んで「担当は自分です」が出る。
 		map[string]any{"project": map[string]any{"number": 3, "owner": map[string]string{"login": "octocat"}},
+			"fieldValueByName": map[string]string{"name": caMyULID}},
+		map[string]any{"project": map[string]any{"number": 10, "owner": map[string]string{"login": "hubot"}},
 			"fieldValueByName": map[string]string{"name": caMyULID}},
 	}
 	if c.onBoard {
@@ -218,6 +222,8 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 	notCrockford := "worker2_" + caOtherULID[:25] + "I"
 	lower := "worker2_" + strings.ToLower(caOtherULID)
 	bareUnderscore := "_" + caOtherULID
+	// 頭が `_` だけで、末尾が自分の ULID の名前。末尾の一致で比べると自分と認めてしまう（本体は認めない）。
+	myBareUnderscore := "_" + caMyULID
 
 	const (
 		self       = "担当は自分です。進めます"
@@ -282,6 +288,7 @@ func TestCheckAssignee_担当continuoの欄とholdで出す1行が決まる(t *t
 		{"末尾が Crockford の base32 に無い文字を含む", caCase{value: &notCrockford, onBoard: true}, notOptionOf(notCrockford)},
 		{"末尾の ULID が小文字", caCase{value: &lower, onBoard: true}, notOptionOf(lower)},
 		{"頭が _ だけ", caCase{value: &bareUnderscore, onBoard: true}, notOptionOf(bareUnderscore)},
+		{"頭が _ だけで末尾が自分の ULID", caCase{value: &myBareUnderscore, onBoard: true}, notOptionOf(myBareUnderscore)},
 		{"立場の無い第三者の新しい hold は数えない", caCase{value: &other, onBoard: true, comments: []caComment{
 			caHold(caMyULID, caMe, "OWNER"),
 			caHold(caOtherULID, "mallory", "NONE"),

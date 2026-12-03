@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/maimuzo/continuo/internal/config"
+	"github.com/maimuzo/continuo/internal/handoff"
 	"github.com/maimuzo/continuo/internal/ratelimit"
 	"github.com/maimuzo/continuo/internal/tracker"
 )
@@ -313,8 +314,10 @@ func (o *Orchestrator) ReleaseOwnValueForTest(ctx context.Context, issue tracker
 }
 
 // ReleaseStrayHoldForTest は releaseStrayHold を呼ぶ（着手を取りやめた issue に残った自分の hold を終わらせる道）。
-func (o *Orchestrator) ReleaseStrayHoldForTest(ctx context.Context, issue tracker.Issue) {
-	o.releaseStrayHold(ctx, issue)
+//
+// heldHere: この着手の関門が書いたことにする hold（ゼロ値なら「書いていない」）。
+func (o *Orchestrator) ReleaseStrayHoldForTest(ctx context.Context, issue tracker.Issue, heldHere handoff.Hold) {
+	o.releaseStrayHold(ctx, issue, heldHere)
 }
 
 // ReleasePendingForTest は、その item が released の書き直し待ちかを返す。
@@ -324,7 +327,7 @@ func (o *Orchestrator) ReleasePendingForTest(itemID string) bool {
 
 // NoteReleasedWrittenForTest は、その item へ released を書いた控え（handOverWorktree が書くもの）を置く。
 func (o *Orchestrator) NoteReleasedWrittenForTest(itemID string) {
-	o.noteReleasedWritten(itemID, "")
+	o.noteReleasedWritten(itemID, "", releasedKindHandedOver)
 }
 
 // ReleasedWrittenForTest は、その item へ released を書いた控えがあるかを返す（書き直し待ちは数えない）。

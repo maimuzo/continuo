@@ -59,6 +59,11 @@ type handoffDecision struct {
 	// 空にし戻さないと、着手しなかった issue に自分の値と hold だけが残り、
 	// **ほかの continuo は「期限内の担当」と読んで idle_timeout のあいだ触らない。**
 	acquired bool
+	// heldHere は、**この巡回の関門が着手の前に書いた hold** である（NeedHold。書いていなければゼロ値）。
+	//
+	// **着手を取りやめるときに、取り下げてよい hold をこれで決める**（releaseStrayHold。issue #369 実装レビュー3周目）。
+	// 以前から生きている自分の hold を取り下げると、worktree の扱いを書く handOverWorktree の released を止めてしまう。
+	heldHere handoff.Hold
 	// stop は、この巡回でこれ以上候補を見ないかである（コメントを読む予算を使い切った）。
 	stop bool
 }
@@ -135,12 +140,22 @@ func (o *Orchestrator) handoffGate(
 	// **コメントの取得は issue 1件につき1本以上の GraphQL である。**候補が多いカンバンで
 	// 全件に掛けると、巡回1回のリクエストが候補の数だけ増える（設計 3-31）。
 	if set && owner == "" {
-		o.logger.Warn("担当continuo の値が continuo の選択肢ではないので触りません。"+
-			"着手させるには、GitHub の画面で担当continuo を空にするか、処理させたい continuo の選択肢を選んでください",
-			"identifier", issue.Identifier, "担当continuo", describeValue(value))
+		reason := GateReasonForeignOption
+		if value.FromOtherField {
+			// **同じ名前の別の欄の値しか読めなかった。**担当continuo を空にしても解消しない（使う欄はもう空かもしれない）
+			// ので、「continuo の選択肢ではない値」の案内を出さず、欄が2つあることを案内する（issue #369 実装レビュー3周目）。
+			reason = GateReasonDuplicateField
+			o.logger.Warn("担当continuo という名前の欄が2つあり、continuo は作られたのがいちばん古い欄を使っています。"+
+				"この issue の値はもう1つの欄にしか入っていないので触りません。もう1つの欄を消すか名前を変えてください",
+				"identifier", issue.Identifier)
+		} else {
+			o.logger.Warn("担当continuo の値が continuo の選択肢ではないので触りません。"+
+				"着手させるには、GitHub の画面で担当continuo を空にするか、処理させたい continuo の選択肢を選んでください",
+				"identifier", issue.Identifier, "担当continuo", describeValue(value))
+		}
 		noted = true
-		if o.noteGate(issue, GateReasonForeignOption, []string{describeValue(value)}) {
-			o.postForeignOptionNotice(ctx, issue, nodeID)
+		if o.noteGate(issue, reason, []string{describeValue(value)}) {
+			o.postForeignOptionNotice(ctx, issue, nodeID, reason)
 		}
 		return handoffDecision{}
 	}
@@ -197,11 +212,13 @@ func (o *Orchestrator) handoffGate(
 		}
 		if assessment.NeedHold {
 			// **新しい担当として着手する。**hold を書いてから着手する（3-77c の「新しい担当」）。
-			if err := o.postHold(ctx, issue, nodeID); err != nil {
+			held, err := o.postHold(ctx, issue, nodeID)
+			if err != nil {
 				o.logger.Warn("hold のコメントを書けないので、この巡回では着手しません（次の巡回でやり直します）",
 					"identifier", issue.Identifier, "error", err)
 				return handoffDecision{}
 			}
+			d.heldHere = held
 		}
 		return d
 	case handoff.ActionWaitPrevious:
@@ -403,8 +420,9 @@ func (o *Orchestrator) bidForIssue(
 
 	// **書く直前に読み直す。**締め切りを待つあいだに、人間か別の continuo が値を入れていることがある。
 	// 入れられた値を上書きすると、人間が選んだ担当や、別の continuo の担当を奪う。
-	// 値が空か自分の選択肢のときだけ書く。それ以外なら書かずに見送り、残った自分の hold があれば終わらせる
-	// （releaseStrayHold。新しい担当が別の continuo のときだけ released を書く）。
+	// 値が空か自分の選択肢のときだけ書く。それ以外なら書かずに見送る。
+	// **この道ではまだ hold を書いていない**（hold は値を書いたあと）ので、取り下げる hold も無い
+	// （releaseStrayHold は呼ばない。issue #369 実装レビュー3周目）。
 	current, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
 		o.logger.Warn("入札に勝ちましたが、書く直前に担当continuo の値を読み直せないので書きません（次の巡回でやり直します）",
@@ -414,7 +432,6 @@ func (o *Orchestrator) bidForIssue(
 	if !current.Empty() && !o.isOwnValue(current) {
 		o.logger.Info("入札に勝ちましたが、書く直前に読み直すと担当continuo に別の値が入っているので、書かずに見送ります",
 			"identifier", issue.Identifier, "いまの値", describeValue(current))
-		o.releaseStrayHold(ctx, issue)
 		return handoffDecision{}
 	}
 	if err := o.setOwnAssigneeValue(ctx, issue); err != nil {
@@ -426,7 +443,7 @@ func (o *Orchestrator) bidForIssue(
 		"identifier", issue.Identifier, "担当continuo", o.selfDisplayName(),
 		"判定スコア", winner.Score, "届いた入札", len(bids))
 
-	if err := o.postHold(ctx, issue, nodeID); err != nil {
+	if _, err := o.postBidHold(ctx, issue, nodeID); err != nil {
 		// **hold を書けないまま着手させてはならない**（設計 3-77g）。
 		//
 		// 値はあるが hold が無い状態は、**期限を数える起点が無い**ので、この continuo が落ちても
@@ -441,14 +458,21 @@ func (o *Orchestrator) bidForIssue(
 	return handoffDecision{proceed: true, acquired: true}
 }
 
-// postHold は、この continuo の hold のコメントを1件書く（設計 3-77b）。
+// postHold は、この continuo の hold のコメントを1件書く（設計 3-77b）。**入札を経ない hold に使う**
+// （新しい担当として着手する関門の NeedHold・欄が自分へ戻ったときの書き直し）。
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 対象の issue。
 // nodeID: 下敷きの GitHub issue のノード ID。
-// 戻り値: 書けなかった理由。
-func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID string) error {
+// 戻り値の1つ目: 書いた hold（書けなければゼロ値）。
+// 戻り値の2つ目: 書けなかった理由。
+func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID string) (handoff.Hold, error) {
 	return o.postHoldWith(ctx, issue, nodeID, handoff.FormatHold)
+}
+
+// postBidHold は、入札に勝ったときの hold のコメントを1件書く（本文に入札で決まったことを足す。issue #369 実装レビュー3周目）。
+func (o *Orchestrator) postBidHold(ctx context.Context, issue tracker.Issue, nodeID string) (handoff.Hold, error) {
+	return o.postHoldWith(ctx, issue, nodeID, handoff.FormatBidHold)
 }
 
 // postHoldWith は、自分の hold のコメントを1件書く。**hold を書く道は全部ここを通す**
@@ -457,21 +481,23 @@ func (o *Orchestrator) postHold(ctx context.Context, issue tracker.Issue, nodeID
 // **書けたら released.json の控えを消す**（issue #369）。消さないと、次にまた担当が移ったときに
 // released を書き直さず、書き直し待ちの released が新しい hold を手放す知らせとして後から書かれる。
 //
-// format: 本文の組み立て方（handoff.FormatHold か handoff.FormatDirectChatHold）。
+// format: 本文の組み立て方（handoff.FormatHold・handoff.FormatBidHold・handoff.FormatDirectChatHold）。
+// 戻り値の1つ目: 書いた hold（書けなければゼロ値）。
+// 戻り値の2つ目: 書けなかった理由。
 func (o *Orchestrator) postHoldWith(
 	ctx context.Context, issue tracker.Issue, nodeID string, format func(handoff.Hold) string,
-) error {
-	body := format(handoff.Hold{
+) (handoff.Hold, error) {
+	h := handoff.Hold{
 		OwnerID: o.selfID(),
 		Owner:   o.selfDisplayName(),
 		Branch:  o.branchNameFor(issue),
 		At:      o.now(),
-	})
-	if err := o.postOwnMarkedComment(ctx, nodeID, body); err != nil {
-		return err
+	}
+	if err := o.postOwnMarkedComment(ctx, nodeID, format(h)); err != nil {
+		return handoff.Hold{}, err
 	}
 	o.clearReleasedWritten(issue.ID)
-	return nil
+	return h, nil
 }
 
 // undoHandoffAcquire は、この巡回で書いた担当continuo の値を空にし戻す（設計 3-77g）。
@@ -766,7 +792,8 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 	// **issue がカンバンから見えなくなった run は、ここで永久に確かめられない。**
 	// **毎巡回で herdr と `gh` を叩き、`Warn` を1行出し続けることになる。**
 	// **見えなくなった run は `reconcileRunning` が止める。**そちらへ任せる。
-	mine, known, newAccount := o.mayReleaseOwnWork(checkCtx, rs)
+	verdict, newAccount := o.mayReleaseOwnWork(checkCtx, rs)
+	known := verdict != releaseVerdictUnknown && verdict != releaseVerdictNotContinuo
 	if known {
 		// **確かめられたので、この文言の札を下ろす**（issue #173）。
 		// **下ろさないと、attempt の序盤の1回の失敗が、その attempt のあいだ
@@ -774,7 +801,7 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		rs.clearQuotaReleaseUnknownWarned()
 	}
 	switch {
-	case !known:
+	case verdict == releaseVerdictUnknown:
 		// **分からないなら手放さない。**次の巡回でやり直す。
 		// **`verifyHandoff` と向きを変える。**あちらは「走っている run を止めてよいか」なので、
 		// **分からないときは止めない側へ倒す。**こちらは「push してよいか」なので、
@@ -801,7 +828,20 @@ func (o *Orchestrator) releaseBecauseQuotaWaitClaimed(ctx context.Context, rs *r
 		}
 		rs.endTerminal()
 		return false
-	case !mine:
+	case verdict == releaseVerdictNotContinuo:
+		// **値が continuo の選択肢ではない（人間が画面で足した選択肢・同じ名前の別の欄の値）。**
+		// 誰へ移ったのかを言えないので、手放さず、止めもしない（verifyHandoff の「continuo の選択肢ではない値」と同じ側。
+		// issue #369 実装レビュー3周目）。止めて「別の continuo の選択肢になっています」と書くと事実と違う。
+		// 次の巡回でやり直す。**run ごとに1回だけ出す**（上の「確かめられない」と同じ札）。
+		if rs.noteQuotaReleaseUnknown() {
+			o.logger.Warn("枠の上限で担当を手放そうとしましたが、担当continuo の値が continuo の選択肢ではないので見送ります"+
+				"（手放しも止めもしません。次の巡回でやり直します。この行は run ごとに1回だけ出します）。"+
+				"担当continuo を空にするか、この continuo の選択肢へ戻してください",
+				"identifier", issue.Identifier)
+		}
+		rs.endTerminal()
+		return false
+	case verdict == releaseVerdictLost:
 		// **`after_run` を走らせず、カンバンへも書かず、担当continuo の欄にも触らない**（3-77c）。
 		// **終わらせる最中の標識は確保したまま渡す。**いったん戻すと、その隙に別の goroutine が掴む。
 		o.stopHandoffLostClaimed(keepCtx, rs, newAccount)
@@ -1285,40 +1325,59 @@ func (o *Orchestrator) emptyValueStateOf(ctx context.Context, issue tracker.Issu
 //	値が自分の選択肢                         手放してよい
 //	値が空 ＋ 自分の hold が外れていない       手放してよい（emptyValueTakenFromSelf。verifyHandoff と同じ判定）
 //	値が空 ＋ 自分の hold が外れている         手放さない（別の continuo が担当を取った。欄はその continuo が書き戻す前の窓）
-//	それ以外                                 手放さない（担当は移っている）
+//	値が他の continuo の選択肢               手放さない（担当は移っている）
+//	値が continuo の選択肢ではない           手放さず、止めもしない（verifyHandoff の case set と同じ側。誰へ移ったかを言えない）
 //	値・コメント・立場を読めない             分からない
 //
 // ctx: 呼び出しに適用するコンテキスト。
 // rs: 対象の run。
-// 戻り値の1つ目: 手放してよいなら true。
-// 戻り値の2つ目: 答えを出せたなら true。**偽なら「手放してよい」ではなく「分からない」である。**
-// 戻り値の3つ目: 担当が移っていたときの、いまの担当continuo の値。
-func (o *Orchestrator) mayReleaseOwnWork(ctx context.Context, rs *runState) (bool, bool, string) {
+// 戻り値の1つ目: 判定。**releaseVerdictUnknown は「手放してよい」ではなく「分からない」である。**
+// 戻り値の2つ目: 担当が移っていたとき（releaseVerdictLost）の、いまの担当continuo の値。
+func (o *Orchestrator) mayReleaseOwnWork(ctx context.Context, rs *runState) (releaseVerdict, string) {
 	issue := rs.issue()
 	if issueNodeID(issue) == "" {
 		// **draft issue には担当continuo を書けない。**判定できないものを判定したことにしない。
-		return false, false, ""
+		return releaseVerdictUnknown, ""
 	}
 	// **写しを使わず読み直す。**古い値で push 先を決めない。
 	value, ok := o.freshAssigneeValue(ctx, issue.ID)
 	if !ok {
-		return false, false, ""
+		return releaseVerdictUnknown, ""
 	}
 	if o.isOwnValue(value) {
-		return true, true, ""
+		return releaseVerdictMine, ""
 	}
-	if value.Empty() {
+	set, owner := valueOwner(value)
+	if !set {
 		taken, known := o.emptyValueTakenFromSelf(ctx, issue)
 		if !known {
-			return false, false, ""
+			return releaseVerdictUnknown, ""
 		}
 		if taken {
-			return false, true, describeValue(value)
+			return releaseVerdictLost, describeValue(value)
 		}
-		return true, true, ""
+		return releaseVerdictMine, ""
 	}
-	return false, true, describeValue(value)
+	if owner == "" {
+		// **continuo の選択肢ではない値（FromOtherField を含む）。**
+		return releaseVerdictNotContinuo, ""
+	}
+	return releaseVerdictLost, describeValue(value)
 }
+
+// releaseVerdict は mayReleaseOwnWork の判定である（issue #369 実装レビュー3周目で、真偽2つから分けた）。
+type releaseVerdict int
+
+const (
+	// releaseVerdictUnknown は、値・コメント・立場を読めず、分からないことを表す（手放さない）。
+	releaseVerdictUnknown releaseVerdict = iota
+	// releaseVerdictMine は、まだ自分の担当なので手放してよいことを表す。
+	releaseVerdictMine
+	// releaseVerdictLost は、担当が他の continuo へ移った（か取られた）ことを表す（手を離す道へ入る）。
+	releaseVerdictLost
+	// releaseVerdictNotContinuo は、値が continuo の選択肢ではないことを表す（手放さず、止めもしない）。
+	releaseVerdictNotContinuo
+)
 
 // logReleasedRecord は、この continuo の担当が外された記録が issue にあればログへ残す
 // （RUCM「issueを1件処理する」の代替フロー「担当が移った」の、released のコメントの中身を記録に残す段）。
@@ -1477,8 +1536,8 @@ func (o *Orchestrator) ownIssueBlockedReason(usable *ratelimit.Snapshot) string 
 		describeMarginPeriods(periods), o.daysTableReturnNote(periods))
 }
 
-// postForeignOptionNotice は、担当continuo の値が continuo の選択肢でないことの案内を、まだ書いていなければ1回だけ書く
-// （設計 7 / 7-1）。
+// postForeignOptionNotice は、担当continuo の値が continuo の選択肢でないこと（か、同じ名前の欄が2つあること）の案内を、
+// まだ書いていなければ1回だけ書く（設計 7 / 7-1）。
 //
 // **書く前に issue のコメントを読み、前の起動で書いた案内を探す。**メモリの印は再起動で消えるので、
 // 探さないと再起動のたびに同じ案内が増える（消す手段が無い）。
@@ -1487,7 +1546,8 @@ func (o *Orchestrator) ownIssueBlockedReason(usable *ratelimit.Snapshot) string 
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 案内を書く issue。
 // nodeID: 下敷きの GitHub issue のノード ID。
-func (o *Orchestrator) postForeignOptionNotice(ctx context.Context, issue tracker.Issue, nodeID string) {
+// reason: 案内の理由（GateReasonForeignOption か GateReasonDuplicateField）。
+func (o *Orchestrator) postForeignOptionNotice(ctx context.Context, issue tracker.Issue, nodeID string, reason GateReason) {
 	if !o.takeHandoffFetch() {
 		// 枠が尽きた。案内は次の巡回で書く（書き終えるまで `noteGate` は真を返し続ける）。
 		return
@@ -1506,16 +1566,16 @@ func (o *Orchestrator) postForeignOptionNotice(ctx context.Context, issue tracke
 			"identifier", issue.Identifier)
 		return
 	}
-	at, found := gateNoticedIn(comments, viewer.Login, GateReasonForeignOption)
+	at, found := gateNoticedIn(comments, viewer.Login, reason)
 	switch {
 	case found:
 		// **前の起動で書いてある。**印だけ立てて、二度と書かない。**`found` を先に見る。**
-		o.markGateNoticed(issue.ID, GateReasonForeignOption, at)
+		o.markGateNoticed(issue.ID, reason, at)
 	case truncated:
 		o.logger.Warn("コメントが多すぎて、前に案内を書いたかどうかを確かめられないので書きません",
 			"identifier", issue.Identifier)
-		o.markGateNoticeSkipped(issue.ID, GateReasonForeignOption, GateNoticeTooManyComments)
+		o.markGateNoticeSkipped(issue.ID, reason, GateNoticeTooManyComments)
 	default:
-		o.postGateNotice(ctx, issue, nodeID, GateReasonForeignOption)
+		o.postGateNotice(ctx, issue, nodeID, reason)
 	}
 }

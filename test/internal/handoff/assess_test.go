@@ -750,28 +750,42 @@ func TestFormatHold_人間が読む行を足してもJSONが壊れない(t *test
 
 // 目的: hold のコメントが、担当の決まり方と次に始まることを人間に伝えることを確認する（設計 3-77b）。
 //
-// 与える情報: hold 1件（branch の名前あり）。
-// 成功条件: どの continuo が担当になったか（表示名）・なぜその continuo か・どの branch で始まるかが
-// 本文に出ていること。
+// **入札の説明は、入札に勝ったときの hold（FormatBidHold）にだけ出す**（issue #369 実装レビュー3周目）。
+// 人間が担当continuo を選んだ issue に着手するときの hold（FormatHold）は入札をしていないので、
+// 「入札した continuo のうち…」と書くと事実と違う。
+//
+// 与える情報: 同じ hold 1件（branch の名前あり）を、FormatBidHold と FormatHold の両方で組み立てる。
+// 成功条件: 両方に、どの continuo が担当になったか（表示名）・どの branch で始まるかが出ていること。
+// なぜその continuo か（入札の説明）は FormatBidHold にだけ出て、FormatHold には出ないこと。
+// 両方とも ParseHold で同じ hold として読み戻せること。
 func TestFormatHold_担当の決まり方が人間に読める(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
 
-	body := handoff.FormatHold(handoff.Hold{
+	hold := handoff.Hold{
 		OwnerID: selfID,
 		Owner:   "octocat-mac",
 		Branch:  "continuo/octocat/hello-world/188",
 		At:      at(),
-	})
-
-	if !strings.Contains(body, "担当は octocat-mac に決まりました") {
-		t.Errorf("どの continuo が担当になったかが人間に読める形で書かれていない:\n%s", body)
 	}
-	if !strings.Contains(body, "余裕がいちばん大きい") {
-		t.Errorf("なぜそのアカウントが選ばれたのかが書かれていない:\n%s", body)
-	}
-	if !strings.Contains(body, "branch continuo/octocat/hello-world/188 で作業を始めます") {
-		t.Errorf("これから何が始まるかが書かれていない:\n%s", body)
+	for name, body := range map[string]string{"入札": handoff.FormatBidHold(hold), "入札なし": handoff.FormatHold(hold)} {
+		if !strings.Contains(body, "担当は octocat-mac に決まりました") {
+			t.Errorf("[%s] どの continuo が担当になったかが人間に読める形で書かれていない:\n%s", name, body)
+		}
+		if !strings.Contains(body, "branch continuo/octocat/hello-world/188 で作業を始めます") {
+			t.Errorf("[%s] これから何が始まるかが書かれていない:\n%s", name, body)
+		}
+		got, ok := handoff.ParseHold(body)
+		if !ok || got.OwnerID != selfID {
+			t.Errorf("[%s] hold として読み戻せない:\n%s", name, body)
+		}
+		bidText := strings.Contains(body, "入札した continuo のうち")
+		if name == "入札" && !bidText {
+			t.Errorf("入札に勝った hold に、なぜその continuo が選ばれたのかが書かれていない:\n%s", body)
+		}
+		if name == "入札なし" && bidText {
+			t.Errorf("入札を経ない hold に、入札の説明が書かれている:\n%s", body)
+		}
 	}
 }
 

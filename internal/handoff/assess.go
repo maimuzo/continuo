@@ -660,9 +660,13 @@ func FormatReleased(r Released) string {
 	case ReleaseReasonHandedOver, ReleaseReasonHandedOverDirectChat:
 		// **担当continuo は空ではなく、別の continuo に移っている**（issue #369）。1行目から変える。
 		// **欄が空のまま別の continuo の hold が新しいときは、そう書く**（「別の continuo の選択肢」とは書かない）。
+		// **値が continuo の選択肢でないとき（direct chat の手を離す経路）も、そう書く**（issue #369 実装レビュー3周目）。
 		head := i18n.T(i18n.KeyHandoffReleasedHandedOverHead, from)
-		if r.EmptyValue {
+		switch {
+		case r.EmptyValue:
 			head = i18n.T(i18n.KeyHandoffReleasedHandedOverEmptyHead, from)
+		case r.NotContinuoValue:
+			head = i18n.T(i18n.KeyHandoffReleasedHandedOverNotContinuoHead, from)
 		}
 		return config.HandoffReleasedMarker + "\n" + marshalLine(r) + "\n\n" +
 			head + "\n" + handedOverDetail(r) + "\n"

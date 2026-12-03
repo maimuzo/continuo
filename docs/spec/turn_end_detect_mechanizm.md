@@ -1289,7 +1289,7 @@ goroutine がすぐ戻った巡回では、同じ巡回の打ち切りが拾う�
 | --- | --- |
 | [internal/orchestrator/handoff.go](../../internal/orchestrator/handoff.go) | 枠が尽きた run の手放し |
 | [internal/orchestrator/lifecycle.go](../../internal/orchestrator/lifecycle.go) | **巡回の側の**打ち切り |
-| [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go) | `claimTerminal`。**書き戻しを待って取り直す唯一の経路である。****呼び出しは7箇所**（検索パターン `claimTerminal\(ctx\)`、対象パス `internal/orchestrator/`。`_test.go` を除く。2026-10-02 に数え直した）——`lifecycle.go` の `finishRun`・`failRun`・`abandonRun`、`handoff.go` の `stopBecauseHandoffLost`、`dispatch.go` の `runStartOrFail`、`unknownstate.go` の `finishRunUnknownState`、`directchat.go` の `abandonDirectChatSetup`。**打ち切りの入口は、巡回の側とここの2つある** |
+| [internal/orchestrator/runstate.go](../../internal/orchestrator/runstate.go) | `claimTerminal`。**書き戻しを待って取り直す唯一の経路である。****呼び出しは7箇所**（検索パターン `claimTerminal\(ctx\)`、対象パス `internal/orchestrator/`。`_test.go` を除く。2026-12-03 に数え直した）——`lifecycle.go` の `finishRun`・`failRun`・`abandonRun`、`handover.go` の `leaveForHandoff`、`dispatch.go` の `runStartOrFail`、`unknownstate.go` の `finishRunUnknownState`、`directchat.go` の `abandonDirectChatSetup`。**打ち切りの入口は、巡回の側とここの2つある** |
 | [internal/orchestrator/lifecycle.go](../../internal/orchestrator/lifecycle.go) | 正常な終了 |
 | [internal/orchestrator/lifecycle.go](../../internal/orchestrator/lifecycle.go) | `stopAndReleaseAsync`。**worktree を残したまま worker を止めて印から外す。**Status は動かさない。呼ぶのは巡回の3箇所で、うち1つが引き渡し（[internal/orchestrator/reconcile.go](../../internal/orchestrator/reconcile.go) の 引き渡しの `stopAndReleaseAsync`） |
 | [internal/orchestrator/unknownstate.go](../../internal/orchestrator/unknownstate.go) | 状態を読めなくなった run の始末 |

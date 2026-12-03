@@ -12,7 +12,7 @@
 - `internal/orchestrator/reconcile.go` の `reconcileRunning` / `updateDirectChatMode` / `enterDirectChat` / `checkStalls`
 - `internal/orchestrator/directchat.go` の `judgeDirectChatAssignees` / `writeDirectChatAssigneeFailureAsync` / `writeDirectChatFailure` / `letGoOfDirectChatAsync` / `returnFromDirectChatAsync` / `writeRunningStateOnReturn` / `directChatReturnState` / `postDirectChatHold` / `abortTerminalForHuman` / `cardInDirectChat`
 - `internal/orchestrator/orchestrator.go` の `wakeRuns` / `candidateStates`
-- `internal/orchestrator/handoff.go` の `handoffLostOnResume` / `stopBecauseHandoffLost`（継続の指示を送る前に、担当を1回だけ確かめる）
+- `internal/orchestrator/handoff.go` の `handoffLostOnResume` と `internal/orchestrator/handover.go` の `leaveForHandoff`（継続の指示を送る前に、担当を1回だけ確かめる）
 - `internal/orchestrator/comment.go` の `postStatusMove`（Status を動かした記録のコメント）
 - `internal/orchestrator/turn.go` の `turnLoop`（direct chat の run へ送らない判定と、送る直前に応答を書いている最中かを見る判定と、turn 数の上限の検査）
 - `internal/orchestrator/lifecycle.go` の `handleTurnEnd` / `decideAfterTurn` / `stopWorker` / `stopAndReleaseAsync`

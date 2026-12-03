@@ -525,7 +525,8 @@ func TestProvisional_呼ぶたびに違い何も書かない(t *testing.T) {
 
 // 目的: socket の置き場所が `<CONTINUO_RUNTIME_DIR>/<ULID>/hooks.sock` になり、ULID の段が 0700 で作られることを確かめる。
 //
-// 与える情報: 一時ディレクトリへ向けた CONTINUO_RUNTIME_DIR。
+// 与える情報: PrepareSockets の引数（CONTINUO_RUNTIME_DIR の値に当たるもの）に渡す一時ディレクトリ。
+// **環境変数は設定しない。**引数で渡す値がそのまま置き場所になることを見る。
 // 成功条件: パスがその形で、ディレクトリの権限が 0700 であること。worktree の根が `<root>/<ULID>` であること。
 func TestPrepareSockets_ULIDごとの段に置く(t *testing.T) {
 	start := tempDir(t)

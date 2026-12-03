@@ -20,6 +20,12 @@ const (
 	// **人間が画面で足した選択肢を選んだときに起きる。**どの continuo の担当とも読めないので、
 	// どの continuo も触らない。値を空にするか、処理させたい continuo の選択肢を選べば動く。
 	GateReasonForeignOption GateReason = "foreign_option"
+	// GateReasonDuplicateField は、担当continuo という名前の欄が2つあり、この issue の値が continuo の使わない
+	// （作られたのが新しい）欄にしか入っていないことを表す（issue #369 実装レビュー3周目）。
+	//
+	// **GateReasonForeignOption と分ける。**値を空にしても解消しない（使う欄の値はもう空のことがある）。
+	// 直すには、もう1つの欄を消すか名前を変える。
+	GateReasonDuplicateField GateReason = "duplicate_field"
 )
 
 // GateNoticeSkip は、案内を書かないと決めた理由である（issue #134 / #140）。

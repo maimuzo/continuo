@@ -38,6 +38,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/maimuzo/continuo/internal/atomicfile"
@@ -280,6 +281,36 @@ func (p Paths) CheckStateDir() error {
 	return nil
 }
 
+// CheckStateDirWritable は、常駐が `.continuo_state/` を作れて、中へ書けるかを、**何も作らずに**確かめる
+// （`continuo doctor` が使う。issue #369 実装レビュー3周目）。
+//
+//	`.continuo_state/` が在る   そのディレクトリに書き込み（と辿る）権限があるか
+//	`.continuo_state/` が無い   起動したディレクトリに書き込み（と辿る）権限があるか（EnsureStateDir が作れるか）
+//
+// **symlink やディレクトリでないものの検査は CheckStateDir が行う。**こちらは権限だけを見る（access(2)。実効 uid で判定する）。
+//
+// 戻り値: 書けないときのエラー（常駐の EnsureStateDir と同じ文面）。書けるか、調べられないときは nil
+// （調べられないものを止める理由にしない。常駐が起動のときに止める）。
+func (p Paths) CheckStateDirWritable() error {
+	if p.stateDir == "" {
+		return nil
+	}
+	target := p.stateDir
+	if _, err := os.Lstat(p.stateDir); errors.Is(err, fs.ErrNotExist) {
+		target = filepath.Dir(p.stateDir)
+	} else if err != nil {
+		return nil
+	}
+	// W_OK|X_OK。作る・中へ書くには、書き込みと辿る権限が要る。
+	if err := syscall.Access(target, accessWriteSearch); err != nil {
+		return i18n.Errorf(i18n.KeyInstanceStateDirFailed, p.stateDir, err)
+	}
+	return nil
+}
+
+// accessWriteSearch は access(2) に渡す W_OK|X_OK である（syscall に名前付きの定数が無い OS があるので数で書く）。
+const accessWriteSearch = 0x2 | 0x1
+
 // State は state.json の中身である。
 type State struct {
 	// ContinuoID はこの continuo の ULID である。
@@ -392,7 +423,8 @@ func CheckStart(p Paths, st State, workspaceRoot, identityFile string) error {
 
 // CheckCopied は照合の (2)（写したもの）だけを行う（`continuo abandon` も使う）。
 //
-// **(3)（移しただけ）の記録の書き直しはしない。**abandon は `.continuo_state/` を書き換えない。
+// **(3)（移しただけ）の記録の書き直しはしない。**abandon は state.json を書き換えない
+// （`.continuo_state/` の中では branches.json だけを書く。internal/workspace/branches.go）。
 //
 // p: いまの Paths。
 // st: いまの場所の state.json の中身。

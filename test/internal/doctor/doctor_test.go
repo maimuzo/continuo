@@ -784,8 +784,9 @@ func TestDoctor_claudeの版を読めなければ注意だけ添える(t *testin
 // 起動と同じ照合（写しの検出・置き場所の形）を doctor も通す。
 //
 // 与える情報: (a) 別のディレクトリで作った state.json を、WORKFLOW.md の隣の `.continuo_state/` へ写したもの。
-// (b) `.continuo_state` を別のディレクトリへのシンボリックリンクにしたもの。
-// 成功条件: どちらも `hook の置き場所` の行が `✗` で、説明に起動を止める旨が出ること。
+// (b) `.continuo_state` を別のディレクトリへのシンボリックリンクにしたもの。(c) 壊れた state.json。
+// (d) 中へ書けない `.continuo_state/`。(e) `.continuo_state/` を作れない起動したディレクトリ。
+// 成功条件: どれも `hook の置き場所` の行が `✗` で、説明に起動を止める旨が出ること。
 func TestDoctor_起動が止まるcontinuo_stateならばつを出す(t *testing.T) {
 	blocked := i18n.T(i18n.KeyDoctorInstanceBlocked, "")
 	t.Run("写した", func(t *testing.T) {
@@ -819,6 +820,59 @@ func TestDoctor_起動が止まるcontinuo_stateならばつを出す(t *testing
 		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
 		if !strings.Contains(res.Detail, blocked) {
 			t.Errorf("起動を止める旨が説明に無い: %q", res.Detail)
+		}
+	})
+	// **壊れた state.json は、常駐の起動が止める**（LoadOrCreateState がそのまま返す。issue #369 実装レビュー3周目）。
+	// 注釈に落として ✓ を出すと、起動だけが落ちる。
+	t.Run("壊れたstate.json", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.WriteFile(here.StatePath(), []byte("{壊れている"), 0o600); err != nil {
+			t.Fatalf("state.json を書けません: %v", err)
+		}
+
+		assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+	})
+	// **`.continuo_state/` を作れない・中へ書けないときも、常駐の起動が止める**（EnsureStateDir と state.json の書き込み。
+	// issue #369 実装レビュー3周目）。doctor は何も作らずに access(2) で見る。
+	t.Run("書けないcontinuo_state", func(t *testing.T) {
+		fx := newFixture(t)
+		here, err := instance.PathsForConfig(fx.WorkflowPath)
+		if err != nil {
+			t.Fatalf("PathsForConfig: %v", err)
+		}
+		if err := os.MkdirAll(here.StateDir(), 0o700); err != nil {
+			t.Fatalf(".continuo_state/ を作れません: %v", err)
+		}
+		if err := os.Chmod(here.StateDir(), 0o500); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(here.StateDir(), 0o700) })
+
+		assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+	})
+	t.Run("continuo_stateを作れない起動したディレクトリ", func(t *testing.T) {
+		fx := newFixture(t)
+		start := filepath.Dir(fx.WorkflowPath)
+		// **socket の置き場所は先に作っておく**（この fixture では起動したディレクトリの下にあり、
+		// 作れないと socket の側の ✗ と見分けが付かない）。
+		if err := os.MkdirAll(fx.RunDir, 0o700); err != nil {
+			t.Fatalf("socket の置き場所を作れません: %v", err)
+		}
+		if err := os.Chmod(start, 0o500); err != nil {
+			t.Fatalf("chmod: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(start, 0o700) })
+
+		res := assertSymbol(t, fx.Run(t), doctor.LabelRuntimeDir, doctor.SymbolMissing)
+		if !strings.Contains(res.Detail, ".continuo_state") {
+			t.Errorf("`.continuo_state/` を作れないことが説明に無い: %q", res.Detail)
 		}
 	})
 	t.Run("シンボリックリンク", func(t *testing.T) {

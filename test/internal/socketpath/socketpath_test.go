@@ -715,3 +715,35 @@ func TestPrepare_不正なULIDは止める(t *testing.T) {
 		}
 	}
 }
+
+// 目的: 置き場所そのもの（CONTINUO_RUNTIME_DIR など）が group / other に開いていれば止めることを確かめる
+// （issue #369 実装レビュー3周目）。
+//
+// **止めないと、誰でも書ける置き場所で、別の利用者が `<ULID>/` を先に作って hooks.sock を listen できる。**
+// 前の版は socket をこの置き場所の直下に置き、EnsureDir で同じ確かめをしていた。`<ULID>/` の段を足しても強さを保つ。
+//
+// 与える情報: 0777 にした CONTINUO_RUNTIME_DIR と、0700 にした CONTINUO_RUNTIME_DIR。
+// 成功条件: 0777 ではエラーになり `<ULID>/` を作らず、権限も書き換えないこと。0700 では通ること。
+func TestPrepare_置き場所がgroupやotherに開いていれば止める(t *testing.T) {
+	open := shortTempDir(t)
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, _, err := socketpath.Prepare(open, testULID); err == nil {
+		t.Fatal("0777 の置き場所を受け付けた")
+	}
+	if _, err := os.Lstat(filepath.Join(open, testULID)); err == nil {
+		t.Fatal("0777 の置き場所に ULID の段を作った")
+	}
+	if fi, _ := os.Lstat(open); fi.Mode().Perm() != 0o777 {
+		t.Fatalf("置き場所の権限を書き換えた: %v", fi.Mode().Perm())
+	}
+
+	own := shortTempDir(t)
+	if err := os.Chmod(own, 0o700); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if _, _, err := socketpath.Prepare(own, testULID); err != nil {
+		t.Fatalf("0700 の置き場所で止めた: %v", err)
+	}
+}

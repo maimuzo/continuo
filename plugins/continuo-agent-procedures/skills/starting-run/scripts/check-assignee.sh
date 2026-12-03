@@ -41,6 +41,7 @@ CROCKFORD='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 # option_ulid は、選択肢の名前の末尾が continuo の ULID の形かを返す（本体の `tracker.OptionULID` と同じ判定）。
 # 名前が ULID そのものか、2文字以上の頭の最後が `_` で、そのあとの26文字が ULID の形なら 0。
+# 0 を返したときは、取り出した ULID が `_tail` に入っている。
 # $1: 選択肢の名前。
 option_ulid() {
   _name=$1
@@ -129,12 +130,12 @@ case "$VALUE" in
   *) fail "${FIELD} の欄を読めません" ;;
 esac
 
-case "$VALUE" in
-  "$ULID" | *"_$ULID")
-    echo "担当は自分です。進めます"
-    exit 0
-    ;;
-esac
+# **自分の選択肢かは、option_ulid で取り出した ULID と比べて決める**（本体の `tracker.OptionBelongsTo` と同じ）。
+# 末尾の一致（`*"_$ULID"`）で比べると、頭が `_` だけの `_<ULID>` を自分と認めてしまう。本体は認めない。
+if [ -n "$VALUE" ] && option_ulid "$VALUE" && [ "$_tail" = "$ULID" ]; then
+  echo "担当は自分です。進めます"
+  exit 0
+fi
 
 # continuo の選択肢ではない値。本体は印を動かさず run を続ける（handover.go の observeAssignee の `case set`）。
 if [ -n "$VALUE" ] && ! option_ulid "$VALUE"; then
@@ -145,6 +146,9 @@ fi
 # hold と released を読む（古い順）。1件につき1行で、`<種類> <ULID> <投稿者> <立場>` を出す。
 # 種類は hold か released。ULID は hold なら owner_id、released なら from。
 # owner_id の無い印（前の版のもの）と、JSON を読めない印は出さない。
+# **owner_id と from の形は、本体の `handoff.IsOwnerID`（英大文字と数字の26文字）と同じに比べる。**
+# Crockford の base32 に絞ると、本体が数える印（I・L・O・U を含む owner_id）をこちらだけが飛ばし、
+# 「いちばん新しい hold」が本体と食い違う。
 MARKS=$(gh api --hostname "$HOST" --paginate "repos/${OWNER}/${REPO}/issues/${NUM}/comments?per_page=100" \
   --jq '.[]
         | (.body // "") as $b

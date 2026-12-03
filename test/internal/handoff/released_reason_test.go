@@ -51,8 +51,8 @@ func TestFormatReleased_holdを取り下げたときは取り下げたことだ�
 // 「別の continuo の選択肢になっています」と書かず、「空になり、別の continuo が担当を取りました」と書くことを確認する
 // （issue #369 実装レビュー1周目）。EmptyValue は JSON へ出さない。
 //
-// 与える情報: EmptyValue が真と偽の handed_over の released。
-// 成功条件: 真なら空の文、偽なら選択肢の文が1行目に入り、どちらも JSON に empty の欄が無いこと。
+// 与える情報: EmptyValue が真と偽の handed_over の released。NotContinuoValue が真の released（実装レビュー3周目）。
+// 成功条件: 空なら空の文、選択肢なら選択肢の文、選択肢でない値ならその文が1行目に入り、どれも JSON に欄が無いこと。
 func TestFormatReleased_欄が空のまま引き継いだときはそう書く(t *testing.T) {
 	i18n.Use(i18n.SourceLang)
 	t.Cleanup(func() { i18n.Use(i18n.DefaultLang) })
@@ -63,6 +63,8 @@ func TestFormatReleased_欄が空のまま引き継いだときはそう書く(t
 	}
 	empty := base
 	empty.EmptyValue = true
+	notContinuo := base
+	notContinuo.NotContinuoValue = true
 	for name, c := range map[string]struct {
 		r    handoff.Released
 		want string
@@ -70,6 +72,8 @@ func TestFormatReleased_欄が空のまま引き継いだときはそう書く(t
 	}{
 		"空":   {empty, "担当continuo の欄が空になり", "別の continuo の選択肢になっています"},
 		"選択肢": {base, "別の continuo の選択肢になっています", "担当continuo の欄が空になり"},
+		// **値が continuo の選択肢でない（direct chat の手を離す経路）なら、そう書く**（実装レビュー3周目）。
+		"選択肢でない値": {notContinuo, "continuo の選択肢ではなくなりました", "別の continuo の選択肢になっています"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := handoff.FormatReleased(c.r)
@@ -79,8 +83,8 @@ func TestFormatReleased_欄が空のまま引き継いだときはそう書く(t
 			if strings.Contains(body, c.not) {
 				t.Errorf("%q が入っている:\n%s", c.not, body)
 			}
-			if strings.Contains(strings.ToLower(body), "emptyvalue") {
-				t.Errorf("EmptyValue を JSON へ出した:\n%s", body)
+			if strings.Contains(strings.ToLower(body), "emptyvalue") || strings.Contains(strings.ToLower(body), "notcontinuo") {
+				t.Errorf("EmptyValue / NotContinuoValue を JSON へ出した:\n%s", body)
 			}
 		})
 	}

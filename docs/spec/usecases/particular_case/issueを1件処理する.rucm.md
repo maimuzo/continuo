@@ -27,13 +27,14 @@
 - `docs/plans/continuo_design.md#3-80`（herdr が agent を登録していなくても、作業中の hook が届いていれば走っているとみなす）
 - `docs/plans/continuo_design.md#3-81`（run を終える前に、バックグラウンド処理の申告を1度見る）
 - `docs/plans/continuo_design.md#3-83f`（pane を閉じ終えていない issue には着手しない）
-- `internal/orchestrator/dispatch.go` の `dispatchCandidates`、`missingRequiredLabels`、`freeSlotBlocker`、`claimForDispatch`、`preflight`、`noteUntrusted`、`dispatchStatusAllowed`、`ownAssigneeLostSinceSnapshot`、`startRun`、`startRunFromWorktree`、`runStartOrFail`、`launchClaude`、`restartWithNewSession`、`resolvePane`、`confirmStartup`、`confirmStartupWithRestart`
+- `internal/orchestrator/dispatch.go` の `dispatchCandidates`、`missingRequiredLabels`、`freeSlotBlocker`、`claimForDispatch`、`preflight`、`noteUntrusted`、`dispatchStatusAllowed`、`ownValueLostSinceSnapshot`、`startRun`、`startRunFromWorktree`、`runStartOrFail`、`launchClaude`、`restartWithNewSession`、`resolvePane`、`confirmStartup`、`confirmStartupWithRestart`
 - `internal/orchestrator/failure.go` の `noteFailure`、`skipByFailure`
 - `internal/orchestrator/turn.go` の `startTurnLoop`、`turnLoop`、`buildTurnText`、`sendTurn`、`afterWaitTimeout`、`confirmTurnEnd`、`awaitStop`、`stillWorkingAfterStop`、`turnSendFailed` と `turnTransient` と `turnStopUnreadable`
 - `internal/orchestrator/orchestrator.go` の `Tick`、`OnHook`、`wakeRuns`
 - `internal/orchestrator/hookinput.go` の `sanitizeHookEvent`、`acceptHookCwd`
 - `internal/orchestrator/lifecycle.go` の `handleTurnEnd`、`decideAfterTurn`、`refreshIssue`、`readSignals`、`applySignals`、`finishRunClaimed`、`failRun`、`abandonRunClaimed`、`waitForBackgroundTasks`、`stopWorker`、`runAfterRunOK`
-- `internal/orchestrator/handoff.go` の `handoffLostOnTurnEnd`、`verifyHandoff`、`logReleasedRecord`、`stopHandoffLostClaimed`、`undoHandoffAcquire`
+- `internal/orchestrator/handover.go` の `handoffAtTurnEnd`
+- `internal/orchestrator/handoff.go` の `verifyHandoff`、`logReleasedRecord`、`stopHandoffLostClaimed`、`undoHandoffAcquire`
 - `internal/orchestrator/reconcile.go` の `checkStalls`
 - `internal/orchestrator/comment.go` の `ensureAgentComment`、`hasRunComment`、`failCommentRecovery`、`failCommentRecoveryBusy`、`postStatusMove`
 - `internal/orchestrator/relay.go` の `settleClosedRecord`
@@ -537,7 +538,7 @@ POSTCONDITION: 行き先が Blocked だった場合は、issue の Status は fa
 **turn の途中では止めない。**Claude Code は turn の途中で止められないので、
 **止められる場所は turn の終わりしかない。**だから確かめる段も turn の終わりに置く。
 **表明を読むより前である**（`internal/orchestrator/lifecycle.go` の `handleTurnEnd` は、
-`handoffLostOnTurnEnd` を `readSignals` より先に呼ぶ）。**担当が移っていたら、その turn の表明は読まず、
+`handoffAtTurnEnd` を `readSignals` より先に呼ぶ）。**担当が移っていたら、その turn の表明は読まず、
 Status も書かない。**
 
 **判定に使うのは担当continuo の欄と、いちばん新しい hold と released だけである**（`internal/orchestrator/handoff.go` の `verifyHandoff`）。
@@ -901,7 +902,7 @@ loose を消した瞬間に packed 側が有効になり、**やり直しはそ�
 | 順 | 段 | 実装 |
 | --- | --- | --- |
 | 0 | 人間が引き取っていないかを見る（引き取っていたら、表明を読まずに turn ループを終える） | `handleTurnEnd` の先頭 |
-| 1 | 担当が自分のままかを確かめる（毎回。引き継ぎの印が付いていれば表明を読まない） | `handoffLostOnTurnEnd` |
+| 1 | 担当が自分のままかを確かめる（毎回。引き継ぎの印が付いていれば表明を読まない） | `handoffAtTurnEnd` |
 | 2 | transcript から表明の行を読む | `readSignals` |
 | 3 | 表明の値に遷移先が決まっていれば、Status を書く | `applySignals` |
 | 4 | 書き込んだなら、動かした記録をコメントする | `postStatusMove` |

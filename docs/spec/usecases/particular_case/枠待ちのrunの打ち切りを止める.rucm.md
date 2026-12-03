@@ -27,7 +27,7 @@
 - `internal/orchestrator/runstate.go` の `setWaitingQuota`、`clearWaitingQuota`（印を外すと同時に時計を進める）、`noteWorking`、`noteQuotaProbe`、`addRetry`
 - `internal/orchestrator/lifecycle.go` の `abandonRunAsync`、`abandonRunClaimed`（リトライが残る枝と使い切った枝）、`runAfterRunOK`、`stopWorker`
 - `internal/orchestrator/relay.go` の `settleClosedRecord`（閉じ損ねたら記録を書かない）
-- `internal/orchestrator/handoff.go` の `weeklyWaitExceededWith`、`releaseBecauseQuotaWaitAsync`、`releaseBecauseQuotaWaitClaimed`（手放しの段0a から段4）、`mayReleaseOwnWork`、`releaseTargetFor`、`removeOwnAssignee`、`stopHandoffLostClaimed`
+- `internal/orchestrator/handoff.go` の `weeklyWaitExceededWith`、`releaseBecauseQuotaWaitAsync`、`releaseBecauseQuotaWaitClaimed`（手放しの段0a から段4）、`mayReleaseOwnWork`、`releaseTargetFor`、`stopHandoffLostClaimed`、`internal/orchestrator/assignee.go` の `releaseOwnValue`
 - `internal/orchestrator/orchestrator.go` の `Run`、`Tick`、`pollAPI`
 - `internal/orchestrator/quota.go` の `OnAPISnapshot`、`windowsOfAPI`、`OnStatusline`、`shapeWindow`、`quotaSnapshot`、`quotaForPoll`
 - `internal/orchestrator/statuslinefetch.go` の `maybeStartStatuslineFetch`

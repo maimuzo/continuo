@@ -51,6 +51,30 @@ type fakeAssigneeState struct {
 	associationErr error
 	// associationCalls は CommentAuthorAssociation が呼ばれた回数である。
 	associationCalls int
+	// otherField は、値が同じ名前の別の欄にしか入っていない item の ID である（FromOtherField を返す）。
+	otherField map[string]bool
+	// fetchByIDCount は FetchAssigneeValuesByItemIDs が呼ばれた回数である。
+	fetchByIDCount int
+	// armedFetch・armedItem・armedName は、FetchAssigneeValuesByItemIDs の armedFetch 回目の呼び出しで、
+	// 読む前に1回だけ item の値を name へ替える仕掛けである（ArmValueChangeOnFetch）。0 なら仕掛けていない。
+	armedFetch int
+	armedItem  string
+	armedName  string
+}
+
+// FetchByIDCount は FetchAssigneeValuesByItemIDs が呼ばれた回数を返す。
+func (ft *fakeTracker) FetchByIDCount() int {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	return ft.assignee.fetchByIDCount
+}
+
+// ArmValueChangeOnFetch は、FetchAssigneeValuesByItemIDs の nth 回目（呼ばれた回数の通し番号）の呼び出しで、
+// 読む前に1回だけ item の値を name へ替える（読み直しの合間に人間が担当continuo を書き換える窓を作る）。
+func (ft *fakeTracker) ArmValueChangeOnFetch(itemID, name string, nth int) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	ft.assignee.armedFetch, ft.assignee.armedItem, ft.assignee.armedName = nth, itemID, name
 }
 
 // ensureOptionLocked は名前の選択肢を返す（無ければ作る）。**ft.mu を持って呼ぶ。**
@@ -213,8 +237,22 @@ func (ft *fakeTracker) itemValueLocked(issue tracker.Issue) tracker.AssigneeItem
 	if id := ft.assignee.values[issue.ID]; id != "" {
 		v.OptionID = id
 		v.OptionName = ft.valueNameLocked(issue.ID)
+	} else if ft.assignee.otherField[issue.ID] {
+		v.FromOtherField = true
 	}
 	return v
+}
+
+// SetAssigneeFromOtherField は、その item の値が同じ名前の別の欄にしか入っていない状態にする
+// （使う欄の値は空。読むと FromOtherField が立つ）。
+func (ft *fakeTracker) SetAssigneeFromOtherField(itemID string) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	delete(ft.assignee.values, itemID)
+	if ft.assignee.otherField == nil {
+		ft.assignee.otherField = map[string]bool{}
+	}
+	ft.assignee.otherField[itemID] = true
 }
 
 // LookupAssigneeField は担当continuo の欄と選択肢を返す。
@@ -248,6 +286,11 @@ func (ft *fakeTracker) FetchAssigneeValuesByItemIDs(_ context.Context, itemIDs [
 	ft.mu.Lock()
 	defer ft.mu.Unlock()
 	ft.record("FetchAssigneeValuesByItemIDs")
+	ft.assignee.fetchByIDCount++
+	if ft.assignee.armedFetch != 0 && ft.assignee.fetchByIDCount == ft.assignee.armedFetch {
+		ft.setValueLocked(ft.assignee.armedItem, ft.assignee.armedName)
+		ft.assignee.armedFetch = 0
+	}
 	if ft.assignee.readErr != nil {
 		return nil, ft.assignee.readErr
 	}
@@ -306,21 +349,40 @@ func (ft *fakeTracker) ApplyAssigneeOptions(_ context.Context, change tracker.As
 	}
 	created := ft.assignee.field == nil
 	if created {
+		if len(change.Add) == 0 {
+			// **本物と同じく、足すものが無ければ欄を作らない。**
+			return tracker.AssigneeOptionWrite{}, nil
+		}
 		ft.assignee.field = &tracker.AssigneeField{ProjectID: "PVT_fake", FieldID: "PVTSSF_assignee"}
 	}
+	// **本物と同じく、選択肢が変わらなければ書かない（Wrote が偽）**（issue #369 実装レビュー3周目 T5 (b)）。
+	// 欄を作ったときは、足す選択肢を作る mutation に載せるので、本物も Wrote を立てない。
+	wrote := false
 	for _, add := range change.Add {
+		before := len(ft.assignee.field.Options)
 		ft.ensureOptionLocked(add.Name)
+		if !created && len(ft.assignee.field.Options) != before {
+			wrote = true
+		}
 	}
 	if len(change.RemoveIDs) > 0 {
 		kept := ft.assignee.field.Options[:0]
 		for _, o := range ft.assignee.field.Options {
 			if !containsString(change.RemoveIDs, o.ID) {
 				kept = append(kept, o)
+				continue
 			}
+			wrote = true
 		}
 		ft.assignee.field.Options = kept
+		// **渡さなかった（外した）選択肢の値は、本物の GitHub では消える。**偽でも消す。
+		for item, id := range ft.assignee.values {
+			if containsString(change.RemoveIDs, id) {
+				delete(ft.assignee.values, item)
+			}
+		}
 	}
-	return tracker.AssigneeOptionWrite{Field: ft.copyFieldLocked(), Created: created, Wrote: true}, nil
+	return tracker.AssigneeOptionWrite{Field: ft.copyFieldLocked(), Created: created, Wrote: wrote}, nil
 }
 
 // ConsolidateOwnAssigneeOptions は自分の ULID の選択肢を keep の名前の1つにまとめる。

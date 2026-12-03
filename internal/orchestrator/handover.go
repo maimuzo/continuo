@@ -135,7 +135,7 @@ func (o *Orchestrator) tryUnmarkHandoff(ctx context.Context, rs *runState) {
 	switch {
 	case !hold.Found || hold.OwnedLiveBy(self) || hold.LatestOwnedBy(self):
 	case hold.Hold.OwnerID == self && hold.Released:
-		if err := o.postHold(ctx, issue, issueNodeID(issue)); err != nil {
+		if _, err := o.postHold(ctx, issue, issueNodeID(issue)); err != nil {
 			o.logger.Warn("担当continuo の欄は自分へ戻りましたが、新しい hold を書けないので、引き継ぎの印は外しません",
 				"identifier", issue.Identifier, "error", err)
 			return
@@ -391,12 +391,14 @@ type handOverTarget struct {
 
 // handOverWorktree は、run の無い worktree から手を離し、released を1度だけ書く（計画の「run の無いとき」）。
 //
-//  1. released.json に控えがあれば何もしない（自分の新しい hold が出るまで書き直さない）
+//  1. released.json に「手を離した」の控え（handed_over）があれば何もしない（自分の新しい hold が出るまで書き直さない）。
+//     **「自分から手放した」の控え（released）では止まらない**（issue #369 実装レビュー3周目 HIGH）。手放した道は
+//     worktree に触っていないので、あとで人間が別の continuo を選んだら、ここが pane を閉じ worktree を扱う
 //  2. pane を閉じる（閉じ損ねたら次の巡回でやり直す）
 //  3. 先端の短い hash を取る
 //  4. push 済みで手元に変更が無ければ worktree を片付ける（設定の require_* は見ず、`Inspect` で確かめる）
 //  5. released を書く（push していない変更が残れば、branch・hash・worktree を残したこと・abandon の案内）
-//  6. released.json に控え、branch の控え（worktree を片付けたときだけ）と own-items.json から外す
+//  6. released.json に「手を離した」と控え、branch の控えと own-items.json から外す
 //
 // **Status は書かない。**
 //
@@ -408,7 +410,7 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 	if itemID == "" && t.Identity != nil {
 		itemID = t.Identity.ProjectItemID
 	}
-	if itemID == "" || o.releasedWritten(itemID) {
+	if itemID == "" || o.handedOverWritten(itemID) {
 		return true
 	}
 	if !o.beginHandOver(itemID) {
@@ -416,7 +418,7 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 		return false
 	}
 	defer o.endHandOver(itemID)
-	if o.releasedWritten(itemID) {
+	if o.handedOverWritten(itemID) {
 		return true
 	}
 	nodeID := issueNodeID(t.Issue)
@@ -452,8 +454,13 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 	}
 	// **欄が空のまま手を離すとき（別の continuo の hold が新しい）は、本文の1行目を変える。**
 	// 「別の continuo の選択肢になっています」と書くと、欄を見た人が食い違いに迷う。
-	if v, ok := o.assigneeValueOf(ctx, itemID); ok && v.Empty() {
-		r.EmptyValue = true
+	// **値が continuo の選択肢でないとき（direct chat の手を離す経路）も、そう書く**（issue #369 実装レビュー3周目）。
+	if v, ok := o.assigneeValueOf(ctx, itemID); ok {
+		if set, owner := valueOwner(v); !set {
+			r.EmptyValue = true
+		} else if owner == "" {
+			r.NotContinuoValue = true
+		}
 	}
 	// branch の控えから外すときに使う clone のパスは、worktree を消す前に引く。
 	clonePath := ""
@@ -478,14 +485,9 @@ func (o *Orchestrator) handOverWorktree(ctx context.Context, t handOverTarget) b
 	if hold, ok := o.holdStateOf(ctx, t.Issue); ok {
 		holdURL = hold.HoldURL
 	}
-	o.noteReleasedWritten(itemID, holdURL)
-	// **worktree を残したときは、branch を控えから外さない**（issue #369 実装レビュー2周目）。
-	// 残した worktree は、released が案内するとおり人間がこの continuo の `continuo abandon` で片付ける。
-	// 控えから外すと、abandon がその branch を「この continuo が作った branch ではない」と読んで消さない。
-	if r.Worktree != handoff.WorktreeKept {
-		if err := o.ws.ForgetBranch(clonePath, branch); err != nil {
-			o.logger.Warn("branch の控えから外せませんでした", "identifier", t.Issue.Identifier, "branch", branch, "error", err)
-		}
+	o.noteReleasedWritten(itemID, holdURL, releasedKindHandedOver)
+	if err := o.ws.ForgetBranch(clonePath, branch); err != nil {
+		o.logger.Warn("branch の控えから外せませんでした", "identifier", t.Issue.Identifier, "branch", branch, "error", err)
 	}
 	o.forgetOwnItem(itemID)
 	o.logger.Info("担当が別の continuo へ移ったので、released を書いて手を離しました",
@@ -573,9 +575,12 @@ func worktreeHead(ctx context.Context, path string) string {
 //	値が空 ＋ 自分から手放した（emptyValueStateOf が「自分から手放した」） 何もしないが true（worktree にも触らない）
 //	それ以外（自分の値・continuo の選択肢でない値・空で自分の hold・読めない） 何もしない
 //
-// **自分から手放した issue（着手の取りやめ・1週間の手放し・取り下げ）には、2通目の released を書かない**
+// **自分から手放した issue（着手の取りやめ・1週間の手放し・取り下げ）には、値が空のあいだは2通目の released を書かない**
 // （issue #369 実装レビュー2周目）。手放した道が released を書き終えていて、worktree を残すと決めている。
 // 「欄が空になり別の continuo が取りました」と書くと事実と違い、残すと言った worktree を消しうる。
+// **ただし、あとで値が他の continuo の選択肢になったら、手を離す**（issue #369 実装レビュー3周目 HIGH）。
+// 自分から手放した控え（released）は handOverWorktree を止めないので、pane を閉じ、push 済みなら片付け、
+// worktree の扱いを書いた released を1度書く。放っておくと、同じ PC の新しい担当は branch が出ていて着手できない。
 //
 // **値が空の道も入れる。**run から手を離したあとで released を書き損ねたとき（handover.go の
 // 「次の巡回でやり直します」）、値が空のままだと、ここが拾わなければ誰もやり直さない。
@@ -597,8 +602,10 @@ func (o *Orchestrator) handOverIdleWorktree(
 		if issueNodeID(issue) == "" {
 			return false
 		}
-		if o.releasedWritten(issue.ID) {
+		if o.handedOverWritten(issue.ID) {
 			// 既に手を離して released を書いた。コメントを読み直さない（巡回ごとの読み取りを増やさない）。
+			// **自分から手放した控え（released）はここで止めない**（handOverWorktree と同じ分け方）。
+			// 値が空のあいだは下の emptyValueStateOf が「自分から手放した」と読んで何もしない。
 			return true
 		}
 		st, known := o.emptyValueStateOf(ctx, issue)
@@ -730,7 +737,7 @@ func (o *Orchestrator) postDirectChatHandedOver(ctx context.Context, issue track
 
 // releasedEntry は released.json の1件である。
 //
-// **2つの使い方がある。**`Pending` が偽なら「引き継ぎで released を書いた」の控え（handOverWorktree）、
+// **2つの使い方がある。**`Pending` が偽なら「released を書いた」の控え（どの道で書いたかは `Kind`）、
 // 真なら「欄を空にしたのに released を書けなかったので、書き直しを待っている」の控えである
 // （releaseOwnValue・releaseStrayHold。issue #369 実装レビュー1周目 HIGH）。
 // **書き直し待ちは再起動でも残す。**残さないと、自分の生きた hold が期限まで残り、
@@ -744,6 +751,15 @@ type releasedEntry struct {
 	HoldURL string `json:"hold_url,omitempty"`
 	// Pending は、released の書き直しを待っているかである。
 	Pending bool `json:"pending,omitempty"`
+	// Kind は、書いた released がどの道のものかである（`Pending` が偽のときだけ意味を持つ。issue #369 実装レビュー3周目）。
+	//
+	//	releasedKindHandedOver  handOverWorktree が書いた（pane・worktree の扱いまで済ませた）
+	//	releasedKindReleased    自分から手放した道が書いた（releaseOwnValue・releaseStrayHold・書き直し）。worktree には触っていない
+	//
+	// **空は handed_over と読む。**この欄を持たない前の版の控えは、handOverWorktree だけが書いていた
+	// （2周目より前）か、自分から手放した道の控えを区別していなかった。後者を handed_over と読むと、
+	// あとで別の continuo が選ばれても手を離さないが、それは前の版と同じ振る舞いで、新しく壊れるものは無い。
+	Kind string `json:"kind,omitempty"`
 	// NodeID は、書き直す先の issue のノード ID である（書き直し待ちのときだけ）。
 	NodeID string `json:"node_id,omitempty"`
 	// Identifier は、ログに出す issue の識別子である（書き直し待ちのときだけ）。
@@ -819,13 +835,36 @@ func (o *Orchestrator) saveReleasedLocked() {
 	}
 }
 
-// releasedWritten は、その item へ released を書いた控えがあるかを返す（書き直し待ちは数えない）。
+// released.json の控えの種類（releasedEntry.Kind）である。
+const (
+	// releasedKindHandedOver は、handOverWorktree が手を離して released を書いた控えである。
+	releasedKindHandedOver = "handed_over"
+	// releasedKindReleased は、自分から手放した道（worktree に触らない）が released を書いた控えである。
+	releasedKindReleased = "released"
+)
+
+// handedOver は、その控えが「handOverWorktree が手を離した」ものかを返す（空の Kind は前の版の控えとして handed_over と読む）。
+func (e releasedEntry) handedOver() bool {
+	return !e.Pending && (e.Kind == "" || e.Kind == releasedKindHandedOver)
+}
+
+// releasedWritten は、その item へ released を書いた控えがあるかを返す（書き直し待ちは数えない。種類は問わない）。
 func (o *Orchestrator) releasedWritten(itemID string) bool {
 	o.assignees.mu.Lock()
 	defer o.assignees.mu.Unlock()
 	o.loadReleasedLocked()
 	e, ok := o.assignees.released[itemID]
 	return ok && !e.Pending
+}
+
+// handedOverWritten は、その item で handOverWorktree が手を離して released を書いた控えがあるかを返す
+// （issue #369 実装レビュー3周目 HIGH）。**自分から手放した控え（releasedKindReleased）は数えない。**
+func (o *Orchestrator) handedOverWritten(itemID string) bool {
+	o.assignees.mu.Lock()
+	defer o.assignees.mu.Unlock()
+	o.loadReleasedLocked()
+	e, ok := o.assignees.released[itemID]
+	return ok && e.handedOver()
 }
 
 // notePendingReleased は、欄を空にしたのに released を書けなかった item を「書き直し待ち」に控える
@@ -898,7 +937,7 @@ func (o *Orchestrator) retryPendingReleased(ctx context.Context) {
 		// run の無い worktree の道が自分の released を「取られた」と読み、2通目を書く）。
 		o.assignees.mu.Lock()
 		if e, ok := o.assignees.released[p.itemID]; ok && e.Pending {
-			o.assignees.released[p.itemID] = releasedEntry{At: o.now().UTC()}
+			o.assignees.released[p.itemID] = releasedEntry{At: o.now().UTC(), Kind: releasedKindReleased}
 			o.saveReleasedLocked()
 		}
 		o.assignees.mu.Unlock()
@@ -907,11 +946,13 @@ func (o *Orchestrator) retryPendingReleased(ctx context.Context) {
 }
 
 // noteReleasedWritten は、その item へ released を書いたことを控える。
-func (o *Orchestrator) noteReleasedWritten(itemID, holdURL string) {
+//
+// kind: どの道で書いたか（releasedKindHandedOver か releasedKindReleased）。
+func (o *Orchestrator) noteReleasedWritten(itemID, holdURL, kind string) {
 	o.assignees.mu.Lock()
 	defer o.assignees.mu.Unlock()
 	o.loadReleasedLocked()
-	o.assignees.released[itemID] = releasedEntry{At: o.now().UTC(), HoldURL: holdURL}
+	o.assignees.released[itemID] = releasedEntry{At: o.now().UTC(), HoldURL: holdURL, Kind: kind}
 	o.saveReleasedLocked()
 }
 

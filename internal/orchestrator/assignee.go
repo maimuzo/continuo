@@ -778,7 +778,9 @@ func (o *Orchestrator) releaseOwnValue(ctx context.Context, issue tracker.Issue,
 	}
 	// **書いたことを控える**（issue #369 実装レビュー2周目）。控えないと、次の巡回で run の無い worktree の道が
 	// 「自分の hold に released が付いた」を「取られた」と読み、2通目の released を書いて worktree を片付けうる。
-	o.noteReleasedWritten(issue.ID, "")
+	// **種類は released（worktree に触っていない）。**あとで値が他の continuo の選択肢になったら、
+	// handOverWorktree が手を離す（issue #369 実装レビュー3周目 HIGH）。
+	o.noteReleasedWritten(issue.ID, "", releasedKindReleased)
 	return true
 }
 

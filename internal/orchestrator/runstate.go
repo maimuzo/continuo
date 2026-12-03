@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/maimuzo/continuo/internal/handoff"
 	"github.com/maimuzo/continuo/internal/hookserver"
 	"github.com/maimuzo/continuo/internal/normalize"
 	"github.com/maimuzo/continuo/internal/statussignal"
@@ -664,6 +665,9 @@ type runState struct {
 	// **着手しなかった issue をほかの機械が `idle_timeout_ms`（既定18時間）触らない。**
 	// **人間が付けた担当を引き取った run では偽である**（消し戻してはならない）。
 	handoffAcquiredHere bool
+	// gateHeld は、この run を着手するときに関門が書いた hold である（NeedHold。書いていなければゼロ値）。
+	// 着手を取りやめるときに取り下げてよい hold を決める（releaseStrayHold。issue #369 実装レビュー3周目）。
+	gateHeld handoff.Hold
 	// externalMoveKind は externalMoveSince がどの種類の動かされ方を数えているかである
 	// （設計 3-74）。**種類が変わったら起点を切り直すために持つ。**
 	//
@@ -2041,6 +2045,20 @@ func (rs *runState) setHandoffAcquired(acquired bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	rs.handoffAcquiredHere = acquired
+}
+
+// setGateHold は、着手の関門が書いた hold を覚える（書いていなければゼロ値）。
+func (rs *runState) setGateHold(h handoff.Hold) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.gateHeld = h
+}
+
+// gateHold は、着手の関門が書いた hold を返す（書いていなければゼロ値）。
+func (rs *runState) gateHold() handoff.Hold {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.gateHeld
 }
 
 // handoffAcquired は、着手のときに担当continuo の値を書いたかどうかを返す（設計 3-77c）。

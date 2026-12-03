@@ -112,7 +112,7 @@ func TestReleased_残ったholdの取り下げも書けなければ控える(t *
 	fx.Tracker.SetPostErrorForMarker(config.HandoffReleasedMarker, errors.New("一時的に書けない"))
 	ctx := context.Background()
 
-	fx.Orc.ReleaseStrayHoldForTest(ctx, issue)
+	fx.Orc.ReleaseStrayHoldForTest(ctx, issue, handoff.Hold{OwnerID: testSelfULID, At: now})
 	if !fx.Orc.ReleasePendingForTest(issue.ID) {
 		t.Fatal("取り下げの released を書けなかったのに控えていない")
 	}

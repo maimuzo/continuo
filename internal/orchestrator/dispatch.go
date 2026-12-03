@@ -767,6 +767,7 @@ func (o *Orchestrator) dispatchCandidates(ctx context.Context, candidates []trac
 		// 付けないと、再開の確かめ（`handoffLostOnResume`）が1度も確かめていない run として読み直す。
 		rs.markHandoffChecked(o.now())
 		rs.setHandoffAcquired(decision.acquired)
+		rs.setGateHold(decision.heldHere)
 		claimed = append(claimed, claimedRun{rs: rs, issue: issue})
 	}
 	if len(claimed) == 0 {
@@ -1308,7 +1309,7 @@ func (o *Orchestrator) startRun(ctx context.Context, rs *runState, issue tracker
 			o.logger.Info("着手の直前に読み直したら、担当continuo がこの continuo ではないので着手しません"+
 				"（候補を取ったあとで担当が外れました。次の巡回で、いまの担当continuo で判定し直します）",
 				"identifier", issue.Identifier, "読み直した担当continuo", now)
-			o.releaseStrayHold(ctx, issue)
+			o.releaseStrayHold(ctx, issue, rs.gateHold())
 			return &statusNotWrittenError{state: state}
 		}
 	}
@@ -2059,18 +2060,24 @@ func (o *Orchestrator) confirmStartupWithRestart(
 }
 
 // releaseStrayHold は、着手を取りやめた issue の担当continuo が別の continuo に替わっていて、
-// 自分の生きた hold が残っていれば、released を書いて終わらせる
+// **この着手の関門が書いた hold** がいちばん新しい生きた hold のままなら、released を書いて終わらせる
 // （設計 3-77b）。
 //
 // **関門は着手の前に hold を書くことがある**（NeedHold）。そのあと読み直しで担当が外れていたと分かって
 // 取りやめると、hold だけが残る。**残すと、新しい担当の continuo は「前の担当の生きた hold」を見て、
 // idle_timeout のあいだ待たされる。**欄の値はもう自分ではないので触らない。
 //
+// **取り下げるのは、今回書いた hold だけである**（issue #369 実装レビュー3周目）。以前から生きている
+// 自分の hold（worktree があり作業していた issue）を「作業していません」で取り下げると、事実と違ううえ、
+// 控えが handOverWorktree の released（branch・hash・push していない変更）を止める。そちらは次の巡回の
+// run の無い worktree の道が書く。今回書いていなければ（heldHere がゼロ値）何もしない。
+//
 // ctx: 呼び出しに適用するコンテキスト。
 // issue: 取りやめた issue。
-func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue) {
+// heldHere: この着手の関門が書いた hold（書いていなければゼロ値）。
+func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue, heldHere handoff.Hold) {
 	nodeID := issueNodeID(issue)
-	if nodeID == "" {
+	if nodeID == "" || heldHere.OwnerID == "" || heldHere.At.IsZero() {
 		return
 	}
 	// **新しい担当が別の continuo のときだけ終わらせる。**空のときは、別の continuo が古い一覧で選択肢を書いて
@@ -2084,7 +2091,8 @@ func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue
 		return
 	}
 	hold, ok := o.holdStateOf(ctx, issue)
-	if !ok || !hold.OwnedLiveBy(o.selfID()) {
+	if !ok || !hold.OwnedLiveBy(o.selfID()) || !hold.Hold.At.Equal(heldHere.At) {
+		// **いちばん新しい生きた hold が今回書いたものでなければ触らない。**
 		return
 	}
 	branch := o.branchNameFor(issue)
@@ -2097,5 +2105,5 @@ func (o *Orchestrator) releaseStrayHold(ctx context.Context, issue tracker.Issue
 		return
 	}
 	// **書いたことを控える**（releaseOwnValue と同じ。issue #369 実装レビュー2周目）。
-	o.noteReleasedWritten(issue.ID, hold.HoldURL)
+	o.noteReleasedWritten(issue.ID, hold.HoldURL, releasedKindReleased)
 }

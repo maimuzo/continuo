@@ -343,6 +343,14 @@ func buildGatedComment(reason GateReason) string {
 			"空にすると、動いている continuo が入札して担当を決めます。\n\n" +
 			"この案内は、この理由につき1回だけ書きます。\n" +
 			"ただし、continuo を再起動したときや、この issue が着手待ちの一覧から一度外れて戻ったときは、もう一度書くことがあります。\n"
+	case GateReasonDuplicateField:
+		return gateNoticeMarker(reason) + "\n" +
+			"このプロジェクトには「担当continuo」という名前の欄が2つあり、continuo は作られたのがいちばん古い欄を使っています。\n" +
+			"この issue の担当continuo の値はもう1つの欄にしか入っていないので、continuo は着手しません。\n\n" +
+			"直すには、GitHub のプロジェクトの設定で、もう1つの欄を消すか名前を変えてください。\n" +
+			"そのあと、使っている欄でこの issue の担当continuo を選び直すか、空にしてください。\n\n" +
+			"この案内は、この理由につき1回だけ書きます。\n" +
+			"ただし、continuo を再起動したときや、この issue が着手待ちの一覧から一度外れて戻ったときは、もう一度書くことがあります。\n"
 	default:
 		// **知らない理由で issue へ書かない。**空文字なら postGateNotice が投稿を見送る。
 		return ""

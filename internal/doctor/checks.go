@@ -450,6 +450,8 @@ const runtimeDirDialTimeout = 2 * time.Second
 //
 // **常駐が起動を止める状態なら、3つ目の戻り値で返す**（issue #369 実装レビュー2周目）。常駐と同じ照合を、
 // 何も作らず何も書かずに通す: `.continuo_state/` が symlink やファイルでないか（Paths.CheckStateDir）、
+// 作れて中へ書けるか（Paths.CheckStateDirWritable。3周目）、state.json が壊れていたり読めなかったりしないか
+// （ErrNotStarted だけは「まだ起動していません」の注釈に残す。3周目）、
 // 別の場所から写したものでないか・移したのに worktree が残っていないか（instance.CheckStart。
 // worktree の検査は設定が読めたときだけ）。EnsureStateDir と LoadOrCreateState は作る・書くので呼ばない。
 //
@@ -466,7 +468,11 @@ func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance
 	var notes []string
 	paths, err := instance.PathsForConfig(configPath)
 	if err == nil {
-		if derr := paths.CheckStateDir(); derr != nil {
+		derr := paths.CheckStateDir()
+		if derr == nil {
+			derr = paths.CheckStateDirWritable()
+		}
+		if derr != nil {
 			inst, perr := instance.Provisional(paths, localName)
 			if perr != nil {
 				return nil, []string{perr.Error()}, derr
@@ -488,7 +494,13 @@ func openDoctorInstance(configPath string, cfg loadedConfig) (*instance.Instance
 		if errors.Is(rerr, instance.ErrNotStarted) {
 			notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))
 		} else if rerr != nil {
-			notes = append(notes, i18n.T(i18n.KeyDoctorInstanceUnreadable, rerr))
+			// **壊れている・読めない state.json は、常駐が起動を止める**（LoadOrCreateState がそのまま返す）。
+			// 注釈に落として ✓ を出すと、起動だけが落ちる（issue #369 実装レビュー3周目）。
+			inst, perr := instance.Provisional(paths, localName)
+			if perr != nil {
+				return nil, []string{perr.Error()}, rerr
+			}
+			return inst, nil, rerr
 		}
 	} else {
 		notes = append(notes, i18n.T(i18n.KeyDoctorInstanceNotStarted))

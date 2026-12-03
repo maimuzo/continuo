@@ -278,7 +278,7 @@ const (
 
 	// 複数の機械で担当を持ち回るときに issue へ書く文言である（設計 3-77a / 3-77b / 3-77c）。
 
-	// KeyHandoffBidCandidacy は入札のコメントの1行目に出る（入札したアカウントのログイン名を差し込む）。
+	// KeyHandoffBidCandidacy は入札のコメントの1行目に出る（入札した continuo の表示名を差し込む。issue #369）。
 	KeyHandoffBidCandidacy Key = "handoff.bid.candidacy"
 	// KeyHandoffBidDeadline は入札のコメントの2行目に出る（締め切りまでの分数を差し込む）。
 	//
@@ -291,35 +291,39 @@ const (
 	KeyHandoffBidDeadlineOne Key = "handoff.bid.deadline_one"
 	// KeyHandoffBidNoDeadline は、締め切りを待たない設定のときに入札のコメントの2行目に出る。
 	KeyHandoffBidNoDeadline Key = "handoff.bid.no_deadline"
-	// KeyHandoffHoldAssigned は hold のコメントの1行目に出る（担当になったアカウントのログイン名を差し込む）。
+	// KeyHandoffHoldAssigned は hold のコメントの1行目に出る（担当になった continuo の表示名を差し込む。issue #369）。
+	// **入札を経ない hold にも出るので、入札の説明は含めない**（入札に勝ったときは KeyHandoffHoldBidWon を続ける）。
 	KeyHandoffHoldAssigned Key = "handoff.hold.assigned"
+	// KeyHandoffHoldBidWon は、入札に勝ったときだけ hold の1行目に続けて出す、なぜその continuo なのかの文である
+	// （issue #369 実装レビュー3周目）。
+	KeyHandoffHoldBidWon Key = "handoff.hold.bid_won"
 	// KeyHandoffHoldStarting は hold のコメントの2行目に出る（branch の名前を差し込む）。
 	KeyHandoffHoldStarting Key = "handoff.hold.starting"
 	// KeyHandoffHoldStartingNoBranch は、branch の名前を組み立てられなかったときに
 	// hold のコメントの2行目に出る。
 	KeyHandoffHoldStartingNoBranch Key = "handoff.hold.starting_no_branch"
 	// KeyHandoffHoldDirectChatReturned は、direct chat から作業中の Status へ戻したときの hold の
-	// 人間向けの1行目に出る（設計 3-83h。自分のログイン名を差し込む）。
+	// 人間向けの1行目に出る（設計 3-83h。自分の表示名を差し込む。issue #369）。
 	// **印と JSON は入札の hold と同じにする。**人間向けの文だけが違う。
 	KeyHandoffHoldDirectChatReturned Key = "handoff.hold.direct_chat_returned"
 	// KeyHandoffReleasedReassign は released のコメントの1行目に出る。
 	KeyHandoffReleasedReassign Key = "handoff.released.reassign"
-	// KeyHandoffReleasedDoNotPush は released のコメントの2行目に出る（担当を外されたアカウントのログイン名を差し込む）。
+	// KeyHandoffReleasedDoNotPush は released のコメントの2行目に出る（担当を外された continuo の ULID（`from`）を差し込む。issue #369）。
 	KeyHandoffReleasedDoNotPush Key = "handoff.released.do_not_push"
 	// KeyHandoffReleasedWeeklyWaitLimit は、1週間の枠を待つ上限を超えて自分で手放したときの
-	// released のコメントの2行目に出る（gh のアカウント名を差し込む。issue #197）。
+	// released のコメントの2行目に出る（手放した continuo の表示名を差し込む。issue #197 / #369）。
 	//
 	// **こちらは `after_run` が成功したときに出す。**文面は「`after_run` が `git push` を含むなら」と
 	// 条件を付ける（continuo は `after_run` の中身を知らない）。
 	KeyHandoffReleasedWeeklyWaitLimit Key = "handoff.released.weekly_wait_limit"
 	// KeyHandoffReleasedWeeklyWaitLimitNoPush は、同じ理由で手放したが
-	// `workspace_hooks.after_run` が走らなかったときの2行目に出る（gh のアカウント名を差し込む）。
+	// `workspace_hooks.after_run` が走らなかったときの2行目に出る（手放した continuo の表示名を差し込む）。
 	//
 	// **remote に続きが入っていない可能性がある。**次に拾う機械へそれを伝える。
 	KeyHandoffReleasedWeeklyWaitLimitNoPush Key = "handoff.released.weekly_wait_limit_no_push"
 	// KeyHandoffReleasedWeeklyWaitLimitNotStarted は、担当が自分の issue に着手する前に、1週間の枠を待つ
 	// 上限を超えていて使用率100%なので、Claude Code も `after_run` も走らせずに手放したときの2行目に出る
-	// （gh のアカウント名を差し込む。issue #262）。
+	// （手放した continuo の表示名を差し込む。issue #262 / #369）。
 	KeyHandoffReleasedWeeklyWaitLimitNotStarted Key = "handoff.released.weekly_wait_limit_not_started"
 	// KeyHandoffReleasedHoldWithdrawn は着手する前に担当continuo が別の continuo へ移ったので hold を取り下げた released の本文である（issue #369）。
 	KeyHandoffReleasedHoldWithdrawn Key = "handoff.released.hold_withdrawn"
@@ -328,6 +332,9 @@ const (
 	KeyHandoffReleasedHandedOverHead Key = "handoff.released.handed_over_head"
 	// KeyHandoffReleasedHandedOverEmptyHead は欄が空のまま別の continuo が担当を取ったので手を離した released の1行目である（issue #369）。
 	KeyHandoffReleasedHandedOverEmptyHead Key = "handoff.released.handed_over_empty_head"
+	// KeyHandoffReleasedHandedOverNotContinuoHead は、担当continuo の値が continuo の選択肢でなくなったので手を離した
+	// released の1行目である（手を離した continuo の表示名を差し込む。issue #369 実装レビュー3周目）。
+	KeyHandoffReleasedHandedOverNotContinuoHead Key = "handoff.released.handed_over_not_continuo_head"
 	// KeyHandoffReleasedHandedOverDirectChat は、direct chat のあいだに担当が移ったときの2行目に出る（branch を差し込む）。
 	// **push したかは確かめていない**（人間が操作中だった）。
 	KeyHandoffReleasedHandedOverDirectChat Key = "handoff.released.handed_over_direct_chat"
@@ -1311,6 +1318,11 @@ const (
 	KeyDashboardGateReasonForeignOption Key = "dashboard.gate_reason_foreign_option"
 	// KeyDashboardGateRemedyForeignOption は、担当continuo の値が continuo の選択肢ではない行の直し方に出る。
 	KeyDashboardGateRemedyForeignOption Key = "dashboard.gate_remedy_foreign_option"
+	// KeyDashboardGateReasonDuplicateField は、担当continuo という名前の欄が2つあり、値が使わない欄にしか無い行の理由に出る
+	// （値。issue #369 実装レビュー3周目）。
+	KeyDashboardGateReasonDuplicateField Key = "dashboard.gate_reason_duplicate_field"
+	// KeyDashboardGateRemedyDuplicateField は、同じ行の直し方に出る。
+	KeyDashboardGateRemedyDuplicateField Key = "dashboard.gate_remedy_duplicate_field"
 	// KeyDashboardBadgeNotNoticed は案内をまだ書いていない行の印に出る。
 	KeyDashboardBadgeNotNoticed Key = "dashboard.badge_not_noticed"
 	// KeyDashboardBadgeNoticeCapped はコメントが上限で切れていて確かめられなかった行の印に出る。
@@ -3065,8 +3077,6 @@ const (
 	KeyAbandonErrNotStarted Key = "abandon.err_not_started"
 	// KeyDoctorInstanceNotStarted はdoctor でまだ起動していないディレクトリを見たときに添える（issue #369）。
 	KeyDoctorInstanceNotStarted Key = "doctor.instance.not_started"
-	// KeyDoctorInstanceUnreadable はdoctor が state.json を読めないときに添える（issue #369）。
-	KeyDoctorInstanceUnreadable Key = "doctor.instance.unreadable"
 	// KeyDoctorInstanceBlocked はdoctor が、常駐が起動を止める .continuo_state/ を見つけたときに出る（issue #369 実装レビュー2周目）。
 	KeyDoctorInstanceBlocked Key = "doctor.instance.blocked"
 	// KeySocketpathPrepareTooLong は socket のパスが長すぎるときに CONTINUO_RUNTIME_DIR を案内する（issue #369）。
@@ -3209,6 +3219,7 @@ var allKeys = []Key{
 	KeyHandoffBidNoDeadline,
 	KeyHandoffHoldAssigned,
 	KeyHandoffHoldStarting,
+	KeyHandoffHoldBidWon,
 	KeyHandoffHoldStartingNoBranch,
 	KeyHandoffHoldDirectChatReturned,
 	KeyHandoffReleasedReassign,
@@ -3219,6 +3230,7 @@ var allKeys = []Key{
 	KeyHandoffReleasedHoldWithdrawn,
 	KeyHandoffReleasedHandedOverHead,
 	KeyHandoffReleasedHandedOverEmptyHead,
+	KeyHandoffReleasedHandedOverNotContinuoHead,
 	KeyHandoffReleasedHandedOverDirectChat,
 	KeyHandoffReleasedHandedOverRemoved,
 	KeyHandoffReleasedHandedOverKeptPushed,
@@ -3606,6 +3618,8 @@ var allKeys = []Key{
 	KeyDashboardNoteGated,
 	KeyDashboardGateReasonForeignOption,
 	KeyDashboardGateRemedyForeignOption,
+	KeyDashboardGateReasonDuplicateField,
+	KeyDashboardGateRemedyDuplicateField,
 	KeyDashboardBadgeNotNoticed,
 	KeyDashboardBadgeNoticeCapped,
 	KeyDashboardBadgeNoticeNoBody,
@@ -4270,7 +4284,6 @@ var allKeys = []Key{
 	KeyConfigValidateConfigDirMissing,
 	KeyAbandonErrNotStarted,
 	KeyDoctorInstanceNotStarted,
-	KeyDoctorInstanceUnreadable,
 	KeyDoctorInstanceBlocked,
 	KeySocketpathPrepareTooLong,
 	KeyOrchestratorStateDirNotAbs,

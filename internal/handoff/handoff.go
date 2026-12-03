@@ -167,6 +167,10 @@ type Released struct {
 	// EmptyValue は、引き継ぎで手を離したとき担当continuo の欄が空だった（別の continuo の hold が新しかった）かである。
 	// **本文の1行目を選ぶためだけにある。JSON には書かない**（機械は `from` しか見ない）。
 	EmptyValue bool `json:"-"`
+	// NotContinuoValue は、引き継ぎで手を離したとき担当continuo の値が continuo の選択肢ではなかった
+	// （人間が画面で足した選択肢・同じ名前の別の欄の値）かである（issue #369 実装レビュー3周目）。
+	// **本文の1行目を選ぶためだけにある。JSON には書かない。**
+	NotContinuoValue bool `json:"-"`
 }
 
 // 引き継ぎで手を離したときの `Pushed` の値（issue #369）。
@@ -844,11 +848,13 @@ func bidDeadlineLine(window time.Duration) string {
 	return i18n.T(i18n.KeyHandoffBidDeadline, minutes)
 }
 
-// FormatHold は hold のコメントの本文を組み立てる（設計 3-77b）。
+// FormatHold は、入札を経ない hold のコメントの本文を組み立てる（設計 3-77b）。
 //
 // **JSON の下に、人間が読む2行を置く**（released と同じ形。設計 3-77c）。
-// 誰が担当になったのか・なぜその機械なのか・これから何が始まるのかを、
-// issue の上だけで読めるようにする。
+// 誰が担当になったのか・これから何が始まるのかを、issue の上だけで読めるようにする。
+//
+// **入札の説明は書かない**（issue #369 実装レビュー3周目）。人間が担当continuo を選んだ issue に着手するとき・
+// 欄が自分へ戻って書き直すときは、入札をしていない。入札に勝ったときは FormatBidHold を使う。
 //
 // **足す文に `}` を入れてはならない**（FormatBid と同じ理由）。
 //
@@ -857,6 +863,18 @@ func bidDeadlineLine(window time.Duration) string {
 func FormatHold(h Hold) string {
 	return config.HandoffHoldMarker + "\n" + marshalLine(h) + "\n\n" +
 		i18n.T(i18n.KeyHandoffHoldAssigned, h.Owner) + "\n" +
+		holdStartingLine(h.Branch) + "\n"
+}
+
+// FormatBidHold は、入札に勝ったときの hold のコメントの本文を組み立てる（設計 3-77b）。
+//
+// **先頭の印と JSON は FormatHold と同じである。**1行目のあとに、なぜその continuo なのか（入札で決まった）を足す。
+//
+// h: 書く hold。
+// 戻り値: 印を先頭に置いたコメント本文。
+func FormatBidHold(h Hold) string {
+	return config.HandoffHoldMarker + "\n" + marshalLine(h) + "\n\n" +
+		i18n.T(i18n.KeyHandoffHoldAssigned, h.Owner) + i18n.T(i18n.KeyHandoffHoldBidWon) + "\n" +
 		holdStartingLine(h.Branch) + "\n"
 }
 

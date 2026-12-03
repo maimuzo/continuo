@@ -145,6 +145,9 @@ func TestAssignee_控えの書き戻しはいちばん新しいholdが別のcont
 // 与える情報: 成果のコメントを書いて review を表明するエージェント。Status の書き込みを関門で止め、
 // そのあいだに値を別の continuo の選択肢へ替える。after_run は走ると目印のファイルを作る。
 // 成功条件: run が終わったあと、目印のファイルが無いこと。値が別の continuo の選択肢のままであること。
+// **止めているのは finishRunClaimed の after_run の直前の divertIfHandedOff である**（review の表明は failure_state を
+// 持たないので、Status を書く直前の読み直しは通らない）。担当が移らなければ after_run が走ることは、
+// review3_owner_test.go の TestLifecycle_担当が移らなければafter_runを走らせる が対照として確かめる。
 func TestLifecycle_終わらせる途中で担当が移ったらafter_runを走らせない(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "after_run_ran")
 	script := "touch '" + marker + "'"

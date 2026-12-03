@@ -1461,7 +1461,7 @@ stateDiagram-v2
 | `statusline-fetch/workspaces.json` | 作ったまま閉じていない statusline取得用の workspace の ID | **continuo が落ちたあとに、その workspace を閉じるため**。置いたままにすると、上限が明けたときに Claude Code が自分で続きを始めうる | その workspace は herdr の画面に残る。人間が手で閉じてよい |
 | `state.json` | この continuo の ULID（`continuo_id`）と、作ったときの `.continuo_state/` の絶対パス（`state_dir`） | **continuo が誰かを決めるため**（3-17。issue #369） | 次の起動で新しい ULID を作る。担当continuo が前の ULID の issue は誰も拾わないので、人間が担当continuo を付け直す |
 | `branches.json` | 自分が作った branch と、引き継いで checkout した branch の名前 | **同じ機械の continuo は clone を共有するので、孤児の掃除が他の continuo の branch を消さないため**（3-9c。issue #369） | 孤児の掃除が branch を消さなくなるだけである（消し残しは人間が `git branch -D` で消す） |
-| `released.json` | item ごとに2通りの控えを置く。(1) released を書いた控え: 書いた時刻と、そのときのいちばん新しい hold のコメントの URL（末尾にコメント ID が付く。読めなければ空）。(2) 書き直し待ちの控え（`pending: true`）: 自分から手放したのに released を書けなかった issue の、書き直す先のノード ID・branch・理由と、書けなかった時刻（3-77g） | (1) **run の無い worktree について、released を2度書かないため**（3-77b・3-77c。issue #369）。引き継ぎで手を離した道のほか、自分から手放した道（`releaseOwnValue`・`releaseStrayHold`・書き直し）も、書けたらこの控えを残す。(2) **再起動をまたいでも、手放した issue に着手せず、released を書き直し続けるため**（3-77g） | (1) 同じ issue に released がもう1件書かれるだけである。(2) 自分の生きた hold が残るので、自分は「値が空＋自分の hold」と読んでその issue に再び着手し、他の continuo は `idle_timeout_ms` のあいだ待たされる |
+| `released.json` | item ごとに2通りの控えを置く。(1) released を書いた控え: 書いた時刻と、そのときのいちばん新しい hold のコメントの URL（末尾にコメント ID が付く。読めなければ空）。(2) 書き直し待ちの控え（`pending: true`）: 自分から手放したのに released を書けなかった issue の、書き直す先のノード ID・branch・理由と、書けなかった時刻（3-77g） | (1) **run の無い worktree について、released を2度書かないため**（3-77b・3-77c。issue #369）。引き継ぎで手を離した道のほか、自分から手放した道（`releaseOwnValue`・`releaseStrayHold`・書き直し）も、書けたらこの控えを残す。どの道で書いたかを `kind` に持つ（`handed_over` は pane と worktree の扱いまで済ませた、`released` は自分から手放して worktree に触っていない。`kind` の無い前の版の控えは `handed_over` と読む）。`released` の控えは、あとで値が別の continuo の選択肢になったときに worktree を扱う released をもう1通書くことを止めない（3-77c の「run の無いとき」）。(2) **再起動をまたいでも、手放した issue に着手せず、released を書き直し続けるため**（3-77g） | (1) 同じ issue に released がもう1件書かれるだけである。(2) 自分の生きた hold が残るので、自分は「値が空＋自分の hold」と読んでその issue に再び着手し、他の continuo は `idle_timeout_ms` のあいだ待たされる |
 | `own-items.json` | 担当continuo の値が自分の選択肢だった item の node ID | **別の continuo が古い一覧で選択肢を書いて自分の選択肢を消したとき、値を書き戻す先を知るため**（3-77b。issue #369） | 消されたときに、巡回で読む item の値しか書き戻せない |
 
 **`quota.json` は外から観測した値の写しであり、scheduler の状態ではない。**真の値はアカウントの側にあり、次の usage API の応答かステータスラインで上書きされる。
@@ -4501,7 +4501,7 @@ usage API は費用のかからない読み取りなので主にし、ステー�
 同じ巡回の着手の判定は「担当は自分」という古い写しのまま進む。**手放したばかりの issue に、同じ機械がもう1度
 Claude Code を起こし、別の機械も入札して拾うので、同じ branch で2台が動く。**
 **着手の段2 は、Status を書く前に issue を ID 指定で取り直している。その担当continuo の値も見る**
-（`internal/orchestrator/dispatch.go` の `ownAssigneeLostSinceSnapshot`）。
+（`internal/orchestrator/dispatch.go` の `ownValueLostSinceSnapshot`）。
 **候補の写しでは自分が担当だったのに、取り直したら値が自分の選択肢でないときは、着手しない。**問い合わせは増えない。
 **バックオフを挟んだやり直しには当てない。**止めたあとの後始末が違うためである。やり直しで止めると `undoHandoffAcquire` を通り、入札で取った担当だったときは `released` のコメントを書く。担当が別の機械へ移っている issue へ「手放した」と書くことになる。**だから、人間が担当を外した run のやり直しは、この1段では止まらない。**そちらは走り出したあとの `reconcileRunning` が止める。
 
@@ -4834,16 +4834,13 @@ continuo の再起動まで返さない。**段4 の理由欄が名指しして�
 
 ```json
 <!-- continuo:released -->
-{"from":"octocat","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00","reason":"weekly_wait_limit"}
+{"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","from":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00","reason":"weekly_wait_limit"}
 ```
 
-> **この issue の担当は外れました。次の担当は入札で決め直します。**
-> **octocat が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**
-> `workspace_hooks.after_run` は実行済みです。**その中身が `git push` を含むなら、
-> この branch を次に取る機械は remote の続きから始められます。**
-> 含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。
+> **この issue の担当continuo は空になりました。次の担当は入札で決め直します。**
+> **worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y が1週間の枠を待つ上限を超えたので、自分で担当を手放しました。**workspace_hooks.after_run は実行済みです。**その中身が `git push` を含むなら、この branch を次に取る機械は remote の続きから始められます。**含まないなら、この worktree にだけ commit が残っています（worktree は残してあります）。
 
-**1行目は、外された側と共通である。**差し込むのは機械の名前だけで、上限の分数は入らない。
+**1行目は、外された側と共通である。**2行目に差し込むのは自分の表示名（`owner`。`owner_id` と `from` が同じ、自分から手放した released なので表示名で書く）だけで、上限の分数は入らない。
 
 **`git push` を含むかどうかを断言しない。**`after_run` は利用者が書いた任意のコマンドで、
 **continuo はその中身を読まない。**「remote の続きから始めてください」と言い切ると、
@@ -5181,7 +5178,7 @@ usage API を叩かず、資格情報を読まない。issue ごとの設定フ�
 | 契約を上げた・サーバーが期間の途中で使用率を戻した | 立て直しても、その `resets_at` まで高い値が残る。次の5時間の区切りを過ぎてから `quota.json` を消して立て直せば戻る |
 | アカウントを替えた | 替える前の値が `quota.json` から戻る。替える前のアカウントの 100 が残っていると、その `resets_at`（最長7日）まで着手を止め、statusline取得も開かない。走っている run も、回復待ち（`quotaAtFull` は新しさを問わない）と判定され続けて stall にならず、枠を占める。閾値を上げても、入札は値を読めずに見送る。替える前から開いている pane が、期間が切れる時刻かプロンプトキャッシュの期限に、替える前の7日の値を送りうる。どちらも、止めて `quota.json` を消して立て直せば直る |
 | statusline取得の workspace が開いている clone | issue の着手が、それが閉じるまで待つ（多くは十数秒、長いと数分）。値が届かない間は、先頭の clone が5分のうち3分あまり押さえられる。同じ巡回で着手する別の clone の issue も待つ。その clone の run が終わるときは、片付けが待つ間スロットを占める（3-4d） |
-| 別のプロセスとは順番を決めない（issue #369 で、clone ごとのロックファイル `continuo-workspace.lock` でプロセスをまたいでも順番を決めるようにした。3-4d） | 別のディレクトリの2つ目の continuo・`continuo abandon` が同じ clone で `worktree.open` をすると、親にされうる。閉じずに WARN を出し、子が閉じたあとに閉じる。**「子が居るか」は同じ clone の linked worktree が居るかで見る**（herdr の一覧はどれがどれの子かを返さない）ので、同じ clone の別の issue が走っている間は、子の居なくなった親も閉じない |
+| 別のプロセスの閉じ残しは親にされうる（別のプロセスとの順番は、clone ごとのロックファイル `continuo-workspace.lock` で決める。3-4d） | 持ち主の continuo が止まった・落ちたために閉じ残された statusline取得の workspace は、ロックが放されているので、別のディレクトリの continuo・`continuo abandon` が同じ clone で `worktree.open` をすると、親にされうる。閉じずに WARN を出し、子が閉じたあとに閉じる。**「子が居るか」は同じ clone の linked worktree が居るかで見る**（herdr の一覧はどれがどれの子かを返さない）ので、同じ clone の別の issue が走っている間は、子の居なくなった親も閉じない |
 | 値が1つも入らない機械 | usage API が読めず、しかも Pro / Max 以外・API キー・`--restricted` を持たない古い Claude Code（2.1.248 より前）・`trust.repositories` に信頼済みの clone が無い、のどれかでは、run が無い状態から値が入らず、**自動の着手が止まり続ける。**usage API の切り替えの WARN と statusline取得（か取得止め）の WARN が理由を出す |
 | API キーの機械 | `rate_limit.source: none` にしていなければ、`oauth_usage_api` では立て直しごとに haiku の会話が最大1回（1回約600トークン）従量で課金される。`statusline` では1日最大288回になる。`none` にする |
 | 起動した直後に上限に当たっている Pro / Max の機械 | 起動した直後から usage API が誤りで、しかも statusline取得の最初の応答が上限で断られると、1度も読めていないので取得止めになる（API キーの機械と見分けられない）。usage API が読めるか、pane の run から使用率を持つ行が届くまで解けない（run も無ければ立て直すまで） |
@@ -10496,9 +10493,11 @@ released（`from` は外された側の `owner_id`）を書く。そのあと、
 <!-- continuo:hold -->
 {"owner_id":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","owner":"worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-29T18:45:00+09:00"}
 
-**この issue の担当は continuo worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y に決まりました。**
+**この issue の担当は worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y に決まりました。**入札した continuo のうち、レートリミットの枠の余裕がいちばん大きいものです。
 **これから branch continuo/octocat/hello-world/188 で作業を始めます。**進捗はこの issue のコメントへ書きます。
 ```
+
+**入札を経ずに書く hold は、1行目の「入札した continuo のうち…」を書かない**（`FormatHold`。入札に勝ったときは `FormatBidHold`）。人間が担当continuo を選んだ issue に着手するときと、欄が自分へ戻って書き直すときは、入札をしていない。
 
 **勝った continuo は、欄を自分の表示名の選択肢にしてから hold を書く**（`SetAssigneeValue`）。
 **ここも JSON の下に、人間が読む2行を置く**（入札と同じ。3-77a）。
@@ -10553,8 +10552,8 @@ released（`from` は外された側の `owner_id`）を書く。そのあと、
 <!-- continuo:released -->
 {"owner_id":"01JG4A9R5X6P7Q8S9T0V1W2X3K","owner":"01JG4A9R5X6P7Q8S9T0V1W2X3K","from":"01JF3Z8Q4W5N6P7R8S9T0V1X2Y","branch":"continuo/octocat/hello-world/188","at":"2026-08-30T09:00:00+09:00"}
 
-**この issue の担当は外れました。次の担当は入札で決め直します。**
-**continuo worker1_01JF3Z8Q4W5N6P7R8S9T0V1X2Y で走っていた作業は、この branch へ push しないでください。**
+**この issue の担当continuo は空になりました。次の担当は入札で決め直します。**
+**01JF3Z8Q4W5N6P7R8S9T0V1X2Y で走っていた作業は、この branch へ push しないでください。**
 ```
 
 **`owner_id` は書いた側、`from` は外された側の ULID である**（3-77-0）。**どの hold を手放したかは `from` で照らす。**
@@ -10589,8 +10588,8 @@ released（`from` は外された側の `owner_id`）を書く。そのあと、
 | **印の付いた run が Status を書く道** | Status を実際に書く本体（`finishRunClaimed`・`abandonRunClaimed`・`failRun`）の頭で止め、Status・通知・`ensureAgentComment`・`runAfterRun`・Status で決める worktree の片付け・やり直しの積みを全部飛ばし、run の登録から外して「run の無いとき」の道へ回す。`rewriteAutomatedState` と表明どおりに Status を動かす `applySignals` の書き込みでは、Status を書かなかったものとして返すだけにする。復元が書く Status（`applyOrphanRunningAction` と `moveToFailure` の呼び出し元）も、頭で欄の値を見て、他の continuo の選択肢なら Status も通知も書かずに「run の無いとき」の道へ回す。本体を通らずに通知・after_run・閉じた記録を出す道（`finishRunUnknownState` の `postHandoffComment`・`stopForUnknownStateAsync`・`stopAndReleaseAsync`）も、同じ道へ入れる。**終わり処理の途中でも読み直す**（`divertIfHandedOff`）。入口で印を見るだけでは、終わり処理の長い待ち（worker の停止・成果のコメントを書かせる turn など）のあいだに担当が移ったときに、Status と after_run を書いてしまう（巡回の担当の確かめは、終わらせている最中の run を飛ばす）。そこで、`failure_state` などの Status を書く直前と `runAfterRun` の直前（`finishRunClaimed`・`failRun`・`abandonRunClaimed`（リトライが残る枝は after_run の直前だけ））、`stopAndReleaseAsync` の after_run の直前、`stopForUnknownStateAsync` と `finishRunUnknownState` の通知の直前で、印があればそのまま、印が無ければ欄を読み直し、他の continuo の選択肢なら印を付けて、Status も通知も書かず after_run も走らせずに手を離す道（`leaveForHandoffClaimed`。pane を閉じ、登録から外し、released）へ入る。値が空・自分の選択肢・continuo の選択肢でない値・読めないときは、いまどおり続ける（止めない側）。成果のコメントを書かせられなかった道で担当が移っていたと分かったとき（`foreignOwnedForFailure`）も印を付けるので、続く after_run の直前で読み直さずに手を離す | 担当が外れた continuo が、新しい担当の issue の Status を書かない。登録に残すと `max_concurrent_agents` の枠を握り続け、やり直しに積むと外れた issue に再び着手する |
 | **エージェントが先に気づいたとき** | 担当の確かめ（5-3w）で移ったと分かったら、いちばん新しい hold が自分の continuo のもので、それより後にその hold への released が無いかを見る（確かめのスクリプトが出す）。自分のものなら commit して push し、手元の判断票を issue へ貼り、続きを issue に書き、`CONTINUO-STATUS: working` で終える。自分のものでなければ、push せずに commit だけして、branch と短い hash を issue に書いて `working` で終える。continuo はその turn の終わりで上の道へ入る | 前の版の「push せずに blocked」だと Status が Blocked へ動き、新しい担当が候補に取らない。手元の判断票は worktree の git の管理ディレクトリにあり、片付けで消える |
 | **前の担当（direct chat のとき）** | 3-83h の「手を離す経路」（turn を送らない・push しない・コメントしない・after_run を走らせずに pane を閉じ、印を外す・worktree は残す）のまま入り、そのあとで released（`from` に自分の `owner_id`、push は「人間が操作中だったため確かめていない」）を1度書く | direct chat の pane では人間が打ち込んでいるので、continuo は turn を送らない（3-83）。push するかを決めるのは、その pane で話している人間である。FAQ に「direct chat 中に担当を移すときは、先にその pane で commit して push させてから担当continuo を書き換える」と書く |
-| **前の担当（run の無いとき・そのほか）** | 巡回ごとに、自分の ULID の下の worktree のうち run の無いもの（Blocked など）を集め、身元ファイルの `project_item_id` で欄の値をまとめて読む（1回の問い合わせ）。他の continuo の選択肢になっていて、まだその worktree について released を書いていなければ、pane があれば閉じる → push 済みで手元に変更が無ければ片付ける → released を書く。push していない変更が残っていれば、released にその branch と短い hash と、worktree を残したことと、前の担当のディレクトリで `continuo abandon <issue の URL>` を叩くことを書く。書いたことは `.continuo_state/released.json`（issue ごとに、書いた時刻と、そのときのいちばん新しい hold のコメントの URL）に控え、同じ issue に自分の hold が新しく書かれるまでは2度書かない（hold を書いたら控えを消す）。引き継ぎの印が付いた run が stall で打ち切られたとき・使用率の上限で止まったままのとき・`failure_state` の道に当たったときも同じ道へ入る。continuo を止めたあとの復元で欄が既に変わっていたときは、pane が生きていて、いちばん新しい hold が自分のもので released が無いなら印を付けて push を頼む道へ、そうでなければこの道へ入る。**欄が空でも、いちばん新しい hold が他の continuo のもので自分の hold が外れているなら、同じ道へ入る**（`handOverIdleWorktree`。値が空のときの判定は `emptyValueTakenFromSelf` の1つで決め、走っている run の判定と揃える）。run から手を離したあとで released を書き損ねたとき、値が空のままだと、この道のほかにやり直す者がいないためである。**ただし、自分の hold に自分で released を書いた issue**（着手の取りやめ・1週間の手放し・hold の取り下げで、自分から手放したもの。`emptyValueStateOf` の `emptyValueReleasedBySelf`）**は、取られたのではないので、released をもう1件書かず、worktree にも Status で決める片付けにも触らない**（2通目の「別の continuo が担当を取りました」を書くと、入札の回を区切り直し、残すと言った worktree を消しうる）。走っている run の判定（`verifyHandoff`・`mayReleaseOwnWork` など）では、自分から手放した issue も「自分のものではない」と読む（止める側・動かさない側）。released を書けた道は全部（引き継ぎの手放し・`releaseOwnValue`・`releaseStrayHold`・書き直し待ちの書き直し）、`released.json` に「書いた」の控えを残すので、次の巡回からはコメントを読み直さずに止まるこのときの released の1行目は「担当continuo の欄が空になり、別の continuo が担当を取りました」と書く（「別の continuo の選択肢になっています」と書くと、欄を見た人が食い違いに迷う） | マージンを切った run は Blocked へ動いて終わるか、行き先を待って何も送らないので、引き継ぎのいちばん多い形がこれに当たる。この形ではエージェントがマージンを切った時点で commit して push している（スキル reporting-progress）。**continuo 自身は push しない**（エージェントが残した変更を continuo が勝手に公開しない） |
-| **hold を書いたあと、着手する前に担当が移ったとき** | 着手の門は、着手の前に hold を書くことがある。そのあと読み直しで担当continuo が別の continuo の選択肢になっていたと分かって取りやめたら（入札に勝って書く直前の読み直し（3-77b）と、Status を書く直前の読み直し（3-27））、自分の生きた hold が残っていれば、released（理由 `hold_withdrawn`。`from` に自分の `owner_id`）を書いて終わらせる（`releaseStrayHold`）。**欄には触らない。**本文は「着手する前に担当が移ったので hold を取り下げた」とだけ書き、「担当continuo は空になりました」も「push しないでください」も書かない（着手していない）。値が空のときは終わらせない。書けなければ書き直し待ちに控える（3-77g） | 残すと、新しい担当は前の担当の生きた hold を見て `idle_timeout_ms` のあいだ待たされる。値が空のときは、別の continuo が古い一覧で書いて自分の選択肢が一瞬消えただけのことがあり、そこで終わらせると、次の巡回で値を書き戻したときに担当が途切れる |
+| **前の担当（run の無いとき・そのほか）** | 巡回ごとに、自分の ULID の下の worktree のうち run の無いもの（Blocked など）を集め、身元ファイルの `project_item_id` で欄の値をまとめて読む（1回の問い合わせ）。他の continuo の選択肢になっていて、まだその worktree について released を書いていなければ、pane があれば閉じる → push 済みで手元に変更が無ければ片付ける → released を書く。push していない変更が残っていれば、released にその branch と短い hash と、worktree を残したことと、前の担当のディレクトリで `continuo abandon <issue の URL>` を叩くことを書く。書いたことは `.continuo_state/released.json`（issue ごとに、書いた時刻と、そのときのいちばん新しい hold のコメントの URL）に控え、同じ issue に自分の hold が新しく書かれるまでは2度書かない（hold を書いたら控えを消す）。引き継ぎの印が付いた run が stall で打ち切られたとき・使用率の上限で止まったままのとき・`failure_state` の道に当たったときも同じ道へ入る。continuo を止めたあとの復元で欄が既に変わっていたときは、pane が生きていて、いちばん新しい hold が自分のもので released が無いなら印を付けて push を頼む道へ、そうでなければこの道へ入る。**欄が空でも、いちばん新しい hold が他の continuo のもので自分の hold が外れているなら、同じ道へ入る**（`handOverIdleWorktree`。値が空のときの判定は `emptyValueTakenFromSelf` の1つで決め、走っている run の判定と揃える）。run から手を離したあとで released を書き損ねたとき、値が空のままだと、この道のほかにやり直す者がいないためである。**ただし、自分の hold に自分で released を書いた issue**（着手の取りやめ・1週間の手放し・hold の取り下げで、自分から手放したもの。`emptyValueStateOf` の `emptyValueReleasedBySelf`）**は、値が空のあいだは取られたのではないので、released をもう1件書かず、worktree にも Status で決める片付けにも触らない**（2通目の「別の continuo が担当を取りました」を書くと、入札の回を区切り直し、残すと言った worktree を消しうる）。**そのあとで値が別の continuo の選択肢になったら、次の巡回でこの道に入る**（pane を閉じ、push 済みで手元に変更が無ければ worktree を片付け、worktree の扱いと abandon の案内を書いた released を1通書く）。自分から手放したときの released は worktree に触っていないので、扱わずに止まると、pane と worktree が残り、同じ PC の新しい担当は branch が出たままなので着手を見送り続ける。走っている run の判定（`verifyHandoff`・`mayReleaseOwnWork` など）では、自分から手放した issue も「自分のものではない」と読む（止める側・動かさない側）。released を書けた道は全部、`released.json` に「書いた」の控えを残し、どの道で書いたかを `kind` に持つ（引き継ぎの手放しは `handed_over`、`releaseOwnValue`・`releaseStrayHold`・書き直し待ちの書き直しは `released`。`kind` の無い前の版の控えは `handed_over` と読む）。次の巡回からコメントを読み直さずに止まるのは `handed_over` の控えだけである（`handedOverWritten`）。`released` の控えなら、値が別の continuo の選択肢になった巡回でこの道を通し、書いたら控えを `handed_over` にする。値が空のときの released の1行目は「担当continuo の欄が空になり、別の continuo が担当を取りました」と書く（「別の continuo の選択肢になっています」と書くと、欄を見た人が食い違いに迷う） | マージンを切った run は Blocked へ動いて終わるか、行き先を待って何も送らないので、引き継ぎのいちばん多い形がこれに当たる。この形ではエージェントがマージンを切った時点で commit して push している（スキル reporting-progress）。**continuo 自身は push しない**（エージェントが残した変更を continuo が勝手に公開しない） |
+| **hold を書いたあと、着手する前に担当が移ったとき** | 着手の門は、着手の前に hold を書くことがある。そのあと読み直しで担当continuo が別の continuo の選択肢になっていたと分かって取りやめたら（Status を書く直前の読み直し（3-27）。入札に勝って書く直前の読み直し（3-77b）では、まだ hold を書いていないので当たらない）、この着手の門が今回書いた hold（JSON の `at` で照らす）が、いちばん新しい生きた hold のままなら、released（理由 `hold_withdrawn`。`from` に自分の `owner_id`）を書いて終わらせる（`releaseStrayHold`）。今回 hold を書いていなければ何もしない（以前からの自分の hold と worktree は、次の巡回でこの表の「run の無いとき」の道が、branch と短い hash を書いた released で扱う。ここで取り下げると、その released を書けなくなる）。**欄には触らない。**本文は「着手する前に担当が移ったので hold を取り下げた」とだけ書き、「担当continuo は空になりました」も「push しないでください」も書かない（着手していない）。値が空のときは終わらせない。書けなければ書き直し待ちに控える（3-77g） | 残すと、新しい担当は前の担当の生きた hold を見て `idle_timeout_ms` のあいだ待たされる。値が空のときは、別の continuo が古い一覧で書いて自分の選択肢が一瞬消えただけのことがあり、そこで終わらせると、次の巡回で値を書き戻したときに担当が途切れる |
 | **新しい担当** | 欄が自分の選択肢でも、生きた hold が他の持ち主のものなら着手しない。released が書かれるか期限を過ぎれば着手する。着手するときは hold を書く | 前の担当の push を待ってから remote の branch を取り込むため。前の担当の機械が落ちていても、いつかは進む |
 | **同じ PC で、その issue の branch が前の担当の worktree に出たままのとき** | 新しい担当は、入札・hold・Status を書く前に、clone の `git worktree list --porcelain` で、その branch が自分の ULID の下のその issue のパス以外の worktree に出ていないかを見る。出ていれば、その巡回では着手も direct chat の用意も見送り、その worktree のパスと片付け方（前の担当のディレクトリで `continuo abandon <issue の URL>`）を WARN に書く（同じ issue で1時間に1度）。見送りは失敗に数えない（`agent.max_retries` を使わない）。自分の `workspace.root` の下の、どの ULID の段の下でもない worktree なら、「前の版の worktree か、別の `workspace.root` を使う continuo の worktree です」と書き、`git -C <clone> worktree remove <パス>` の手を添える | 他人の作業中の worktree を壊さない。hold と Status を書く前に見るので、巡回ごとに hold が積まれない |
 | **上げたときの作業中の issue** | 移さない。前の版が付けた assignee も前の版の印も読まないので、担当continuo が空の issue として、入札か人間の選択で決め直す。`docs/upgrading.md` に「上げる前に、前の版で残った worktree を前の版の `continuo abandon` で片付ける」を書く | 人間の答え「移さなくていい。バージョンアップ時にはrun中のissueは無いものとして扱い、改めて人間が担当continuo欄から選択するか、入札して決定する」 |
@@ -12007,7 +12006,7 @@ issue に無駄なコメントが積まれ、その turn が「終わった」�
 
 **`stopAndReleaseAsync` は、その4本目である。**あちらは入口で断る。**入口のあと goroutine の中で `after_run` → `stopWorker` → `release` と進むので、`release` の直前にも同じ打ち切りを置く。**
 **5本目は `stopForUnknownStateAsync`**（`Ice Box` などの知らない Status へ抜けた run を止める）。コメント → `after_run` → `stopWorker` → `release` と進むので、**上の3つと同じ打ち切りを、コメントの直前と `release` の直前に置く。**
-**6本目は `stopBecauseHandoffLost`**（担当を外されたとき）。**先に direct chat を抜けさせてから閉じる**（3-83h の手を離す経路の段1 と同じ）。担当continuo が別の continuo に替わっているので、人間が direct chat へ入れていても手を離すのが正しい。
+**6本目は `leaveForHandoffClaimed`**（担当を外されたとき。`internal/orchestrator/handover.go`）。**先に direct chat を抜けさせてから閉じる**（3-83h の手を離す経路の段1 と同じ）。担当continuo が別の continuo に替わっているので、人間が direct chat へ入れていても手を離すのが正しい。
 **このほかに、意図して印を外す道が2本ある**（用意が落ちたとき `failDirectChatSetup`・着手の段2 で取りやめたとき）。どちらも direct chat の run を守る必要が無い（前者は continuo が開いたばかりの pane、後者は pane がまだ無い）。
 
 **3箇所とも、入口の1回だけでは足りない。**`finishRunClaimed` は入口のあと `ensureAgentComment`（`agent.prompt` を最大 `claude.turn_timeout_ms` 待つ）と `after_run` の hook を通ってから `release` する。
@@ -12034,12 +12033,12 @@ issue に無駄なコメントが積まれ、その turn が「終わった」�
 | turn ループの先頭 | **`agent.max_dispatch_turns` の判定より前に置く。**あとだと `finishRun(failure_state)` が走る。**印に加えて、控えの Status（最後に取り直したカードの Status）が `direct_chat_state` のときも送らない**（下の `wakeRuns` の行と同じ理由）。控えだけが当たったときは、送る印を立て直してから抜ける |
 | turn ループの `switch outcome` の手前と、`turnBlocked` で subagent を待ったあと | `turnBlocked` は esc を送ってから引き渡す。**送られた esc は取り消せない。**subagent を待つあいだ（最大 `claude.poll_wait_ms`）に direct chat へ入ると待ちがすぐ切れるので、**esc を送る直前にもう1度見る** |
 | `handleTurnEnd` の入口 | すり抜けると `applySignals` が走る |
-| **担当の確かめ直し**（`verifyHandoff`） | **免除は置かない**（3-83h）。`verifyHandoff` は担当continuo の値が自分の選択肢なら止めない。direct chat に居られるのは値が自分の選択肢のときだけなので、ふつうは止まらない。**入口の門は内部の印を見るので、カードを動かしてから巡回が回る前に turn が終わると通り抜ける。**その窓で担当continuo が別の continuo に替わっていたときは `stopBecauseHandoffLost` が pane を閉じるが、それは 3-83h の「手を離す経路」と同じ結果である |
+| **担当の確かめ直し**（`verifyHandoff`） | **免除は置かない**（3-83h）。`verifyHandoff` は担当continuo の値が自分の選択肢なら止めない。direct chat に居られるのは値が自分の選択肢のときだけなので、ふつうは止まらない。**入口の門は内部の印を見るので、カードを動かしてから巡回が回る前に turn が終わると通り抜ける。**その窓で担当continuo が別の continuo に替わっていたときは `leaveForHandoffClaimed` が pane を閉じるが、それは 3-83h の「手を離す経路」と同じ結果である |
 | **`decideAfterTurn` の `switch` の先頭** | **取り直したカードの Status で判定する枝を置く。**この関数は取り直した issue を引数で受け取っているので、出どころがある。**`default` へ落ちると引き渡しの通知を投稿し、人間の pane へ指示を送り、pane を閉じる。****「カードを動かしてから話しかける」という FAQ が勧める手順を踏んだ人が、いちばん高い確率で踏む。****この枝では続きの指示を送る印を立てておく。**turn ループはここで終わるので、次の巡回より先に作業中へ戻されると、ループも送る印も無い run が残る。direct chat へ入れば `wakeRuns` が飛ばし、抜けるとき（3-83b の段2）に下ろして、段4 が書き込みのあとで立て直す |
 | **`ensureAgentComment` の入口と、中の段5・段7・段8・`failCommentRecovery`・`failCommentRecoveryBusy` の直前** | **段2 の `stopWorker` が門で止まるので、その直後の段5 が同じセッションへ `--resume` で2本目の Claude Code を立てる。****人間が話している会話の記録へ、2本目が同時に書き込む。**これは pane を閉じなくしたことが生んだ危険である。**入口だけでは足りない。**長い待ちは段6（idle になるのを待つ）と段7（`agent.prompt`。最大 `claude.turn_timeout_ms`）にあり、その最中に巡回が direct chat の印を立てる（`reconcileRunning` は終わらせる処理の最中の run も見る）。**段7 の直前に見ないと、人間が話そうとしている pane へ「コメントに書いてください」が送られる。****段8 の直前に見ないと、段9 の `failCommentRecovery` が、Status は書かないが事実と違う引き渡しの通知を投稿する。**だから段5・段7・段8・`failCommentRecovery`・`failCommentRecoveryBusy` の直前にも見る。当たったら上の表の `PaneID` の判定で終える（段2 の `stopWorker` が門で止まっていれば `PaneID` は残っている）。打ち切ったことは戻り値で返す。**あわせて、「direct chat から直接抜けた」印（3-83g）が立っていたら入口で抜ける** |
 | `checkStalls` | 打ち切りは `failure_state` を書く |
 | **1週間の枠を待つ上限の判定**（`releaseQuotaWaitExceeded`。3-27） | **打ち切りより重い。**`workspace_hooks.after_run`（利用者が書いた `git push`）を**人間の書きかけの木で走らせ**、issue の担当continuo の欄が自分の選択肢なら空にし（issue #369 で assignee から替えた）、`released` のコメントを1件書いて、**別の機械の入札を呼ぶ。****`stopWorker` の門では防げない。**あれは pane を閉じないだけで、**担当者を外す段と `after_run` を走らせる段は、この判定の中にある。****人間が pane で黙って読んでいるだけで、この窓に入る。**`claude.turn_timeout_ms`（既定1時間）のあいだ指示を送らなければ hook は1件も来ず、`agent_status` は `idle` を返し、`state_change_seq` も動かない。**そこへ1週間の余裕値が0以下だと、門が全部開く**（3-27 の「段0 へ入る前に外すもの」の1行目） |
-| `wakeRuns`（**担当の確認より前**） | あとに置くと、人間が担当continuo を選び直した瞬間に `stopBecauseHandoffLost` が走る。**印に加えて、控えの Status が `direct_chat_state` のときも起こさない。**印を立てるのは巡回の段1 だけなので、turn の終わり（`decideAfterTurn`）が控えを `direct_chat_state` にして送る印を立てたあと、段1 が印を立てる前（巡回の取り直しが失敗した・巡回の途中で turn が終わった）に起こすと、カンバンでは Direct Chat のまま人間の pane へ続きの指示が届く。**送る印は下ろさない。**作業中へ戻した巡回で `reconcileRunning` が控えを上書きすれば送られる。**手を離す経路（3-83h）は、印を下ろす前に送る印を下ろす**（下ろさないと、印を外すまでの間に送られる）。**終わらせる処理が走っている run（終端の権利を取った run）も起こさない。**送る印を立てたあと巡回より先に人間が `Done` などへ動かすと、終わらせる処理と並んで続きの指示が届くためである。巡回から終わらせる `finishRunAsync` と `stopAndReleaseAsync` は、終端の権利を取ったその場で送る印を下ろす |
+| `wakeRuns`（**担当の確認より前**） | あとに置くと、人間が担当continuo を選び直した瞬間に `leaveForHandoffClaimed` が走る。**印に加えて、控えの Status が `direct_chat_state` のときも起こさない。**印を立てるのは巡回の段1 だけなので、turn の終わり（`decideAfterTurn`）が控えを `direct_chat_state` にして送る印を立てたあと、段1 が印を立てる前（巡回の取り直しが失敗した・巡回の途中で turn が終わった）に起こすと、カンバンでは Direct Chat のまま人間の pane へ続きの指示が届く。**送る印は下ろさない。**作業中へ戻した巡回で `reconcileRunning` が控えを上書きすれば送られる。**手を離す経路（3-83h）は、印を下ろす前に送る印を下ろす**（下ろさないと、印を外すまでの間に送られる）。**終わらせる処理が走っている run（終端の権利を取った run）も起こさない。**送る印を立てたあと巡回より先に人間が `Done` などへ動かすと、終わらせる処理と並んで続きの指示が届くためである。巡回から終わらせる `finishRunAsync` と `stopAndReleaseAsync` は、終端の権利を取ったその場で送る印を下ろす |
 | `stopAndReleaseAsync` | 門は pane を守るが印は外れる |
 | **`reconcileRunning` の「issue がカンバンから見えなくなった」ループ**（`stopAndReleaseAsync` を呼ぶ手前） | **pane は上の行が守る。ここで見るのはログのためである。**あの WARN は「印から外します」と言い切っているので、**外さないのに出すと嘘になる。****「用意中」の run はこのループでも飛ばす**（後始末は用意の段3 が行う。作りかけの worktree で `after_run` を走らせないため） |
 | **用意が落ちたとき**（`failDirectChatSetup`） | カンバンへ1バイトも書かず、自分が開いた pane を pane ID で直接閉じる。**`stopWorker` を通さない**（門で必ず止まるので、閉じられない） |
@@ -12831,7 +12830,7 @@ Claude Code を閉じました。このコメントより後に OWNER / MEMBER /
 | --- | --- | --- |
 | **`stopWorker`**。run の終わり・失敗・自動のやり直し・Status を手で動かしたとき・direct chat を抜けたとき・`continuo abandon`（常駐している continuo に手を離させる経路）・起動確認の失敗。呼び出しは14箇所 | **書く**（上の1か2） | 閉じたあと、その issue の Claude Code は動かない。**`agent.start` に失敗した pane では書かない。**書くと、人間が前の記録のあとに書いた許可が、一度も渡らないまま境目より前へ押し出される |
 | 同じ `stopWorker` のうち、**報告の書かせ直しの段2**（`ensureAgentComment`） | **書かずに保留の印を立てる**（3-85d） | 段2 で書くと、人間がその記録を見て書いた許可が、段8 の2件目の記録より前になって黙って落ちる |
-| 同じ `stopWorker` のうち、**担当が別の機械へ移ったとき**（`stopBecauseHandoffLost`）と、**direct chat の担当continuo が替わったとき**（`letGoOfDirectChatAsync`）と、**1週間の枠が明けるのを待つ上限を超えて担当を手放したとき**（`releaseBecauseQuotaWaitClaimed`。3-27） | **書かない。**保留の印も捨てる | 担当を外された機械は issue へ書かない（3-77c・3-83h）。担当が移るのは、進捗の報告が `idle_timeout_ms` のあいだ書かれなかったときと、人間が担当continuo を書き換えたときと、**1週間の枠が明けるのを待つ上限を超えたとき**である |
+| 同じ `stopWorker` のうち、**担当が別の機械へ移ったとき**（`leaveForHandoffClaimed`）と、**direct chat の担当continuo が替わったとき**（`letGoOfDirectChatAsync`）と、**1週間の枠が明けるのを待つ上限を超えて担当を手放したとき**（`releaseBecauseQuotaWaitClaimed`。3-27） | **書かない。**保留の印も捨てる | 担当を外された機械は issue へ書かない（3-77c・3-83h）。担当が移るのは、進捗の報告が `idle_timeout_ms` のあいだ書かれなかったときと、人間が担当continuo を書き換えたときと、**1週間の枠が明けるのを待つ上限を超えたとき**である |
 | **`closeDirectChatSetupPane`**（direct chat の用意に失敗したとき） | **書く**（上の1か2） | `agent.start` 前のシェルを閉じる道は、1に当たらないので書かない（保留の印が立っていれば書く） |
 | **`decideOne`**（再起動のとき、引き継がない pane を閉じる） | **その issue の worktree の pane を閉じたら書く。**agent 名は見ない | 起動済みの Claude Code を見つけたとき（`ErrStartupBusy`）や人間が手で起こしたときは、Claude Code が動いていても agent 名が無い。**再起動のときは動いていたかが分からないので、書き漏らすより書くほうを取る**（書いて起きるのは、閉じる前に書いた許可を書き直すことだけ） |
 | **`closeOrphanPane`**（印に入っていない worktree の pane） | **閉じる対象を全部閉じられ、かつ1枚以上閉じたときだけ書く。**agent 名は見ない。書く前に `issueAgreesWithPath` で身元ファイルの issue と worktree の置き場所を照らす | 閉じる pane が0枚でも巡回のたびに呼ばれるので、0枚で書くとコメントが巡回ごとに積まれる。**1枚でも閉じ損ねたら、Claude Code が生きている pane が残っているかもしれないので書かない。**次の巡回で閉じたときに書く |
@@ -12862,7 +12861,7 @@ Claude Code を閉じました。このコメントより後に OWNER / MEMBER /
 | **書かせ直しの段8・段9、または呼び出し側の `stopWorker`**（`finishRunClaimed`・`failRun`・`abandonRunClaimed`） | **閉じる pane が無くても書く。**段2 で閉じた Claude Code は既に動いていない |
 | **人間が direct chat で引き取り、run を手放す**（`abortTerminalForHuman` の、run を direct chat に残さない枝。`stopWorker` を通らない唯一の道） | **pane の ID が空なら、run を手放す前に書く。**段4 のあと段5 の前（`agent.start` 前のシェルがある）なら、**シェルを閉じられたら書く** |
 | **人間が direct chat で引き取り、run を direct chat に残す**（同じ関数のもう1つの枝） | **保留を残す。**direct chat を抜けて閉じるときに書く |
-| **担当が移った**（`stopBecauseHandoffLost`・`letGoOfDirectChatAsync`・`releaseBecauseQuotaWaitClaimed`） | **捨てる**（3-85c の表） |
+| **担当が移った**（`leaveForHandoffClaimed`・`letGoOfDirectChatAsync`・`releaseBecauseQuotaWaitClaimed`） | **捨てる**（3-85c の表） |
 | **pane を閉じ損ねた** | **捨てる。**閉じ損ねた pane は、その run の次の閉じ方がもう一度閉じてみて、全部無くなったときに記録が付く（下）。run が終わるまで残ったら、巡回の `closeOrphanPane` が閉じるときに付く |
 
 **閉じ損ねを見分けるために、`stopWorker` と `closeDirectChatSetupPane` は「閉じられたか」を返す。**

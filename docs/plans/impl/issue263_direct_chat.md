@@ -63,7 +63,7 @@
 | f4 | `abandonRunClaimed` のリトライの枝：`after_run` のあと `addRetry` の直前 | 無い | 済 |
 | f5 | `stopAndReleaseAsync`：`release` の直前 | 入口だけ | 済 |
 | f6 | `stopForUnknownStateAsync`：コメントの直前と `release` の直前 | 無い | 済 |
-| f7 | `stopBecauseHandoffLost`：先に direct chat を抜けさせる | 無い | 済 |
+| f7 | `leaveForHandoffClaimed`（当時の名前は `stopBecauseHandoffLost`）：先に direct chat を抜けさせる | 無い | 済 |
 | f8 | turn ループ：`turnBlocked` で subagent を待ったあと、esc の直前にもう1度見る | 無い | 済 |
 | f9 | `decideAfterTurn` の枝は direct chat へ入れない（戻るだけ） | 入れている | 済 |
 | f10 | 閉じる集合（agent 名を問わず閉じる worktree の集合）を新設 | 無い | 済 |
@@ -130,7 +130,7 @@
 | 出入りの段1〜段5・閉じる集合の照合・見えなくなったループ | `internal/orchestrator/reconcile.go` の `updateDirectChatMode` / `reconcileRunning` / `reconcileWorktrees` / `closeOrphanPane` |
 | 候補を2つに分ける・用意中の run を起こさない・閉じる集合と用意の失敗の記録 | `internal/orchestrator/orchestrator.go` の `Tick` / `wakeRuns` / `Orchestrator` |
 | `dispatchCandidates` を origin/main の形へ戻す・閉じる集合を飛ばす・段2 の取り直した Status を返す・`redispatch` の入口の検査を外す・`agent.start` した pane を控える | `internal/orchestrator/dispatch.go` |
-| `handoffGate` を origin/main の形へ戻す・`stopBecauseHandoffLost` は先に抜けさせる | `internal/orchestrator/handoff.go` |
+| `handoffGate` を origin/main の形へ戻す・`leaveForHandoffClaimed`（当時の名前は `stopBecauseHandoffLost`）は先に抜けさせる | `internal/orchestrator/handoff.go`・`internal/orchestrator/handover.go` |
 | 打ち切りの地点（入口・通知の直前・`ensureAgentComment` の後・`release` の直前・リトライの枝）・`decideAfterTurn` は入れない | `internal/orchestrator/lifecycle.go` |
 | `ensureAgentComment` の打ち切りの地点と戻り値・「直接抜けた」印 | `internal/orchestrator/comment.go` |
 | `stopForUnknownStateAsync` の打ち切りの地点 | `internal/orchestrator/unknownstate.go` |
@@ -312,7 +312,7 @@ turn の終わりの判定・hook の受け口・送る内容は変えない。
 
 | # | 指摘 | 直す場所 | 影響範囲と確かめたこと |
 | --- | --- | --- | --- |
-| u1 | 終わらせている最中の run へ続きの指示が送られる（MEDIUM） | `internal/orchestrator/runstate.go` に `isTerminating` を足す。`internal/orchestrator/orchestrator.go` の `wakeRuns`。`internal/orchestrator/lifecycle.go` の `finishRunAsync` と `stopAndReleaseAsync` | **送る印を立てる6箇所**は `decideAfterTurn` の direct chat の枝（lifecycle.go）・turn ループの先頭の2つ（turn.go。控えが direct chat のときと、待ちのコンテキストが切れているとき）・`startRunFromWorktree` の段11 の失敗（dispatch.go）・用意の段3 の戻った枝と `returnFromDirectChatAsync`（directchat.go）。このうち、印を立てたあと巡回より先に Status が `terminal_states` や引き渡しへ動きうるのは前の2つ。**`wakeRuns` の判定の順は「印・控え・用意中・終端・担当の確認・待つ印・送る印」**にし、終端の権利（`terminating`）を持つ run を起こさない。担当の確認より前に置くのは、終わらせている run で `stopBecauseHandoffLost` を走らせないため。`finishRunAsync` と `stopAndReleaseAsync` は終端の権利を取ったその場で送る印を下ろす。**下ろしても失うものは無い。**`endTerminal` で run が続くのは打ち切り（`abortTerminalForHuman`。direct chat の印が立っているときだけ）とリトライの枝（`abandonRunClaimed`。この2つの関数からは来ない）だけで、前者は作業中へ戻した巡回の段4 が送る印を立て直す |
+| u1 | 終わらせている最中の run へ続きの指示が送られる（MEDIUM） | `internal/orchestrator/runstate.go` に `isTerminating` を足す。`internal/orchestrator/orchestrator.go` の `wakeRuns`。`internal/orchestrator/lifecycle.go` の `finishRunAsync` と `stopAndReleaseAsync` | **送る印を立てる6箇所**は `decideAfterTurn` の direct chat の枝（lifecycle.go）・turn ループの先頭の2つ（turn.go。控えが direct chat のときと、待ちのコンテキストが切れているとき）・`startRunFromWorktree` の段11 の失敗（dispatch.go）・用意の段3 の戻った枝と `returnFromDirectChatAsync`（directchat.go）。このうち、印を立てたあと巡回より先に Status が `terminal_states` や引き渡しへ動きうるのは前の2つ。**`wakeRuns` の判定の順は「印・控え・用意中・終端・担当の確認・待つ印・送る印」**にし、終端の権利（`terminating`）を持つ run を起こさない。担当の確認より前に置くのは、終わらせている run で `leaveForHandoffClaimed`（当時の名前は `stopBecauseHandoffLost`）を走らせないため。`finishRunAsync` と `stopAndReleaseAsync` は終端の権利を取ったその場で送る印を下ろす。**下ろしても失うものは無い。**`endTerminal` で run が続くのは打ち切り（`abortTerminalForHuman`。direct chat の印が立っているときだけ）とリトライの枝（`abandonRunClaimed`。この2つの関数からは来ない）だけで、前者は作業中へ戻した巡回の段4 が送る印を立て直す |
 | u2 | direct chat を抜けても turn の終わりを待つ印が残る（MEDIUM） | `internal/orchestrator/runstate.go` の `leaveDirectChatMode` | **待つ印を立てる3箇所**は turn ループの `turnTransient`（turn.go）・`startRunFromWorktree` の `ErrStartupBusy`（dispatch.go）・`wakeRuns` の起こし直し（orchestrator.go）。復元の `Adopt` は direct chat の run には立てない（restore.go が `AwaitTurnEnd && !directChat` で渡す）。**下ろしたあと、作業中へ戻す経路は段4 の送る印と、送る直前の確認（`busyCheckBeforeSend`。応答中なら送らず待つ）が受け持つ。**用意中に下ろす道（段2・担当者が他人）と用意の段3 の戻った枝は、そもそも待つ印を立てない（用意の段2 は `ErrStartupBusy` でも立てない）ので影響しない |
 | u3 | 用意中に巡回が見た Status の時刻が処理した時刻（LOW） | `internal/orchestrator/reconcile.go` の `reconcileRunning` と `updateDirectChatMode` | `FetchIssuesByIDs` が返った直後の時刻を取り、`updateDirectChatMode` へ渡して `notePreparingSeen` に記録する。用意の段3（`finishDirectChatSetup`）の自分の時刻も「取り直しが返った直後」なので、比べる2つの時刻の取り方がそろう。stall の時計の引き直し（`resetStallClock`）はいままでどおり処理した時刻 |
 | u4 | 用意の失敗の上限で書く処理が2本重なる（LOW） | `internal/orchestrator/directchat.go` の `failDirectChatSetup`・門7・`directChatSetupFailure` | `failDirectChatSetup` は書かない（数えて、pane を閉じ、印を外すだけ）。**書くのは門7 の1箇所だけ**にする。専用の記録に「書いている最中」を1つ持ち、門7 は立っていれば goroutine を立てない。書き終えたら下ろす（記録が消えていれば何もしない）。**上限を超えた回の書き込みは、次の巡回（既定30秒）の門7 になる。**設計 3-83d の用意の段2 と 3-83c の門7 の文をこれに合わせる |

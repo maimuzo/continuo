@@ -159,6 +159,10 @@ var gateReasonKeys = map[orchestrator.GateReason]struct{ Reason, Remedy i18n.Key
 		Reason: i18n.KeyDashboardGateReasonForeignOption,
 		Remedy: i18n.KeyDashboardGateRemedyForeignOption,
 	},
+	orchestrator.GateReasonDuplicateField: {
+		Reason: i18n.KeyDashboardGateReasonDuplicateField,
+		Remedy: i18n.KeyDashboardGateRemedyDuplicateField,
+	},
 }
 
 // Counts は run の件数の内訳である。

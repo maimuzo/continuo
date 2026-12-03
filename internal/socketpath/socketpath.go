@@ -145,10 +145,16 @@ func Prepare(envRuntimeDir, ulid string) (string, string, error) {
 		// **直し方は CONTINUO_RUNTIME_DIR しかない**（ULID の段は縮められない）ので、それを案内する。
 		return "", "", i18n.Errorf(i18n.KeySocketpathPrepareTooLong, err)
 	}
+	// **置き場所そのものも確かめる**（issue #369 実装レビュー3周目）。前の版は socket をこの置き場所の直下に置き、
+	// EnsureDir で symlink でないか・group / other に開いていないかを確かめていた。`<ULID>/` の段を足したあとも
+	// 同じ強さを保つ。確かめないと、誰でも書ける置き場所（例: 0777 の CONTINUO_RUNTIME_DIR）で、
+	// 別の利用者が `<ULID>/` を先に作って hooks.sock を listen できる。
 	if base == TmpFallbackDir() {
 		if err := ensureTmpBase(base); err != nil {
 			return "", "", err
 		}
+	} else if err := EnsureDir(base); err != nil {
+		return "", "", err
 	}
 	if err := EnsureDir(dir); err != nil {
 		return "", "", err
