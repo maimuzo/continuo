@@ -224,6 +224,8 @@ func RunWith(deps Deps, args []string, stdin io.Reader, stdout, stderr io.Writer
 // args: `continuo init` に続く引数。位置引数は書き出す先のディレクトリを0個か1個。
 // 省略したら、いまいるディレクトリに書く。--force で既存の WORKFLOW.md を上書きする。
 // --owner / --project を渡すと、その値を使って gh を叩かない。
+// --language ja / en を渡すと、front matter の `language` と `### 書く言語` の1行をその言語で書き、
+// この先の出力もその言語で出す（issue #373）。省くか auto なら、今までどおり LANG から決める。
 // stdout / stderr: 出力先。
 // 戻り値: 終了コード。0 は書き出せた（--help / -h で使い方を出した場合も 0）、
 // 1 は書き出せなかった（既にある・ディレクトリが無いなど）、2 は引数の指定が誤っている。
@@ -234,8 +236,23 @@ func runInit(d Deps, args []string, stdout, stderr io.Writer) int {
 	ownerFlag := fs.String("owner", "", i18n.T(i18n.KeyCLIInitFlagOwner))
 	projectFlag := fs.Int("project", 0, i18n.T(i18n.KeyCLIInitFlagProject))
 	hostFlag := fs.String("host", "", i18n.T(i18n.KeyCLIInitFlagHost))
+	languageFlag := fs.String("language", "", i18n.T(i18n.KeyCLIInitFlagLanguage))
 	if err := fs.Parse(reorderArgs(fs, args)); err != nil {
 		return parseErrorExitCode(err)
+	}
+
+	// **書き出す言語を、ほかのどの検査よりも先に決める**（issue #373）。
+	// 決まった言語は、front matter の `language`・`### 書く言語` の1行・この先 `init` が出す文言の3つに使う。
+	// **検査の文言と gh の検出結果より前に `i18n.Use` を呼ぶのは、`init` の出力を1つの言語に揃えるためである。**
+	// 後ろへ置くと、検出結果の行だけが LANG の言語で出る。
+	// 断る文言は、まだ LANG の言語で出す（選ばれた言語がまだ無い）。
+	lang, langOK := initLanguage(*languageFlag)
+	if !langOK {
+		fmt.Fprintln(stderr, i18n.T(i18n.KeyCLIInitErrLanguageInvalid, *languageFlag, initLanguageChoices()))
+		return 2
+	}
+	if lang != "" {
+		i18n.Use(lang)
 	}
 
 	// **接続先ホストを決める**（設計 3-86）。`--host` → 環境変数 GH_HOST → github.com の順である。
@@ -297,6 +314,8 @@ func runInit(d Deps, args []string, stdout, stderr io.Writer) int {
 	})
 	// **接続先ホストは、検出の実装が何であっても雛形へ書く**（設計 3-86）。
 	detection.Values.Host = host
+	// **言語も同じである**（issue #373）。空なら `language: auto` が残り、1行は LANG から決まる。
+	detection.Values.Language = lang
 
 	// **書くのは3枚である**（設計 5-3o）。
 	// **WORKFLOW.md が設定で、continuo-ci.yaml は CI へ移すための見本、
@@ -369,6 +388,40 @@ func runInit(d Deps, args []string, stdout, stderr io.Writer) int {
 		printDetection(stdout, detection)
 	}
 	return 0
+}
+
+// initLanguage は `continuo init --language` の値を、書き出す言語に直す（issue #373）。
+//
+// **前後の空白を落とし、小文字にしてから見る。**`JA` も `AUTO` も受け付ける。
+// 書き出すのは小文字に直した値なので、front matter の検査（完全一致の validateLanguage）にも通る。
+//
+// **i18n.Resolve を使わないのは、`auto` を言語へ解いてしまうためである。**`auto` と空は
+// 「言語を指定していない」であって、LANG から決めた言語を書くのではない（`language: auto` を残す）。
+//
+// value: `--language` に渡された値（渡されなければ空文字）。
+// 戻り値の1つ目: 書き出す言語。空なら「指定していない」（今までどおり LANG から決める）。
+// 戻り値の2つ目: 受け付けられる値だったか。資源の無い言語なら false。
+func initLanguage(value string) (i18n.Lang, bool) {
+	v := strings.ToLower(strings.TrimSpace(value))
+	if v == "" || v == i18n.LangConfigAuto {
+		return "", true
+	}
+	if !i18n.Supported(i18n.Lang(v)) {
+		return "", false
+	}
+	return i18n.Lang(v), true
+}
+
+// initLanguageChoices は `--language` に渡せる値を読める1行にする（`"en" / "ja" / "auto"`）。
+//
+// 戻り値: 資源のある言語と auto を並べた文字列。
+func initLanguageChoices() string {
+	parts := make([]string, 0, len(i18n.Available())+1)
+	for _, l := range i18n.Available() {
+		parts = append(parts, fmt.Sprintf("%q", string(l)))
+	}
+	parts = append(parts, fmt.Sprintf("%q", i18n.LangConfigAuto))
+	return strings.Join(parts, " / ")
 }
 
 // printInitCI は continuo-ci.yaml について1行と、置いたときの案内を出す（設計 5-3o）。

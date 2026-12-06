@@ -5951,6 +5951,11 @@ $ continuo doctor
 | カンバンの候補が**0件** | プレースホルダのまま残し、カンバンの作り方を出す（3-34） |
 | **gh が無い・認証が無い・scope が足りない** | プレースホルダのまま残し、`gh auth login --hostname <接続先ホスト> -s project` を案内する。接続先が違うなら `--host` で指定できることも添える（3-86b） |
 | `--host` が渡された | **その値を接続先ホストにして、gh へ環境変数 `GH_HOST` で渡し、`WORKFLOW.md` の `host:` に書く。**省くと、環境変数 `GH_HOST` が在ればその値、無ければ `github.com`。ホスト名として受け付けられない値は、終了コード 2 で断る（3-86b） |
+| `--language` が渡された（issue #373） | **`ja` / `en` なら、front matter の `language` にその値を書き、`### 書く言語` の1行もその言語の資源から引き、`init` 自身の出力もその言語にする**（ほかの引数を調べる前に `i18n.Use` で切り替える）。大文字と前後の空白は直して小文字で書く（`language` の検査は完全一致なので）。**省くか `auto`（空も同じ）なら今までどおり**（`language: auto` を書き、1行は環境変数 `LANG` から決まる）。資源の無い言語は、受け付ける値を並べて終了コード 2 で断る。既にある `WORKFLOW.md` には効かない（`--force` を付けたときだけ雛形で置き換わる） |
+
+**`--language` を足した理由（issue #373）。**`continuo init` は `WORKFLOW.md` を読まないので、言語を `LANG` からしか決められなかった。
+**英語の OS で日本語の運用をしたい人は、作ったあとに `language:` と `### 書く言語` の2か所を手で直すしかなかった。**
+**`auto` を `LANG` の言語へ解いて書くことはしない。**`auto` は「機械ごとに `LANG` に従う」という意味の値で、作った機械の言語に固定すると意味が変わる。
 
 **対話で選ばせない。**標準入力を握ると、`continuo init` を自動で叩く経路（設定の作り直しなど）が止まる。
 
@@ -6660,6 +6665,8 @@ Claude Code の会話の記録（transcript）・continuo が渡した設定フ�
 **言語を決める場所は `cmd/continuo` の2箇所である。**`run` が起動直後に環境変数から決め、
 設定を読めた時点で `useLanguageFromConfig` が設定の値で決め直す。**設定を読めなくても止めない**
 （読めないこと自体は各サブコマンドが自分の文言で報告する）。
+**例外は `continuo init --language` の1つである**（issue #373）。`init` は設定を読まないので、
+`ja` / `en` を渡されたときだけ `runInit` が自分で決め直す（5-3 の `continuo init` の表）。
 
 **資源にあるのは 827 件である**（`internal/i18n/messages/ja.json`。2026-08-29 に計測）。
 多いほうから doctor 154 / workspace 117 / CLI 108 / abandon 94 / scaffold 67 / trust 35 /
@@ -14149,6 +14156,8 @@ issue #288 より前は、本文を1枚の指示書の真ん中に挟み、仕�
 `useLanguageFromConfig`（[internal/cli/cli.go:982](../../internal/cli/cli.go#L982)）で、
 **そちらは画面に出す文言の言語を決める**（3-35。設定が主・環境変数 `LANG` が従）。
 **`continuo init` はその経路を通らない**ので、雛形へ差し込む1行は環境変数から決まる。
+**`continuo init --language ja|en` を渡したときだけは、その言語で書く**（issue #373。`scaffold.Values.Language`）。
+front matter の `language:` も同じ値で書くので（`scaffold.applyLanguage`）、書き出した時点で両者が同じ値になることは変わらない。
 **continuo は OSS として配る。**日本語を読み書きしない人も `continuo init` を叩く。
 **雛形へ「すべて日本語で書いてください」を直接書くと、その人の手元でも、
 エージェントは issue のコメントと commit メッセージを日本語で書く。**

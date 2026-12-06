@@ -77,6 +77,18 @@ const repositoriesFilledComment2 = "**要らない行は消すこと。**ここ�
 // リポジトリは、この時点ではカンバンに無いので拾えない。手で足す必要がある。
 const repositoriesFilledComment3 = "**これから issue を作るリポジトリは、まだカンバンに無いので入っていない。**手で足すこと"
 
+// languageTemplateCode は雛形の language の行の、コメントより前の部分である（issue #373）。
+const languageTemplateCode = "language: " + i18n.LangConfigAuto
+
+// languageFilledComment は language を `continuo init --language` の値へ書き換えたあとに残すコメントの1行目である。
+const languageFilledComment = "画面に出す文言の言語。continuo init --language で選んだ値を書いた。"
+
+// languageFilledComment2 は language を書き換えたあとに残すコメントの2行目である。
+//
+// **雛形の「LANG を持たない環境（CI・コンテナ）では英語になる」は残さない。**
+// ja / en を書いたときは LANG を見ないので、その1文は嘘になる（issue #373）。
+const languageFilledComment2 = "auto にすると環境変数 LANG から決める（LANG も決まらなければ en）。ja と en を直接書いてもよい"
+
 // ownerPattern は tracker.provider.owner として受け付ける文字の範囲である。
 //
 // GitHub の user / organization 名は英数字とハイフンだけで、39文字以内である。
@@ -109,6 +121,13 @@ type Values struct {
 	// **決めるのは `continuo setup` だけである。**`continuo init` は空のまま渡すので、
 	// 雛形の既定値（`Ready` / `In Progress` / `In Review` / `Blocked` / `Done`）が残る。
 	Statuses Statuses
+	// Language は front matter の `language` に書き、`### 書く言語` の1行を引く言語である（issue #373）。
+	//
+	// **空なら今までどおりである。**`language: auto` を残し、1行はいま選ばれている言語
+	// （`continuo init` では環境変数 LANG から決めたもの）から引く。
+	// **決めるのは `continuo init --language` だけである。**資源の無い言語を渡したときも、
+	// 空と同じに扱う（書き込まない。呼び出し側が先に弾く）。
+	Language i18n.Lang
 }
 
 // ValidOwner は owner として受け付けられる文字列かどうかを返す。
@@ -128,7 +147,8 @@ func ValidOwner(name string) bool {
 // 戻り値: WORKFLOW.md の全文。
 func TemplateWithValues(values Values) string {
 	out := applyRateLimitTokenSource(workflowTemplate)
-	out = applyWriteLanguage(out)
+	out = applyLanguage(out, values.Language)
+	out = applyWriteLanguage(out, values.Language)
 	if host, err := config.NormalizeHost(values.Host); err == nil && host != config.DefaultHost {
 		out = replaceLine(out, hostTemplateCode, "    host: "+host, hostFilledComment)
 	}
@@ -167,10 +187,37 @@ func TemplateWithValues(values Values) string {
 // 本文は利用者のものなので、continuo は書き換えない（`continuo setup` も Status の行しか触らない）。
 // **その1行を書き換えるのは利用者である。**すぐ上のコメントがそう案内している。
 //
+// **`continuo init --language` で言語を渡されたときは、その言語の資源から引く**（issue #373）。
+// LANG が英語の機械でも、日本語で運用する `WORKFLOW.md` を作れるようにするためである。
+// front matter の `language` も同じ値にする（applyLanguage）ので、連動は崩れない。
+//
 // s: 差し替える対象の全文。
+// lang: `continuo init --language` で選ばれた言語。空なら、いま選ばれている言語から引く。
 // 戻り値: 差し替えた全文。目印が無ければ、元の全文をそのまま返す。
-func applyWriteLanguage(s string) string {
-	return strings.Replace(s, writeLanguageMarker, i18n.T(i18n.KeyScaffoldWorkflowWriteLanguage), 1)
+func applyWriteLanguage(s string, lang i18n.Lang) string {
+	line := i18n.T(i18n.KeyScaffoldWorkflowWriteLanguage)
+	if c, ok := i18n.CatalogOf(lang); ok {
+		line = c.T(i18n.KeyScaffoldWorkflowWriteLanguage)
+	}
+	return strings.Replace(s, writeLanguageMarker, line, 1)
+}
+
+// applyLanguage は front matter の `language: auto` を、`continuo init --language` で選ばれた言語へ書き換える（issue #373）。
+//
+// **下に続く説明の行も一緒に組み直す**（replaceLineWithBlock）。雛形の説明は `auto` の前提で
+// 「LANG を持たない環境（CI・コンテナ）では英語になる」と書いており、ja / en を書いたあとに残すと嘘になる。
+//
+// s: 差し替える対象の全文。
+// lang: 選ばれた言語。空か、資源の無い言語なら何もしない（`language: auto` が残る）。
+// 戻り値: 差し替えた全文。
+func applyLanguage(s string, lang i18n.Lang) string {
+	if lang == "" || !i18n.Supported(lang) {
+		return s
+	}
+	return replaceLineWithBlock(s, languageTemplateCode, []string{
+		alignComment("language: "+string(lang), languageFilledComment),
+		strings.Repeat(" ", commentColumn) + "# " + languageFilledComment2,
+	})
 }
 
 // applyRateLimitTokenSource は rate_limit.token_source の行を、走っている OS の既定へ差し替える。

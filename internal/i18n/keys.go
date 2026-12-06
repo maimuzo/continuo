@@ -592,10 +592,14 @@ const (
 	KeyCLIInitFlagProject Key = "cli.init.flag_project"
 	// KeyCLIInitFlagHost は continuo init の --host の説明である（設計 3-86）。
 	KeyCLIInitFlagHost Key = "cli.init.flag_host"
+	// KeyCLIInitFlagLanguage は continuo init の --language の説明である（issue #373）。
+	KeyCLIInitFlagLanguage Key = "cli.init.flag_language"
 	// KeyCLIInitErrOwnerInvalid は--owner の値が形として不正なときに出る。
 	KeyCLIInitErrOwnerInvalid Key = "cli.init.err_owner_invalid"
 	// KeyCLIInitErrHostInvalid は continuo init に渡された接続先ホスト（--host か GH_HOST）が受け付けられない形のときに出る。
 	KeyCLIInitErrHostInvalid Key = "cli.init.err_host_invalid"
+	// KeyCLIInitErrLanguageInvalid は continuo init の --language に資源の無い言語が渡されたときに出る（issue #373）。
+	KeyCLIInitErrLanguageInvalid Key = "cli.init.err_language_invalid"
 	// KeyCLIInitErrProjectPositive は--project の値が0以下のときに出る。
 	KeyCLIInitErrProjectPositive Key = "cli.init.err_project_positive"
 	// KeyCLIInitErrTooManyPositional は位置引数が2つ以上あるときに出る。
@@ -3338,8 +3342,10 @@ var allKeys = []Key{
 	KeyCLIInitFlagOwner,
 	KeyCLIInitFlagProject,
 	KeyCLIInitFlagHost,
+	KeyCLIInitFlagLanguage,
 	KeyCLIInitErrOwnerInvalid,
 	KeyCLIInitErrHostInvalid,
+	KeyCLIInitErrLanguageInvalid,
 	KeyCLIInitErrProjectPositive,
 	KeyCLIInitErrTooManyPositional,
 	KeyCLIInitOverwritten,
