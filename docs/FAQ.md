@@ -442,17 +442,22 @@ language: ja
 **`ja` と書いておく意味。**書かずにいると、`LANG` を持たない環境（CI・コンテナ・`env -i`）では
 英語になります。**日本語で使い続けたいなら書いてください。**
 
+**これから `WORKFLOW.md` を作るなら、`continuo init --language ja` で最初から書けます**（`en` も同じです）。
+`language: ja` と、`### 書く言語` の日本語の1行が入り、`continuo init` の出力も日本語になります。
+`--language` を省くか `auto` を渡すと、いままでどおり `language: auto` を書き、1行は `LANG` から決めます。
+**既にある `WORKFLOW.md` には効きません。**`continuo init` は既にあるファイルを触らないので、`language:` と `### 書く言語` の1行を手で直してください。
+
 **`language:` を読まないコマンドが5つあります。**
 
 | コマンド | なぜ読まないか |
 | --- | --- |
-| `continuo init` | **`WORKFLOW.md` をこれから作るコマンドです。**読む相手がまだありません |
+| `continuo init` | **`WORKFLOW.md` をこれから作るコマンドです。**読む相手がまだありません。`--language ja` / `--language en` を渡したときだけ、その言語で出ます |
 | `continuo hook` | Claude Code が呼ぶもので、人間が直接叩くものではありません |
 | `continuo version` | 版を1行出すだけです |
 | `continuo allow-keychain-access` | macOS で1回だけ叩くものです |
 | `continuo statusline` | Claude Code のステータスラインが呼ぶもので、人間が直接叩くものではありません。画面に出すのは、あなたの `statusLine` のコマンドの出力です（無ければ固定の `continuo` の1語） |
 
-**この5つは、環境変数 `LANG` から決めた言語で出ます**（決まらなければ英語です）。
+**この5つは、環境変数 `LANG` から決めた言語で出ます**（決まらなければ英語です。`continuo init --language` を除きます）。
 
 **残りのコマンドは `language:` に従います**（`continuo setup` の対話も、`continuo doctor` の検査結果も、
 `continuo abandon` も、常駐プロセスも同じです）。
@@ -504,9 +509,10 @@ cd ~/continuo-work && continuo doctor
 Write issue comments, pull request bodies, commit messages and code comments in English.
 ```
 
-**その節の1行は、`continuo init` が front matter の `language` から決めて書いています。**
+**その節の1行は、`continuo init` が front matter の `language` と同じ言語で書いています。**
 `language` は画面に出す文言の言語です（既定 `auto` で、環境変数 `LANG` から決めます）。
 `ja` なら「すべて日本語で書いてください」、`en` なら英語の指示が入ります。
+**`LANG` と違う言語で作りたいときは、`continuo init --language ja`（または `en`）で作ってください。**`language:` とこの1行の両方がその言語になります。
 
 **書いたあとは、あなたのファイルです。**書き換えても消してもかまいません。
 **消すと、エージェントの既定に任されます。**

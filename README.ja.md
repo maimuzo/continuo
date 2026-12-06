@@ -381,7 +381,7 @@ continuo prompt --show --builtin  # 組み込みのぶんだけ
 **v0.x のうちは、設定の形を変えることがあります。**`WORKFLOW.md` の front matter は未知のキーを弾くので、
 **キーを消したり改名したりすると、古い設定ファイルは起動しなくなります。**その変更は release notes に書きます。
 
-**画面に出す文言は英語と日本語を選べます。**`WORKFLOW.md` の `language` で決めます（既定は `auto`。環境変数 `LANG` から決め、決まらなければ英語になります）。
+**画面に出す文言は英語と日本語を選べます。**`WORKFLOW.md` の `language` で決めます（既定は `auto`。環境変数 `LANG` から決め、決まらなければ英語になります）。`continuo init --language ja`（または `en`）で作ると、最初からその言語で書きます。
 **まだ日本語だけのもの。**インストーラーの案内・`continuo init` が書く `WORKFLOW.md` の雛形・continuo がエージェントへ送る組み込みの指示書・continuo が issue へ書くコメント・この README 以外の文書。
 
 ## もっと詳しく

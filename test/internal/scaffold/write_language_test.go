@@ -98,6 +98,51 @@ func TestTemplate_書く言語はlanguageに連動する(t *testing.T) {
 	}
 }
 
+// 目的: Values.Language を渡すと、いま選ばれている言語ではなくその言語で、
+// front matter の `language` と「書く言語」の1行を書くことを固定する（issue #373）。
+//
+// **なぜ要るか。**`continuo init` は LANG から言語を決めていたので、英語の OS では
+// 日本語で運用する WORKFLOW.md を作れなかった。`continuo init --language` はこの値を渡す。
+// **わざと、いま選ばれている言語と逆の言語を渡す。**同じ言語だと、どちらから引いたのか見分けられない。
+//
+// 与える情報: いまの言語を en にして Language: ja、いまの言語を ja にして Language: en。空なら今までどおり。
+// 成功条件: front matter と1行が Values.Language に従い、auto の前提の説明が消えていること。
+// 空のときは `language: auto` と、いまの言語の1行のままであること。
+func TestTemplate_Languageを渡すとその言語で書く(t *testing.T) {
+	t.Cleanup(func() { i18n.Use(i18n.SourceLang) })
+
+	cases := []struct {
+		current, want i18n.Lang
+		line          string
+	}{
+		{i18n.LangEN, i18n.LangJA, "すべて日本語で書いてください"},
+		{i18n.LangJA, i18n.LangEN, "commit messages and code comments in English"},
+	}
+	for _, c := range cases {
+		i18n.Use(c.current)
+		out := scaffold.TemplateWithValues(scaffold.Values{Language: c.want})
+		if !strings.Contains(out, "\nlanguage: "+string(c.want)+" ") {
+			t.Errorf("いまの言語が %s で Language: %s のとき、front matter が language: %s になっていません", c.current, c.want, c.want)
+		}
+		if strings.Contains(out, "\nlanguage: auto") || strings.Contains(out, "LANG を持たない環境") {
+			t.Errorf("Language: %s のとき、auto の行か auto の前提の説明が残っています", c.want)
+		}
+		if !strings.Contains(writeLanguageSection(t, out), c.line) {
+			t.Errorf("Language: %s のとき、書く言語の節に %q がありません", c.want, c.line)
+		}
+	}
+
+	// **空なら今までどおり。**`language: auto` を残し、いまの言語の1行を書く。
+	i18n.Use(i18n.LangEN)
+	out := scaffold.TemplateWithValues(scaffold.Values{})
+	if !strings.Contains(out, "\nlanguage: auto ") || !strings.Contains(out, "LANG を持たない環境") {
+		t.Error("Language が空なのに、雛形の language の行と説明が変わっています")
+	}
+	if !strings.Contains(writeLanguageSection(t, out), "in English") {
+		t.Error("Language が空なのに、いまの言語（英語）の1行になっていません")
+	}
+}
+
 // 目的: 差し込んだ1行が、実際に送る文面まで届くことを固定する（issue #187）。
 //
 // **なぜ要るか。**中身がコメントだけの節は、送る前に落ちる（設計 5-3m。
