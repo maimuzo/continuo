@@ -25,7 +25,7 @@ import (
 // fx: 着手を済ませた fixture。
 // identifier: issue の識別子。
 // first: 送った最初のプロンプト。
-// 戻り値: 最初のプロンプト・システムプロンプト・スキル11本を、この issue の値で埋めて連結したもの。
+// 戻り値: 最初のプロンプト・システムプロンプト・スキル11本（参照ファイルを含む）を、この issue の値で埋めて連結したもの。
 func agentView(t *testing.T, fx *fixture, identifier, first string) string {
 	t.Helper()
 
@@ -65,6 +65,12 @@ func agentView(t *testing.T, fx *fixture, identifier, first string) string {
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("書き出した plugin に SKILL.md がありません（%s）: %v", pluginDir, err)
 	}
+	// **めったに通らない手順は、参照ファイルに在る**（issue #375）。エージェントが Read で開くものも1枚に含める。
+	references, err := filepath.Glob(filepath.Join(pluginDir, "skills", "*", "references", "*.md"))
+	if err != nil || len(references) == 0 {
+		t.Fatalf("書き出した plugin に参照ファイルがありません（%s）: %v", pluginDir, err)
+	}
+	paths = append(paths, references...)
 	sort.Strings(paths)
 	var b strings.Builder
 	b.WriteString(first + "\n" + system)

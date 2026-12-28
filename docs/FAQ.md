@@ -5679,7 +5679,7 @@ herdr pane list | tr ',' '\n' | grep '"label"'
 **代表の側には、書いた先の URL が並びます。**どちらもエージェントが書いたもので、continuo は代筆しません。
 
 **`WORKFLOW.md` に足す設定はありません。**指示書は continuo の実行ファイルの中にあるので、
-版を上げれば届きます。**この手順はスキル「finishing-run」の「まとめて直したとき」にあり**（v0.3.0 から）、`continuo prompt --show` には出ません。中身はリポジトリの [plugins/continuo-agent-procedures/skills/](../plugins/continuo-agent-procedures/skills/) の `finishing-run/SKILL.md` で読めます。
+版を上げれば届きます。**この手順はスキル「finishing-run」の「まとめて直したとき」にあり**（v0.3.0 から）、`continuo prompt --show` には出ません。中身はリポジトリの [plugins/continuo-agent-procedures/skills/](../plugins/continuo-agent-procedures/skills/) の `finishing-run/references/group-issues.md` で読めます（v0.4.0 までは `finishing-run/SKILL.md`）。
 
 **まとめて直すこと自体をやめたいときは、`WORKFLOW.md` の本文から
 `### まとめて直してよい範囲` の節を消してください。**まとめて直す指示が届かなくなります。

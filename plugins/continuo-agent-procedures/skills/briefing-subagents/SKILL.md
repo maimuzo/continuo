@@ -45,39 +45,11 @@ pull request のマージ・ファイルやディレクトリの削除・本番�
 
 検討の経緯は、issue と pull request の URL を渡し、「本文・コメント・行に紐づくレビューコメント・reviews を、1件残らず、省略せずに読め」と書きます。pull request がまだ無ければ issue だけ、まとめて直しているならその issue の URL も渡します。読み方として、「starting-run」の「issue を読む」と「紐づく pull request を読む」のコマンドを、番号を埋めた形でそのまま書き写して渡します（subagent はこの指示書を持っていません）。**`gh issue view --comments` のような表示では読ませないでください**（「trusting-instructions」の「JSON をテキストへ潰さない」）。
 
-書き写すコマンドは次のとおりです（「starting-run」の「issue を読む」と「紐づく pull request を読む」と同じもの）。別の issue なら `<issue の番号>` を、pull request なら `<PR番号>` を置き換えます。
+「starting-run」の本文が終わりの印まで会話に見えていれば、そこから書き写します。見えなければ、次のファイルを Read で全部読んで書き写します。その2つの節の写しなので、このために「starting-run」の SKILL.md は読み直しません（下の表が指す「issue を読む」と「紐づく pull request を読む」も、このファイルの節で足ります）。別の issue なら `<issue の番号>` を、pull request なら `<PR番号>` を置き換えます。
 
-```bash
-gh issue view <issue の番号> --repo <issue のリポジトリ> --json comments --jq '{comments: [.comments[] | ((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) as $ai | . + {written_by: (if $ai then "ai" else "human" end), trusted_comment: (($ai | not) and (.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR"))}]}'
-```
+    CONTINUO_PLUGIN_DIR/skills/starting-run/references/read-commands.md
 
-```bash
-gh api repos/<issue のリポジトリ>/issues/<issue の番号> --jq '{author: .user.login, author_association: .author_association, trusted_body: ((.pull_request == null) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")), body: .body}'
-```
-
-```bash
-gh pr list --repo <issue のリポジトリ> --state all --limit 100 --json number,state,title,closingIssuesReferences --jq '.[] | select(any(.closingIssuesReferences[]?; .number == <issue の番号>)) | {number, state, title}'
-```
-
-```bash
-gh api repos/<issue のリポジトリ>/issues/<issue の番号>/timeline --paginate --jq '.[] | select(.event == "cross-referenced") | .source.issue | select(.pull_request != null) | {number, state, title}'
-```
-
-```bash
-gh api repos/<issue のリポジトリ>/pulls/<PR番号> --jq '{author: .user.login, author_association: .author_association, state: .state, title: .title, body: .body}'
-```
-
-```bash
-gh pr view <PR番号> --repo <issue のリポジトリ> --json comments --jq '{comments: [.comments[] | ((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) as $ai | . + {written_by: (if $ai then "ai" else "human" end), trusted_comment: (($ai | not) and (.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR"))}]}'
-```
-
-```bash
-gh api repos/<issue のリポジトリ>/pulls/<PR番号>/comments --paginate --jq '.[] | {author: .user.login, author_association: .author_association, path: .path, line: (.line // .original_line), written_by: (if ((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) then "ai" else "human" end), trusted_comment: ((((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) | not) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")), body: .body}'
-```
-
-```bash
-gh api repos/<issue のリポジトリ>/pulls/<PR番号>/reviews --paginate --jq '.[] | {author: .user.login, author_association: .author_association, state: .state, written_by: (if ((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) then "ai" else "human" end), trusted_comment: ((((.body // "") | test("^[ \t\r\n]*<!-- (continuo:|code-review-result -->|design-review-result -->|design-review-skipped -->)")) | not) and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")), body: .body}'
-```
+このファイルを Read で読んだ結果が、最後の行の `<!-- continuo-reference-end: <ファイル> <12桁> -->` まで会話に見えていれば、読み直しません。12桁がシステムプロンプトの対応表の上の値と同じものだけを数え、compaction の要約の中のものは数えません。
 
 レビューの差分を読む役へは、下の5行のうち最後の1行（本番の決まり）だけを渡します。差分を読む役は issue とコメントを読まないので、読み方の4行は要りません（「running-review-loop」の「誰に見せるか」）。
 

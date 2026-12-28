@@ -120,7 +120,7 @@ func TestFlow_フローチャートと対応表は同じ定義から出る(t *te
 // 空行を除いた最後の行が `<!-- continuo-skill-end: <名前> CONTINUO_PLUGIN_HASH -->` であること。
 func TestSkills_どれも20000字以下で最後の行が終わりの印(t *testing.T) {
 	for _, name := range prompt.Skills {
-		body := skillText(t, name)
+		body := skillBody(t, name)
 		if n := utf8.RuneCountInString(body); n > maxSkillRunes {
 			t.Errorf("%s が %d 字あります（%d 字以下にすること）", name, n, maxSkillRunes)
 		}

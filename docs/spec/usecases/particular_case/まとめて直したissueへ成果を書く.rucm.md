@@ -7,7 +7,7 @@
 
 ## 根拠資料
 
-- `plugins/continuo-agent-procedures/skills/finishing-run/SKILL.md` の「まとめて直したとき」と「runの終了を宣言する」、`plugins/continuo-agent-procedures/skills/writing-comments-for-humans/SKILL.md` の「公開の場へ書かないもの」（issue #288 より前の1枚の指示書では 7-2・3-7・5-5。設計 5-3z の表）
+- `plugins/continuo-agent-procedures/skills/finishing-run/references/group-issues.md` の「まとめて直したとき」と、`plugins/continuo-agent-procedures/skills/finishing-run/SKILL.md` の「runの終了を宣言する」、`plugins/continuo-agent-procedures/skills/writing-comments-for-humans/SKILL.md` の「公開の場へ書かないもの」（issue #288 より前の1枚の指示書では 7-2・3-7・5-5。設計 5-3z の表）
 - `docs/plans/continuo_design.md#3-26`（issue のグループは、代表の issue のコメントで受け取る）
 
 ## この記述は何のためにあるか

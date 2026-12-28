@@ -264,7 +264,7 @@ func TestPrompt_jqが出すキーの名前を変えていない(t *testing.T) {
 	got := renderedPrompt(t)
 
 	// **数えるのは、違うコマンドの本数である**（issue #288）。1行のコマンドは、使うスキルそれぞれに
-	// 書き写してある（「starting-run」の「issue を読む」と、それを指す他のスキル）。同じ行は1本と数える。
+	// 書き写してある（「starting-run」の「issue を読む」と、その参照ファイルなど）。同じ行は1本と数える。
 	seen := map[string]bool{}
 	for i, line := range strings.Split(got, "\n") {
 		if !strings.Contains(line, "--jq") || !strings.Contains(line, ".author_association") {
@@ -317,7 +317,7 @@ func TestPrompt_指示する名前はどれかのコマンドが返す名前で�
 
 	// 本文に並んだコマンドから、返ってくる名前を集める。
 	produced := map[string]string{}
-	// **数えるのは、違うコマンドの本数である**（issue #288。同じコマンドを複数のスキルへ書き写してある）。
+	// **数えるのは、違うコマンドの本数である**（issue #288。同じコマンドを参照ファイルなどへ書き写してある）。
 	jsonCommentsSeen := map[string]bool{}
 	for _, cmd := range shellCommandsIn(lines) {
 		switch {
