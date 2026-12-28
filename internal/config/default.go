@@ -281,7 +281,7 @@ func DefaultConfig() *Config {
 			OnUntrusted:        "skip_and_comment",
 			// **既定は空である。**`continuo trust` は列挙されたものしか登録しないので、
 			// 何も書かなければ何も登録しない（3-33）。
-			Repositories: []string{},
+			Repositories: []TrustRepository{},
 		},
 		Restart: RestartConfig{
 			OrphanRunningAction: "redispatch",

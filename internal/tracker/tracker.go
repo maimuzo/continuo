@@ -214,7 +214,8 @@ type Issue struct {
 	//
 	// **埋まるのは「ちょうど1本で、issue と同じリポジトリの branch」のときだけである。**
 	// 0本・2本以上・別のリポジトリを指すリンクでは nil になり、base は今までどおり
-	// （設定の `herdr.worktree.base` → issue のリポジトリの既定 branch）で決まる。
+	// （設定の `herdr.worktree.base` か `trust.repositories` の行の `new_branch_from` →
+	// issue のリポジトリの既定 branch）で決まる。
 	BranchName *string
 	// URL は issue の URL である（SPEC.md 4.1.1 の url）。draft issue は URL を持たないため nil。
 	URL *string

@@ -59,3 +59,7 @@
 ## issue #369 の注
 
 issue #369 で、continuo の担当は GitHub の assignee ではなくカンバンの単一選択の欄「担当continuo」で持つことにした（設計 `docs/plans/continuo_design.md#3-77b`）。あわせて `--id`・`tracker.provider.handoff.recheck_interval_ms`・`tracker.provider.handoff.on_assignee_gate`・`claude.hook_bridge` を消し、状態の置き場所を起動したディレクトリの `.continuo_state/` へ移した（設計 3-17・3-17d）。対の rucm.md はいまの仕様へ直した。**この判断ログの各行は当時の判断として残し、書き換えていない。**行の中の「担当者」「assignee」「この機械のアカウント」は、いまの rucm.md では「担当continuo の欄」「この continuo（ULID）」に当たる。
+
+## issue #376 の注
+
+issue #376 で、continuo は新しい branch を切るときに、分岐元の最新を GitHub から取ってから worktree を作るようになった（設計 `docs/plans/continuo_design.md#3-22e`）。基本フロー 6 と PRECONDITION を、いまの動きへ直した。判断 6 の「base を3段で決める」には、行の `new_branch_from` が加わった。この記述では、行に `new_branch_from` が無いことを前提に置いて外した。最新を取れなかったときのやり直しと打ち切りは、フローに起こさず、本文に1文で書いた（このユースケースの確かめたい点ではない）。出典は `internal/workspace/prepare.go` の `resolveBase` と、`internal/workspace/git.go` の `gitFetchStartBranch`。自信は 90%。

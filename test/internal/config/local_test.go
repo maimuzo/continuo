@@ -144,7 +144,7 @@ func TestLoadLocal_mapとリストは丸ごと置き換わる(t *testing.T) {
 	if want := map[string]string{"MINE": "2"}; !reflect.DeepEqual(loaded.Config.Claude.Env, want) {
 		t.Errorf("claude.env = %v、want %v", loaded.Config.Claude.Env, want)
 	}
-	if want := []string{"acme/mine"}; !reflect.DeepEqual(loaded.Config.Trust.Repositories, want) {
+	if want := []string{"acme/mine"}; !reflect.DeepEqual(loaded.Config.Trust.RepositoryNames(), want) {
 		t.Errorf("trust.repositories = %v、want %v", loaded.Config.Trust.Repositories, want)
 	}
 }

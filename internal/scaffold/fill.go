@@ -77,6 +77,15 @@ const repositoriesFilledComment2 = "**要らない行は消すこと。**ここ�
 // リポジトリは、この時点ではカンバンに無いので拾えない。手で足す必要がある。
 const repositoriesFilledComment3 = "**これから issue を作るリポジトリは、まだカンバンに無いので入っていない。**手で足すこと"
 
+// repositoriesFilledCommentBranch は、分岐元の書き方の見本である（issue #376）。
+//
+// **雛形の同じ説明は、行ごと差し替わって消える**（replaceLineWithBlock）ので、埋めたあとにも置く。
+var repositoriesFilledCommentBranch = []string{
+	"分岐元の branch も指定するなら、その行を次の2行にする。GitHub の最新を取ってから分岐する",
+	"    - repository: owner/repo",
+	"      new_branch_from: develop",
+}
+
 // languageTemplateCode は雛形の language の行の、コメントより前の部分である（issue #373）。
 const languageTemplateCode = "language: " + i18n.LangConfigAuto
 
@@ -253,6 +262,9 @@ func repositoriesBlock(repos []string) []string {
 		alignComment("  repositories:", repositoriesFilledComment),
 		strings.Repeat(" ", commentColumn) + "# " + repositoriesFilledComment2,
 		strings.Repeat(" ", commentColumn) + "# " + repositoriesFilledComment3,
+	}
+	for _, comment := range repositoriesFilledCommentBranch {
+		lines = append(lines, strings.Repeat(" ", commentColumn)+"# "+comment)
 	}
 	for _, r := range repos {
 		lines = append(lines, fmt.Sprintf("    - %q", r))

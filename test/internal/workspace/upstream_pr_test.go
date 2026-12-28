@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maimuzo/continuo/internal/normalize"
 )
 
 // dropIdentityExclude は `info/exclude` を消し、身元ファイルが未追跡として
@@ -39,12 +41,13 @@ func dropIdentityExclude(t *testing.T, cf *cleanupFixture) {
 	}
 }
 
-// 目的: **remote を1つも持たない clone でも、base と差分が無ければ片付くこと**を確かめる
+// 目的: **remote を1つも持たない clone でも、base が手元の branch なら、差分が無ければ片付くこと**を確かめる
 // （設計 3-9 の手順2b の段3）。段1（HEAD がリモート追跡 ref に載っているか）は
 // `refs/remotes/` が空だと必ず偽になるので、この経路は base との差分だけが手掛かりになる。
 //
 // 与える情報: origin を外した clone と、コードを1行も足していない worktree。
-// 成功条件: Removed が真になり、worktree の実体が消えること。
+// 成功条件: 着手のときに決まった base（`origin/main`）では、`origin` ごと消えて比べられないので見送ること。
+// 手元の `main`（`herdr.worktree.base` に書いた名前か、前の版の記録）では、Removed が真になり、実体が消えること。
 func TestUpstreamPR_リモート追跡refが無くてもbaseと差分が無ければ片付く(t *testing.T) {
 	cf := newCleanupFixture(t, nil)
 
@@ -55,7 +58,17 @@ func TestUpstreamPR_リモート追跡refが無くてもbaseと差分が無け�
 		t.Fatalf("リモート追跡 ref が残っている: %q", refs)
 	}
 
-	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	deferred, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	if err != nil {
+		t.Fatalf("Cleanup に失敗した: %v", err)
+	}
+	if deferred.Removed || !deferred.Deferred {
+		t.Fatalf("base の origin/main を比べられないのに片付けている: %+v", *deferred)
+	}
+
+	req := cleanupRequest(cf)
+	req.Base = normalize.SafeName("main")
+	result, err := cf.Manager.Cleanup(context.Background(), req)
 	if err != nil {
 		t.Fatalf("Cleanup に失敗した: %v", err)
 	}
@@ -84,7 +97,10 @@ func TestUpstreamPR_worktreeの中にpushしていないcommitがあれば片付
 	runGit(t, cf.Prepared.Path, "add", ".")
 	runGit(t, cf.Prepared.Path, "commit", "--quiet", "-m", "worktree の中の成果")
 
-	result, err := cf.Manager.Cleanup(context.Background(), cleanupRequest(cf))
+	// **手元の `main` と比べさせる。**`origin/main` だと、差分の有無に関わらず見送りになり、検査が空振りする。
+	req := cleanupRequest(cf)
+	req.Base = normalize.SafeName("main")
+	result, err := cf.Manager.Cleanup(context.Background(), req)
 	if err != nil {
 		t.Fatalf("Cleanup に失敗した: %v", err)
 	}

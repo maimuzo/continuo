@@ -1523,6 +1523,17 @@ const (
 	// **5時間と1週間で同じ文言を使う。**求めるものが同じなので、
 	// 2つに分けると同じ日本語を2箇所で直すことになる。
 	KeyConfigValidateHandoffMarginRange Key = "config.validate.handoff_margin_range"
+	// KeyConfigValidateTrustNewBranchFromEmpty は、trust.repositories の行の new_branch_from に値が無いときに出る（issue #376）。
+	KeyConfigValidateTrustNewBranchFromEmpty Key = "config.validate.trust_new_branch_from_empty"
+	// KeyConfigValidateTrustNewBranchFromNotString は、new_branch_from が文字列でないときに出る（issue #376）。
+	KeyConfigValidateTrustNewBranchFromNotString Key = "config.validate.trust_new_branch_from_not_string"
+	// KeyConfigValidateTrustNewBranchFromNameOnly は、new_branch_from に branch の名前以外のもの
+	// （`origin/` や `refs/` で始まるもの・HEAD）が書かれたときに出る（issue #376）。
+	KeyConfigValidateTrustNewBranchFromNameOnly Key = "config.validate.trust_new_branch_from_name_only"
+	// KeyConfigValidateTrustNewBranchFromUnsupportedName は、new_branch_from が正規化で変わる名前のときに出る（issue #376）。
+	KeyConfigValidateTrustNewBranchFromUnsupportedName Key = "config.validate.trust_new_branch_from_unsupported_name"
+	// KeyConfigValidateTrustNewBranchFromConflict は、大文字と小文字だけが違う2行で分岐元が食い違うときに出る（issue #376）。
+	KeyConfigValidateTrustNewBranchFromConflict Key = "config.validate.trust_new_branch_from_conflict"
 	// KeyConfigValidateHandoffMarginDaysRange は
 	// tracker.provider.handoff.weekly_margin_percent_by_days_until_reset のキー（残り日数）が
 	// 1〜7 の外にあるときに出る（issue #324）。値の範囲の誤りは KeyConfigValidateHandoffMarginRange を使う。
@@ -2420,6 +2431,9 @@ const (
 	// KeyWorkspaceGitFetchLinkedBranchFailed は、issue にリンクされた branch を
 	// 手元へ取ってこられなかったときに出る（設計 3-22d）。
 	KeyWorkspaceGitFetchLinkedBranchFailed Key = "workspace.git_fetch_linked_branch.failed"
+	// KeyWorkspaceGitFetchStartBranchFailed は、新しい branch の分岐元の最新を
+	// remote から取れなかったときに出る（issue #376）。
+	KeyWorkspaceGitFetchStartBranchFailed Key = "workspace.git_fetch_start_branch.failed"
 	// KeyWorkspaceGhqNameInvalid は ghq へ渡す owner 名またはリポジトリ名が
 	// GitHub の名前として通らない形だったときに出る。**別名に直さずに断る**ためのものである。
 	KeyWorkspaceGhqNameInvalid Key = "workspace.ghq_target.name_invalid"
@@ -2567,6 +2581,8 @@ const (
 	KeyWorkspaceResolveBaseDefaultBranchMissing Key = "workspace.resolve_base.default_branch_missing"
 	// KeyWorkspaceResolveBaseDefaultBranchNotString はカンバンが返した既定 branch が文字列でなかったときに出る。
 	KeyWorkspaceResolveBaseDefaultBranchNotString Key = "workspace.resolve_base.default_branch_not_string"
+	// KeyWorkspaceResolveBaseUnsupportedName は、分岐元の branch 名が正規化で変わるので使えないときに出る（issue #376）。
+	KeyWorkspaceResolveBaseUnsupportedName Key = "workspace.resolve_base.unsupported_name"
 )
 
 // orchestrator のエラー（着手・pane の解決・起動の確認・transcript の読み取り）。
@@ -3699,6 +3715,11 @@ var allKeys = []Key{
 	KeyConfigValidateHandoffProgressIntervalRange,
 	KeyConfigValidateHandoffProgressIntervalTooLong,
 	KeyConfigValidateHandoffMarginRange,
+	KeyConfigValidateTrustNewBranchFromEmpty,
+	KeyConfigValidateTrustNewBranchFromNotString,
+	KeyConfigValidateTrustNewBranchFromNameOnly,
+	KeyConfigValidateTrustNewBranchFromUnsupportedName,
+	KeyConfigValidateTrustNewBranchFromConflict,
 	KeyConfigValidateHandoffMarginDaysRange,
 	KeyConfigValidateHandoffMarginDaysNoValue,
 	KeyConfigValidateHandoffMarginDaysNotInteger,
@@ -4000,6 +4021,7 @@ var allKeys = []Key{
 	KeyWorkspaceGitBranchExistsUnexpectedExitCode,
 	KeyWorkspaceGitUnpushedCountUnreadable,
 	KeyWorkspaceGitFetchLinkedBranchFailed,
+	KeyWorkspaceGitFetchStartBranchFailed,
 	KeyWorkspaceGhqNameInvalid,
 	KeyWorkspaceRunGhqListStartFailed,
 	KeyWorkspaceRunGhqListExitFailed,
@@ -4072,6 +4094,7 @@ var allKeys = []Key{
 	KeyWorkspacePrepareWorktreePathMismatch,
 	KeyWorkspaceResolveBaseDefaultBranchMissing,
 	KeyWorkspaceResolveBaseDefaultBranchNotString,
+	KeyWorkspaceResolveBaseUnsupportedName,
 	KeyOrchestratorNewExecutablePathUnknown,
 	KeyOrchestratorResolveAgentNameAgentListFailed,
 	KeyOrchestratorResolveAgentNameInvalidName,

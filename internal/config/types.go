@@ -586,7 +586,10 @@ type HerdrWorktreeConfig struct {
 	// RenderBranch が行う）は受けるが、**設定値の環境変数の展開（`${NAME}`）は受けない。**
 	// 5-5 の展開規則を適用しないキーである。
 	BranchTemplate string `yaml:"branch_template"`
-	// Base は派生元の branch 名である。null ならトラッカーが返す既定 branch を使う。
+	// Base は派生元の branch 名である。**カンバンの全部のリポジトリに効く。**書いた名前をそのまま使い、fetch しない。
+	//
+	// **`trust.repositories` の行に `new_branch_from` を書いたリポジトリには効かない**（行が勝つ。issue #376）。
+	// null なら、issue にリンクされた branch、それも無ければ remote の既定 branch の最新から切る（設計 3-22）。
 	Base *string `yaml:"base"`
 }
 
@@ -746,7 +749,9 @@ type TrustConfig struct {
 	// OnUntrusted は未信頼のリポジトリを見つけたときの扱いである。想定する値は "skip_and_comment" のみ。
 	OnUntrusted string `yaml:"on_untrusted"`
 	// Repositories は `continuo trust` が信頼を登録してよいリポジトリの列挙である（3-33）。
-	// 要素は "owner/repo" の形で書く。
+	// 要素は "owner/repo" か、分岐元も書く `repository` と `new_branch_from` の組で書く（TrustRepository）。
+	//
+	// **`new_branch_from` は worktree の分岐元を決めるのに読む**（internal/workspace の resolveBase。issue #376）。
 	//
 	// **人間が書いたものだけを対象にする。**`continuo init` はカンバンから拾った一覧をここへ
 	// 並べるが、**要らない行を消すのは人間である。**カンバンは他人が編集できるので、
@@ -755,7 +760,7 @@ type TrustConfig struct {
 	// **statusline取得に使う clone を選ぶのにも読む**（issue #284。上から見て、手元に clone があり
 	// 信頼されている最初の1つ）。dispatch の直前の検査は `~/.claude.json` を読むだけである（4-3）。
 	// **走行中は読み直さない**ので、書き換えたら continuo を立て直すこと。
-	Repositories []string `yaml:"repositories"`
+	Repositories []TrustRepository `yaml:"repositories"`
 }
 
 // RestartConfig は再起動時に孤児となった実行中 issue をどう扱うかを決める（3-4）。

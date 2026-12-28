@@ -174,7 +174,7 @@ func newFetchStubFixture(t *testing.T, clone trustedClone, ws *memWorkspaceHerdr
 		},
 		Mutate: func(cfg *config.Config) {
 			cfg.RateLimit.Source = "statusline"
-			cfg.Trust.Repositories = []string{"octocat/hello-world"}
+			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
 		},
 	})
 }

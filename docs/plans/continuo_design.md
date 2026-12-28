@@ -1817,12 +1817,14 @@ upstream だけを見ると、push 先を分けた worktree が永久に片付�
 
 **段3 を消さない。**remote を1つも持たない clone（人間が手で作った）では
 `refs/remotes/` が空になり、段1 が常に偽になる。そのとき base との差分が唯一の手掛かりである。
+**これが効くのは、base が手元の branch（`herdr.worktree.base` に書いた名前など）のときである。**
+着手のあとで clone から `origin` を外すと、base の `origin/main` ごと消えるので判定できず、片付けを見送る（3-22e）。
 
 **段1 の見落としが起きる条件。**リモート追跡 ref を記録したあとに remote 側でその commit が
 消された場合（force push・branch の削除）は「載っていた」と判定して消す。
 **受け入れる。**`@{u}` を使う判定でも同じことが起きる（どちらも fetch した時点の記録である）。
 
-**`<base>` は worktree を作ったときの base である**（`herdr.worktree.base`、または既定 branch。3-22 の段4）。
+**`<base>` は worktree を作ったときの base である**（決め方は 3-22d の「base を決める順番」。3-22 の段4）。
 
 > **base は着手の段6 で身元ファイルへ書く**（`.continuo.json` の `base`）。
 > **同じプロセスの中では run の状態が base を持っているので、書かなくても片付く。**
@@ -1830,7 +1832,7 @@ upstream だけを見ると、push 先を分けた worktree が永久に片付�
 > 持たないので、身元ファイルから読むしかない。空だと手順2b が「判定できない」に倒れ、
 > upstream の無い branch が**永久に見送られる。**
 > **`test/e2e` の `assertIdentityHasBase` が、実際に書かれることを検査している**
-> （実測: `"base": "main"`）。
+> （既定の設定では `"base": "origin/main"`）。
 
 > **commit が1つも無いことを条件にしてはならない。**commit していなくても、
 > **編集したファイルが残っていれば成果はある。**それは手順2（`git status --porcelain`）で拾う。
@@ -3340,9 +3342,10 @@ continuo/{{.issue.owner}}/{{.issue.repo}}/{{.issue.number}}
 3. 実体はあるが git の登録が無ければ → エラーにして人間へ報告する
    → continuo が作ったものではない可能性がある。空ディレクトリは git が黙って乗っ取るので、勝手に使わない
 4. 無ければ作る。branch が既にあればそれをチェックアウトし、無ければ作る
-   → base は設定の herdr.worktree.base を使う。null なら Issue.NativeRef["default_branch"] を読む
+   → base は 3-22d の「base を決める順番」で決める。最後に Issue.NativeRef["default_branch"] を読む
      （第3段階のアダプタが入れている。3-13 の「orchestrator は中身を解釈しない」の例外はここだけである）
      そのキーも無ければ、その issue を失敗として扱う（base を推測しない）
+   → branch を新しく作るときは、分岐元の最新を remote から取ってから切る（3-22e）
 5. 作成に失敗したら、その場で孤児 branch を消す
    → git worktree add -b は branch を先に作ってからパスを検査するので、
      パスの検査で落ちても branch が残る（実測）
@@ -3479,17 +3482,17 @@ worktree の branch を答えないので、それだけを見ると生きてい
 ### 3-22d. リンクした branch を worktree の起点にする
 
 **言いたいこと。**GitHub の issue の Development にリンクされた branch を、worktree の base に使う。
-**採るのは「ちょうど1本で、issue と同じリポジトリ」のときだけ**で、それ以外は今までどおり既定 branch に倒す。
+**採るのは「ちょうど1本で、issue と同じリポジトリ」のときだけ**で、それ以外はリンクが無いときと同じ分岐元に倒す。
 **別のリポジトリを指すリンクは無視する。**
 
 **採る形は4つしかない。**
 
 | リンクの形 | base に何を使うか |
 | --- | --- |
-| **0本** | 今までどおり（設定の `herdr.worktree.base` → issue のリポジトリの既定 branch） |
+| **0本** | リンクが無いときの分岐元（下の「base を決める順番」） |
 | **ちょうど1本で、issue と同じリポジトリ** | **`origin/` + そのリンクの `ref.name`** |
-| **ちょうど1本で、別のリポジトリ** | **今までどおり。**そのリンクを無視する |
-| **2本以上**（`totalCount` が 1 でない） | **今までどおり。**どれを選ぶか決められない |
+| **ちょうど1本で、別のリポジトリ** | **0本と同じ。**そのリンクを無視する |
+| **2本以上**（`totalCount` が 1 でない） | **0本と同じ。**どれを選ぶか決められない |
 
 **別のリポジトリを指すリンクを無視する理由。**fork の branch をリンクした瞬間に、
 **issue のリポジトリの clone で `origin/<その名前>` を base にしようとする。**
@@ -3515,20 +3518,22 @@ linkedBranches(first: 5) { totalCount nodes { ref { name repository { nameWithOw
 
 **base を決める順番**（[internal/workspace/prepare.go](../../internal/workspace/prepare.go) の `resolveBase`）。
 
-| 順 | 何を base にするか |
-| --- | --- |
-| 1 | `herdr.worktree.base`（設定に明示があれば、いつでもこれが勝つ） |
-| 2 | リンクが1本のとき、その branch（**`origin/<名前>`**） |
-| 3 | `NativeRef["default_branch"]`（issue のリポジトリの既定 branch） |
-| 4 | どれも無ければ `ErrBaseUnknown`（**推測しない**） |
+| 順 | 行に `new_branch_from` があるリポジトリ | 無いリポジトリ（行そのものが無いものも） |
+| --- | --- | --- |
+| 1 | リンクが1本のとき、その branch（**`origin/<名前>`**） | `herdr.worktree.base`（書いた名前のまま） |
+| 2 | `new_branch_from`（**`origin/<名前>`**。3-22e） | リンクが1本のとき、その branch（**`origin/<名前>`**） |
+| 3 | — | `NativeRef["default_branch"]`（issue のリポジトリの既定 branch。**`origin/<名前>`**。3-22e） |
+| 4 | — | どれも無ければ `ErrBaseUnknown`（**推測しない**） |
+
+「行」は `trust.repositories` の行である（3-22e）。**行の `new_branch_from` は `herdr.worktree.base` に勝つ。**行はそのリポジトリだけの指定で、`base` はカンバン全体の指定だからである。
 
 **`origin/` を付ける理由。**この値は `git worktree add` の起点と、
 片付けの `git diff --quiet <base>...HEAD` の両方へ渡る。**どちらもローカルに無い名前を解決できない。**
 リンクされた branch は手元の clone に同名のローカル branch を持たないので、リモート追跡 ref を指す。
 
-**`git fetch` は「リンクを base にしたとき」「手元にその ref が無いとき」だけ、その1本を叩く**
+**リンクを base にしたときの `git fetch` は、手元にその ref が無いときだけ、その1本を叩く**
 （[internal/workspace/git.go](../../internal/workspace/git.go) の `gitEnsureRemoteBranch`）。
-巡回のたびに通信すると、遅い回線で巡回のループごと止まる。
+手元に在れば取り直さないので、**リンクした branch の最新とは限らない**（この動きは issue #376 でも変えていない）。
 
 ```bash
 git -C <clone> fetch --no-tags origin '+refs/heads/<名前>:refs/remotes/origin/<名前>'
@@ -3562,7 +3567,7 @@ stderr にも安定した形では出ないので、**「回線が切れた」�
 
 **`.push_branch` は base の門とは別の門を通る。**tracker 側の門（ちょうど1本・同じリポジトリ）
 だけを通った値であり、**workspace 側の門（正規化で名前が変わらないこと）は通っていない。**
-そのため `作業/issue-42` をリンクすると、**base は既定 branch へ倒れる一方で
+そのため `作業/issue-42` をリンクすると、**base はリンクが無いときの分岐元へ倒れる一方で
 `.push_branch` には `作業/issue-42` が入る。**これは意図どおりである。
 `.push_branch` は push 先の候補であって base ではなく、**push 先の名前は
 `git worktree add` の起点として解決される必要がない**（git は refname に非 ASCII を許す）。
@@ -3575,6 +3580,57 @@ issue が `<owner>/<repo>` にあり、コードが別のリポジトリ（fork 
 **だから 3-22d の門は「別のリポジトリを指すリンクは無視する」で閉じている。**
 無視せずに扱おうとすると、置き場所・信頼の登録・PR の宛先・片付けの検算の4つを
 すべてコードのリポジトリ側へ移すことになり、それがその作らないと決めたものである。
+
+### 3-22e. 新しい branch は、分岐元の最新を remote から取って切る
+
+**言いたいこと。**branch を新しく切るときは、分岐元の最新を GitHub から取り、`origin/<分岐元>` から切る（issue #376）。
+**分岐元は、`trust.repositories` の行に `new_branch_from` で書ける。**書かなければ、そのリポジトリの既定 branch である。
+前は手元の既定 branch から切っていた。手元の branch は人間が pull しない限り進まないので、古い commit から作業が始まっていた。
+
+```yaml
+trust:
+  repositories:
+    - octocat/hello-world          # 既定 branch の最新から切る
+    - repository: octocat/spoon    # develop の最新から切る
+      new_branch_from: develop
+```
+
+| 何 | どうするか | 理由 |
+| --- | --- | --- |
+| **書く場所** | `trust.repositories` の行（[internal/config/trust_repository.go](../../internal/config/trust_repository.go)）。文字列の行も今までどおり読む | リポジトリ名は既にここに並んでいる。別の表を作ると、同じ名前を2か所に書かせる |
+| **取るとき** | branch を新しく切るときだけ、毎回（`gitFetchStartBranch`）。worktree の再利用と、branch だけが残った issue の続きでは取らない | 続きは分岐元から切らないので要らない。必須にすると、回線が切れているだけで続きに入れない |
+| **branch が在るかを確かめられないとき** | 取る | 一時的な失敗なら、作るときの確かめでは「無い」と出て、分岐元から切ることがある。中身が空の壊れた ref は「無い」と出るので、これとは別に取る（始末は 3-22b） |
+| **取れなかったとき** | 着手を失敗させる。`ErrBaseUnknown` と `ErrRetryable` の両方の印を付ける（3-22d と同じ扱い） | 手元の古い branch から黙って始めない |
+| **回数と上限** | 1秒おいて合計5回。1回の上限は10分で、上限に当たったらその場ではやり直さない | 同じ clone への fetch が重なると ref のロックを取り合って落ちる。4本同時で80回中60回落ち、1秒おくと2回目までに全部通った（実測 2026-12-28、git 2.54.0） |
+| **`-c fetch.hideRefs=refs/heads/`** | 付ける | 中身が空になった手元の branch が1本あるだけで、関係の無い branch の fetch まで落ちる。付けると通る（同じ日の実測）。何も消さない |
+| **`--no-recurse-submodules`** | 付ける | 展開済みの submodule に届かないだけで、分岐元は取れているのに fetch が失敗を返す（実測 2026-12-29） |
+| **`GIT_TERMINAL_PROMPT=0`** | 付ける | 認証が切れているときに、誰も見ていない端末で入力を待たせない |
+| **起点の書き方** | `refs/remotes/origin/<名前>` と全部書く | 手元に `origin/main` という名前の branch が在ると、短い名前では落ちる（同じ日の実測） |
+| **`--no-track`** | 付ける | 付けないと、作った branch の upstream が分岐元になり、`push.default` の設定しだいで `git push` が分岐元へ直に出る |
+| **書き誤り** | 起動時に行を名指して断る（値が無い・文字列でない・`origin/` や `refs/` で始まる・`HEAD`・正規化で変わる名前・大文字と小文字だけが違う2行で分岐元が食い違う） | 着手で気づくと、やり直しを重ねて `failure_state` に落ちてから理由が分かる |
+| **既定 branch の名前が正規化で変わる** | 取りに行く前に、名前を示して断る。やり直さない | やり直しでは直らない |
+| **身元ファイルの `base`** | 再着手では、前に書いた値を保つ（`MergeForReuse`）。空か、正規化で変わる値のときだけ決め直す | エージェントは着手のたびに `base` を取り込む。設定が変わったあとに書き直すと、別の branch が作業に混ざる |
+
+**`herdr.worktree.base` の動きは変えない。**書いた名前をそのまま使い、fetch しない。tag や手元だけの branch も書けるキーで、fetch を足すとそれらが落ちる。`base: main` と書いた環境では、手元の `main` が古いままという症状が残る。
+
+**限界。**
+
+- 画面を出す認証の道具と、SSH の鍵のパスフレーズの問いは止められない。答えが無いと1回の着手で最大10分、`agent.max_retries` のやり直しを含めると約40分待つことがある。そのあいだ、同じ巡回で着手する後ろの issue も待つ
+- `refs/remotes/origin/` の側の ref が壊れていると、fetch は落ちる
+- branch だけが残って worktree が消えていたときと、身元ファイルが壊れていたときは、`base` をいまの設定から決め直す
+- `origin` の無い clone では、分岐元を取れないので着手できない（`herdr.worktree.base` を書けば今までどおり着手できる）
+- 着手のあとで clone から `origin` を外すと、`base` の `origin/<名前>` ごと消え、成果が残っていないかを確かめられないので片付けを見送る
+- direct chat の用意も同じ `Prepare` を通るので、分岐元を取れなければ始まらない
+
+**比較した案と、採らなかった理由。**
+
+| 案 | 採らなかった理由 |
+| --- | --- |
+| 既定 branch を毎回 fetch するだけ | 分岐元のルールはリポジトリごとに違う。既定 branch 以外から切るリポジトリで直らない |
+| `herdr.worktree.base` に `origin/main` を書かせる | fetch しないので古いまま。カンバンの全部のリポジトリに効く |
+| `workspace_hooks` のスクリプトで切り直す | 設定ではなくスクリプトの管理になる |
+| リポジトリ名と分岐元の別の表を足す | リポジトリ名を2か所に書かせる |
+| キーの名前を `base` にする | 何の base か分からない |
 
 ### 3-23. hook を受ける socket の置き場所
 
@@ -6283,6 +6339,7 @@ internal/workspace/output.go:105:  undefined: syscall.Kill
 **`claude.config_dir` を書いた continuo（5-1a）では、その設定ディレクトリの `.claude.json` に書く**（issue #369。Claude Code は `CLAUDE_CONFIG_DIR` を設定すると `.claude.json` をその中へ移す。2026-12-02 に測った）。着手の検査（3-6）と doctor も同じ場所を読む。この節で `~/.claude.json` と書いたものは、そのときはその設定ディレクトリの `.claude.json` と読み替える。
 **`claude.config_dir` を書く前に `continuo trust` を打つと、信頼が `~/.claude.json` へ書かれる。**先に書いてから打つ（FAQ と雛形の手順）。
 **対象は `trust.repositories` に人間が書いたものだけである。カンバンから自動で集めて登録しない。**
+行には worktree の分岐元（`new_branch_from`）も書けるが、信頼の登録では読まない（3-22e）。
 書き込む前に、そのリポジトリが何を要求しているかを見せる。
 
 **採る形。次の3つをすべて満たすときだけ書き込む。**
@@ -9462,8 +9519,7 @@ pane が失われた run は引き継がれないので、一覧に載らない�
 | 着手の検査 | **HEAD の branch 名が期待と違えば落とす**（[internal/workspace/prepare.go](../../internal/workspace/prepare.go) の `CheckWorktreeUsable`）。**detached HEAD は `ErrWorktreeDetached`、branch の食い違いは `ErrWorktreeBranchMismatch` で断る**（3-66） |
 | 身元ファイルの `branch` | **片付けで消す対象を確定するためだけに置かれている。**復元の主キーは `issue_url` と `project_item_id` |
 
-**`git fetch` の1行を必ず入れる。**continuo は fetch を1回も叩かず
-（`grep -rn '"fetch"' --include='*.go' internal/` が0件）、
+**`git fetch` の1行を必ず入れる。**continuo が fetch するのは worktree を切る分岐元だけで（3-22d・3-22e）、
 **`gh issue develop` が作った branch は手元の clone の `refs/heads/` に入らない。**
 `git merge origin/<その branch>` とだけ書かせると、その ref が無くて必ず落ちる。
 
@@ -10978,7 +11034,7 @@ PR を本家へ出す形は、**いま continuo の仕組みではなくエー�
 
 | 何が | どう効いているか |
 | --- | --- |
-| **base の決め方** | `herdr.worktree.base` が null なら issue のリポジトリの既定 branch を使う（3-22 の段4）。**コードのリポジトリを知らなくてよい** |
+| **base の決め方** | `herdr.worktree.base` も行の `new_branch_from` も無ければ、issue のリポジトリの既定 branch の最新を使う（3-22 の段4・3-22e）。**コードのリポジトリを知らなくてよい** |
 | **判定の hook** | `claude.tool_gate.mode` の既定は `off` で、**判定の hook を足さない**（3-64）。`public_only` を書いた場合は、**issue のリポジトリが非公開だと分かっているときだけ掛からない**（取れなかったときは掛かる）。fork への push も本家への PR も待ち時間なしで叩ける |
 | **片付けの判定** | 身元ファイルは数から外す（3-18）。worktree の HEAD が base のままならリモート追跡 ref に載っているので、段1 で消してよいと決まる（3-9） |
 | **Status の動かし方** | 表明の1行だけで動かす。**PR がどこに出たかを continuo は見ない** |
@@ -13915,7 +13971,8 @@ herdr:
     create_via_herdr: true                  # 作った worktree を herdr の workspace として開くかどうか（worktree 自体は git で作る）
     # issue ごとに作る branch の名前。二重の波括弧の部分は issue の値に置き換わる
     branch_template: "continuo/{{.issue.owner}}/{{.issue.repo}}/{{.issue.number}}"
-    base: null                              # 分岐元の branch。null ならリポジトリの既定 branch から分岐する
+    base: null                              # 全部のリポジトリの分岐元の branch。書いた名前をそのまま使い、最新を取らない。null なら
+                                            # リポジトリの既定 branch の最新から分岐する。リポジトリごとに変えるなら trust.repositories に書く
 
 # ===== 後始末・使用量・二重起動の防止 =====
 naming:
@@ -13956,6 +14013,9 @@ trust:
                                             # continuo init がカンバンから拾って並べるので、要らない行は消すこと。
                                             # **これから issue を作るリポジトリは、まだカンバンに無いので拾えない。**手で足すこと。
                                             # statusline取得に使う clone を選ぶのにも読む（上から見て、信頼済みの最初の1つ）。
+                                            # 分岐元の branch も指定するなら、その行を次の2行にする。GitHub の最新を取ってから分岐する
+                                            #     - repository: owner/repo
+                                            #       new_branch_from: develop
                                             # 走行中は読み直さないので、書き換えたら continuo を立て直すこと
 
 restart:
@@ -15658,7 +15718,7 @@ system-prompt.md は worktree の片付けで消えるので、direct chat の�
 
 **限界。**
 
-- **結びつけたあと push が落ちるか PR を作れずに run が終わると、作業 branch のリンクが残る。**次の着手で continuo はそれを worktree の起点にし、`.continuo.json` の base が `origin/<作業 branch>` になる。そこへ人間が起点のリンクを足すと2本になり、既定の branch に倒れる。確かめの段が「残り」に「リンクを外す」を書かせる。
+- **結びつけたあと push が落ちるか PR を作れずに run が終わると、作業 branch のリンクが残る。**次の着手で continuo はそれを worktree の起点にし、`.continuo.json` の base が `origin/<作業 branch>` になる。そこへ人間が起点のリンクを足すと2本になり、リンクが無いときの分岐元に倒れる。リンクを外しても、既に在る worktree の `base` は直らない（worktree を作り直せば直る。3-22e）。確かめの段が「残り」に「リンクを外す」を書かせる。
 - **まとめて直したほかの issue と、別のリポジトリへ出した PR は、branch のリンクでは結べない。**`Closes` に頼り、入っていなければ人間の番になる。
 - **カンバンの自動化 `Pull request linked to issue` が、向け先が既定でない project でも発火するようになる**（5-3w の限界）。
 

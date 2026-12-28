@@ -240,7 +240,8 @@ herdr:
     create_via_herdr: true                  # 作った worktree を herdr の workspace として開くかどうか（worktree 自体は git で作る）
     # issue ごとに作る branch の名前。二重の波括弧の部分は issue の値に置き換わる
     branch_template: "continuo/{{.issue.owner}}/{{.issue.repo}}/{{.issue.number}}"
-    base: null                              # 分岐元の branch。null ならリポジトリの既定 branch から分岐する
+    base: null                              # 全部のリポジトリの分岐元の branch。書いた名前をそのまま使い、最新を取らない。null なら
+                                            # リポジトリの既定 branch の最新から分岐する。リポジトリごとに変えるなら trust.repositories に書く
 
 # ===== 後始末・使用量・二重起動の防止 =====
 naming:
@@ -279,6 +280,9 @@ trust:
                                             # continuo init がカンバンから拾って並べるので、要らない行は消すこと。
                                             # **これから issue を作るリポジトリは、まだカンバンに無いので拾えない。**手で足すこと。
                                             # statusline取得に使う clone を選ぶのにも読む（上から見て、信頼済みの最初の1つ）。
+                                            # 分岐元の branch も指定するなら、その行を次の2行にする。GitHub の最新を取ってから分岐する
+                                            #     - repository: owner/repo
+                                            #       new_branch_from: develop
                                             # 走行中は読み直さないので、書き換えたら continuo を立て直すこと
 
 restart:

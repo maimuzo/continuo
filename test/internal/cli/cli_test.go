@@ -652,3 +652,29 @@ func TestRun_idフラグは無くなった(t *testing.T) {
 		t.Error("無くなったフラグを受け付けて先へ進んだ")
 	}
 }
+
+// TestRunTrust_分岐元を書いた行も対象になる は、`continuo trust` が新しい形の行を読むことを確かめる（issue #376）。
+//
+// 目的: `repository` / `new_branch_from` の行から、リポジトリ名を取り出して対象にすること。
+// 与える情報: 分岐元を書いた行だけを持つ WORKFLOW.md。
+// 成功条件: 出力にそのリポジトリ名が出ること。
+func TestRunTrust_分岐元を書いた行も対象になる(t *testing.T) {
+	deps, _ := fakeHome(t)
+	filled := scaffold.TemplateWithValues(scaffold.Values{
+		Owner: "octocat", ProjectNumber: 3, Repositories: []string{"octocat/no-such-clone"},
+	})
+	content := strings.Replace(filled, `    - "octocat/no-such-clone"`,
+		"    - repository: octocat/no-such-clone\n      new_branch_from: develop", 1)
+	if content == filled {
+		t.Fatal("書き換える行が見つからない")
+	}
+	path := filepath.Join(t.TempDir(), "WORKFLOW.md")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WORKFLOW.md を書けません: %v", err)
+	}
+
+	_, stdout, stderr := runCLIWith(deps, []string{"trust", "--dry-run", path}, "")
+	if !strings.Contains(stdout, "octocat/no-such-clone") {
+		t.Errorf("分岐元を書いた行が対象になっていない\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+}

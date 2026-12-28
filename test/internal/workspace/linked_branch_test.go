@@ -80,7 +80,7 @@ func TestPrepare_リンクされたbranchを起点にする(t *testing.T) {
 }
 
 // 目的: リモート追跡 ref が既に手元にあるときは、1バイトも通信しないことを確認する
-// （設計 3-22d）。**着手のたびに通信すると、遅い回線で巡回のループごと詰まる。**
+// （設計 3-22d）。**取りに行くと、回線が切れているだけで着手できない。**
 // 与える情報: `origin/work/issue-42` を手元に持たせたうえで、**origin の実体そのものを
 // 消した** clone。fetch を1本でも叩けば必ず失敗する状態である。
 // 成功条件: Prepare が成功し、base がリンクされた branch になっていること。
@@ -165,7 +165,7 @@ func TestPrepare_設定のbaseがリンクされたbranchより優先される(t
 // 目的: リンクが無い issue は今までどおり既定 branch を起点にすることを確認する
 // （設計 3-22d。**リンクを足したことで、リンクの無い issue の挙動を変えていない**）。
 // 与える情報: base を null にした設定と、LinkedBranch が空の issue。
-// 成功条件: PrepareResult.Base が `main` であること。
+// 成功条件: PrepareResult.Base が `origin/main` であること。
 func TestPrepare_リンクが無ければ既定branchを起点にする(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) { cfg.Herdr.Worktree.Base = nil },
@@ -175,8 +175,8 @@ func TestPrepare_リンクが無ければ既定branchを起点にする(t *testi
 	if err != nil {
 		t.Fatalf("Prepare に失敗した: %v", err)
 	}
-	if result.Base.String() != "main" {
-		t.Fatalf("base が既定 branch になっていない: got %q, want %q", result.Base.String(), "main")
+	if result.Base.String() != "origin/main" {
+		t.Fatalf("base が既定 branch になっていない: got %q, want %q", result.Base.String(), "origin/main")
 	}
 }
 
@@ -238,7 +238,7 @@ func TestPrepare_リモート追跡refを前方一致で在ると誤判定しな
 //
 // 与える情報: base を null にした設定と、**非 ASCII を含む** `作業/issue-42` を
 // リンクした issue。
-// 成功条件: Prepare が成功し、base が既定 branch（`main`）になっていること。
+// 成功条件: Prepare が成功し、base が既定 branch（`origin/main`）になっていること。
 func TestPrepare_正規化で名前が変わるリンクは既定branchへ倒す(t *testing.T) {
 	fx := newFixture(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) { cfg.Herdr.Worktree.Base = nil },
@@ -256,8 +256,8 @@ func TestPrepare_正規化で名前が変わるリンクは既定branchへ倒す
 	if err != nil {
 		t.Fatalf("正規化で捨てたあと既定 branch へ倒せていない: %v", err)
 	}
-	if result.Base.String() != "main" {
-		t.Fatalf("base が既定 branch になっていない: got %q, want %q", result.Base.String(), "main")
+	if result.Base.String() != "origin/main" {
+		t.Fatalf("base が既定 branch になっていない: got %q, want %q", result.Base.String(), "origin/main")
 	}
 	head := runGit(t, result.Path, "rev-parse", "HEAD")
 	mainHead := runGit(t, fx.Repo.Dir, "rev-parse", "main")

@@ -215,7 +215,7 @@ func (o *Orchestrator) runStatuslineFetch(parent context.Context) {
 	if clone == "" {
 		o.logger.Warn("statusline取得ができません（使える clone が無い: trust.repositories に、手元に clone があって信頼済みのリポジトリが1つもありません。"+
 			"1つ書いて continuo trust を叩き、continuo を立て直してください）",
-			"trust.repositories", o.cfg.Trust.Repositories)
+			"trust.repositories", o.cfg.Trust.RepositoryNames())
 		return
 	}
 
@@ -531,7 +531,7 @@ func (o *Orchestrator) reportStatuslineFetch(result statuslineFetchResult, detai
 // 戻り値: clone のパス。無ければ空文字。判定そのものに失敗したら誤り。
 func (o *Orchestrator) chooseStatuslineClone() (string, error) {
 	var firstErr error
-	for _, entry := range o.cfg.Trust.Repositories {
+	for _, entry := range o.cfg.Trust.RepositoryNames() {
 		owner, repo, ok := strings.Cut(entry, "/")
 		if !ok || owner == "" || repo == "" {
 			continue

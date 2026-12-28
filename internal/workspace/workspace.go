@@ -358,14 +358,14 @@ type IssueRef struct {
 	// LinkedBranch は base に使うリンクされた branch の名前である（設計 3-22d）。
 	//
 	// **`origin/` は付いていない生の名前である**（`work/issue-42`）。base に据えるときに
-	// `origin/` を足す。**空なら今までどおり**（設定の base → 既定 branch）に倒す。
+	// `origin/` を足す。**空なら設定（base か new_branch_from）→ 既定 branch の順に倒す。**
 	//
 	// **トラッカーが「ちょうど1本で、issue と同じリポジトリ」と判定したときだけ入る。**
 	// 0本・2本以上・別のリポジトリを指すリンクでは空である。
 	LinkedBranch string
 	// NativeRef はトラッカーのアダプタが入れた provider 固有の値である。
 	// **このパッケージが読むのは "default_branch" の1キーだけである**
-	// （herdr.worktree.base が null のときの base。3-22 の段4。
+	// （設定にもリンクにも分岐元が無いときの base。3-22 の段4。
 	// 「orchestrator は NativeRef の中身を解釈しない」の唯一の例外がここである）。
 	NativeRef map[string]any
 }

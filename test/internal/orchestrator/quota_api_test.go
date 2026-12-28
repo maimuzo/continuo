@@ -886,7 +886,7 @@ func newAPIFetchStubFixture(t *testing.T, clone trustedClone, ws *memWorkspaceHe
 		},
 		Mutate: func(cfg *config.Config) {
 			apiConfig(cfg)
-			cfg.Trust.Repositories = []string{"octocat/hello-world"}
+			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
 		},
 	})
 }
@@ -1147,7 +1147,7 @@ func TestQuotaAPIStop_止めない場合(t *testing.T) {
 					},
 					Mutate: func(cfg *config.Config) {
 						apiConfig(cfg)
-						cfg.Trust.Repositories = []string{"octocat/hello-world"}
+						cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
 						if tc.mutate != nil {
 							tc.mutate(cfg)
 						}
@@ -1206,7 +1206,7 @@ func TestQuotaAPI_トークンの一時的な失敗でも値が届かなけれ�
 		RateLimit: reader,
 		Mutate: func(cfg *config.Config) {
 			apiConfig(cfg)
-			cfg.Trust.Repositories = []string{"octocat/hello-world"}
+			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
 		},
 	})
 	fx.AllowLog("usage API から statusline取得へ切り替えます", "statusline取得を止めます")
