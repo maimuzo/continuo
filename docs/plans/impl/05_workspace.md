@@ -100,7 +100,7 @@ type Identity struct {
 - [x] **worktree を再利用するときは、既存の身元ファイルを先に読む**（設計 3-18）
   - `takeover_count` は1つ増やす。`created_at` は保つ。それ以外は書き直す
   - **壊れていたら新規として扱う**
-- [x] **`herdr.worktree.base` が null なら `Issue.NativeRef["default_branch"]` を読む。**
+- [x] **`herdr.worktree.base` も、リンクされた branch も、行の `new_branch_from` も無ければ `Issue.NativeRef["default_branch"]` を読む**（順番は設計 3-22d、最新の取り方は 3-22e）。
       そのキーも無ければ、その issue を失敗として扱う（base を推測しない）
 - [x] **`.git/info/exclude` に登録する。`.gitignore` は触らない**（利用者のリポジトリを汚さない）
   - **登録先は共通ディレクトリ側の1本である**（`git rev-parse --git-common-dir` で引く）。worktree ごとには無い

@@ -79,7 +79,7 @@ func TestWriteTemplateWithValues_repositoriesを埋めたファイルはその�
 		t.Fatalf("埋めた雛形を読み込めなかった: %v", err)
 	}
 	want := []string{"acme/anvil", "octocat/hello-world"}
-	got := loaded.Config.Trust.Repositories
+	got := loaded.Config.Trust.RepositoryNames()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("trust.repositories が反映されていない: got %v, want %v", got, want)
 	}

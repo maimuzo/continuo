@@ -8,7 +8,7 @@
 - `docs/plans/continuo_design.md#3-16`（着手の手順の順番）
 - `docs/plans/continuo_design.md#3-18`（worktree の身元ファイルと除外の一覧への登録）
 - `docs/plans/continuo_design.md#3-21`（打ち切りは `agent_status` で測る）
-- `docs/plans/continuo_design.md#3-22`（base の決め方。`herdr.worktree.base` が null なら既定 branch）
+- `docs/plans/continuo_design.md#3-22`（base の決め方。`herdr.worktree.base` が null なら既定 branch の最新）
 - `docs/plans/continuo_design.md#3-23`（hook の中身は外部入力であり、そのまま信じない）
 - `docs/plans/continuo_design.md#3-64`（危ない道具の呼び出しの判定。`public_only` のときの掛かり方）
 - `docs/plans/continuo_design.md#3-78b`（雛形の WORKFLOW.md へ足す本文。hook の cwd の実測）
@@ -34,7 +34,7 @@
 ```rucm
 USE CASE NAME: 本家のリポジトリへPRを出す
 BRIEF DESCRIPTION: issue は非公開のリポジトリにあり、コードは public の fork にある。システムは issue のリポジトリの既定 branch を base にした worktree を1つ作り、エージェントをそこで起動する。エージェントは issue からコードのリポジトリの名前を読み、worktree の外の clone でコードを直し、fork の origin へ push し、本家のリポジトリへ PR を出す。システムは worktree の中身を見ずに Status を動かす。システムは、利用者が Status を Done へ動かしたあとの巡回で、worktree と branch の片付けを行う。
-PRECONDITION: システムは常駐している。先頭の issue の担当はこの機械に決まっている。先頭の issue の worktree はまだ無い。issue のリポジトリは非公開であり、コードを持たない。コードのリポジトリは public の fork であり、本家のリポジトリを upstream に持つ。herdr.worktree.base は null である。先頭の issue にリンクされた branch は無い。workspace_hooks は1つも設定されていない。claude.tool_gate.mode は public_only である。claude.permission_mode は dontAsk であり、システムはエージェントに --add-dir を渡さない。cleanup.on_states は Done だけを持つ。cleanup.enabled と cleanup.require_clean_worktree と cleanup.require_pushed と cleanup.delete_branch は真である。herdr.worktree.create_via_herdr は真である。WORKFLOW.md の本文は worktree の外の clone で直してよいと書いている。issue の本文にコードのリポジトリの名前を書いたのは OWNER である。
+PRECONDITION: システムは常駐している。先頭の issue の担当はこの機械に決まっている。先頭の issue の worktree はまだ無い。issue のリポジトリは非公開であり、コードを持たない。コードのリポジトリは public の fork であり、本家のリポジトリを upstream に持つ。herdr.worktree.base は null である。先頭の issue にリンクされた branch は無い。issue のリポジトリの trust.repositories の行に new_branch_from は無い。workspace_hooks は1つも設定されていない。claude.tool_gate.mode は public_only である。claude.permission_mode は dontAsk であり、システムはエージェントに --add-dir を渡さない。cleanup.on_states は Done だけを持つ。cleanup.enabled と cleanup.require_clean_worktree と cleanup.require_pushed と cleanup.delete_branch は真である。herdr.worktree.create_via_herdr は真である。WORKFLOW.md の本文は worktree の外の clone で直してよいと書いている。issue の本文にコードのリポジトリの名前を書いたのは OWNER である。
 PRIMARY ACTOR: 巡回タイマー
 SECONDARY ACTORS: エージェント、GitHub Projects v2、利用者
 DEPENDENCY: INCLUDE USE CASE runを終えてworkerを止める、INCLUDE USE CASE worktreeとbranchを片付ける
@@ -46,7 +46,7 @@ BASIC FLOW:
 3. システムはカンバンの issue の Status に running_state を書く。
 4. システムは Status を動かした記録を issue に1件コメントする。
 5. システムは VALIDATES THAT 先頭の issue が issue のリポジトリの既定 branch の名前を持っている。
-6. システムは issue のリポジトリの clone に既定 branch を base にした worktree を作る。
+6. システムは issue のリポジトリの clone に GitHub の既定 branch の最新を base にした worktree を作る。
 7. システムは VALIDATES THAT システムが issue のリポジトリを非公開だと分かっている。
 8. システムは判定の hook を持たない設定ファイルを worktree の外に作る。
 9. システムは worktree の中に身元ファイルを置く。
@@ -150,6 +150,7 @@ POSTCONDITION: 本家のリポジトリに PR は無い。fork の origin に pu
 
 **Status を `running_state` へ書くのは、worktree を作るより前である**（`internal/orchestrator/dispatch.go` の `startRun`）。
 だから base を決められなかった issue は、着手待ちのまま残らず、`failure_state` へ落ちる。
+**既定 branch の最新を GitHub から取れなかったときは、`agent.max_retries` までやり直してから `failure_state` へ落ちる**（`internal/workspace/git.go` の `gitFetchStartBranch`）。手元の古い branch からは始めない。この経路はフローに起こしていない。
 **Status を動かしたら、動かした記録を issue に1件コメントする**（`postStatusMove`。表明で動かしたときは `internal/orchestrator/lifecycle.go` の `applySignals`。review でも blocked でも同じである）。
 
 **この記述の前提では、システムは Claude Code を閉じた記録を issue に書かない。**
@@ -222,7 +223,7 @@ flowchart TD
     BS3["3 システムはカンバンの issue の Status に running_state を書く"]
     BS4["4 システムは Status を動かした記録を issue に1件コメントする"]
     BS5{"5 先頭の issue が issue のリポジトリの既定 branch の名前を持っている"}
-    BS6["6 システムは issue のリポジトリの clone に既定 branch を base にした worktree を作る"]
+    BS6["6 システムは issue のリポジトリの clone に GitHub の既定 branch の最新を base にした worktree を作る"]
     BS7{"7 システムが issue のリポジトリを非公開だと分かっている"}
     BS8["8 システムは判定の hook を持たない設定ファイルを worktree の外に作る"]
     BS9["9 システムは worktree の中に身元ファイルを置く"]
@@ -372,7 +373,7 @@ sequenceDiagram
         SYS->>BOARD: 既定branchが分からない 2-3. Status に failure_state を書き、引き渡しの通知を投稿する
         Note over SYS,BOARD: ABORT worktree は作られていない
     else 既定 branch の名前がある
-        SYS->>SYS: 6. 既定 branch を base にした worktree を作る
+        SYS->>SYS: 6. GitHub の既定 branch の最新を base にした worktree を作る
         alt issue のリポジトリが公開であるか、公開かどうかを取れていない
             SYS->>SYS: 公開のリポジトリ 1. 判定の hook を持つ設定ファイルを worktree の外に作る
             Note over SYS: RESUME STEP 9

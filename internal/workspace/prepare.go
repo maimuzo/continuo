@@ -12,7 +12,7 @@ import (
 	"github.com/maimuzo/continuo/internal/normalize"
 )
 
-// NativeRefDefaultBranch は、herdr.worktree.base が null のときに base として読む
+// NativeRefDefaultBranch は、設定にもリンクにも分岐元が無いときに base として読む
 // Issue.NativeRef のキーである（3-22 の段4）。
 // **このキーも無ければ、その issue を失敗として扱う。base を推測しない。**
 const NativeRefDefaultBranch = "default_branch"
@@ -45,7 +45,8 @@ var ErrCloneNotFound = errors.New("ghq に対象リポジトリの clone があ�
 var ErrRepoMismatch = errors.New("worktree の .git が指すリポジトリが検算に合いません")
 
 // ErrBaseUnknown は base を決められなかったことを表す（3-22 の段4）。
-// herdr.worktree.base が null で、Issue.NativeRef["default_branch"] も無い場合に返る。
+// 設定にもリンクにも分岐元が無く、Issue.NativeRef["default_branch"] も無いか使えない名前の場合と、
+// 分岐元を remote から取れなかった場合に返る（後者は ErrRetryable にも一致する）。
 var ErrBaseUnknown = errors.New("worktree を切る base を決められません")
 
 // ErrRetryable は「いまは失敗したが、待てば通るかもしれない」ことを表す（3-22d）。
@@ -297,11 +298,16 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 			ErrUnregisteredWorktree, loc.Path, loc.Path, loc.Path)
 	default:
 		// 段4・段5。
-		base, err := m.resolveBaseFetched(ctx, repoPath, issue)
+		//
+		// **branch が在るかを、base を取りに行く前に見る。**在れば分岐元からは切らないので、最新を取らない。
+		// 確かめられないとき（ref が壊れている）は、始末したあとに分岐元から切り直すことがあるので取る
+		// （gitWorktreeAdd の段5b）。取らずに進むと、手元の古い分岐元から始まる。
+		branchExists, existsErr := gitBranchExists(ctx, repoPath, loc.Branch)
+		base, err := m.resolveBaseFetched(ctx, repoPath, issue, existsErr != nil || !branchExists)
 		if err != nil {
 			return nil, err
 		}
-		result.Base = base
+		result.Base = base.name
 		if err := os.MkdirAll(filepath.Dir(loc.Path), rootDirPerm); err != nil {
 			return nil, i18n.Errorf(i18n.KeyWorkspacePrepareParentDirCreateFailed, filepath.Dir(loc.Path), err)
 		}
@@ -310,12 +316,11 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// **既に在る branch（別の continuo が作った・前の担当が push した branch を引き継ぐ）は、作れてから控える**
 		// （issue #369 実装レビュー2周目）。先に控えて add が失敗すると、他人の branch が控えに入り、孤児の掃除で消えうる。
 		// 在るかを確かめられないときも、在るものとして扱う（他人の branch を控えに入れない側）。
-		branchIsNew := false
-		if exists, err := gitBranchExists(ctx, repoPath, loc.Branch); err == nil && !exists {
-			branchIsNew = true
+		branchIsNew := existsErr == nil && !branchExists
+		if branchIsNew {
 			m.recordPreparedBranch(repoPath, loc.Branch.String())
 		}
-		if err := gitWorktreeAdd(ctx, repoPath, loc.Path, loc.Branch, base, m.brokenRefPolicy()); err != nil {
+		if err := gitWorktreeAdd(ctx, repoPath, loc.Path, loc.Branch, base.startPoint(), m.brokenRefPolicy()); err != nil {
 			// **この呼び出しで新しく作るはずだった branch が実在しなければ、控えから外す**（作れなかった）。
 			// 作られて残っている（孤児を消せなかった）なら、自分が作った branch なので控えたままにする。
 			if branchIsNew {
@@ -349,8 +354,9 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// 片付けの段3（`git diff --quiet <base>...HEAD`）がそれを解決できず、
 		// **判定できないまま見送り続ける。**
 		// **一度取れば `refs/remotes/origin/<名前>` が手元に残るので、通信は増えない。**
-		if base, err := m.resolveBaseFetched(ctx, repoPath, issue); err == nil {
-			result.Base = base
+		// `new_branch_from` と既定 branch は、ここでは名前を決めるだけで取りに行かない（issue #376）。
+		if base, err := m.resolveBaseFetched(ctx, repoPath, issue, false); err == nil {
+			result.Base = base.name
 		} else {
 			m.logger.Warn("既存の worktree の base を決められませんでした（片付けは見送りになります）",
 				"identifier", issue.Identifier, "worktree", loc.Path, "error", err)
@@ -495,40 +501,70 @@ func (m *Manager) isRegisteredWorktree(ctx context.Context, repoPath, path strin
 	return false, nil
 }
 
-// resolveBase は worktree を切る base を決める（3-22 の段4、3-22d）。
+// baseChoice は、worktree を切る base を決めた結果である。
+type baseChoice struct {
+	// name は base の名前である。run と身元ファイルが持ち、片付けの比較に使う。
+	name normalize.SafeName
+	// fetch は、branch を新しく切る前に最新を取る branch の生の名前である（`origin/` は付けない）。
+	// **空なら最新を取らない**（`herdr.worktree.base` と、リンクされた branch）。
+	fetch string
+	// linked は、リンクされた branch を採ったなら true である。
+	linked bool
+}
+
+// startPoint は、branch を新しく切るときに `git worktree add` へ渡す起点を返す。
 //
-// **決める順番は3段である。上から順に、決まった時点で止まる。**
+// 戻り値: 起点。最新を取った branch なら `refs/remotes/origin/<名前>`、それ以外は base の名前のまま。
+func (b baseChoice) startPoint() worktreeStart {
+	if b.fetch == "" {
+		return worktreeStart{ref: b.name.String()}
+	}
+	// **`origin/<名前>` ではなく全部書く。**手元に `origin/main` という名前の branch か tag があると、
+	// 短い名前では git がどちらか決められずに落ちる（実測: 2026-12-28、git 2.54.0）。
+	return worktreeStart{ref: "refs/remotes/" + b.name.String(), noTrack: true}
+}
+
+// resolveBase は worktree を切る base を決める（3-22 の段4、3-22d、issue #376）。
 //
-//  1. 設定の `herdr.worktree.base`（明示があれば、いつでもこれが勝つ）
+// **上から順に、決まった時点で止まる。**
+//
+//  1. 設定の `herdr.worktree.base`。**`trust.repositories` の行に `new_branch_from` があるリポジトリでは見ない**
 //  2. issue にリンクされた branch（`origin/<名前>`。IssueRef.LinkedBranch）
-//  3. Issue.NativeRef["default_branch"]（issue のリポジトリの既定 branch）
+//  3. 行の `new_branch_from`（`origin/<名前>`）
+//  4. Issue.NativeRef["default_branch"]（issue のリポジトリの既定 branch。`origin/<名前>`）
+//
+// **行の指定が1を退けるのは、行はそのリポジトリだけの指定で、`base` はカンバン全体の指定だからである。**
+// 逆にすると、`base` を書いている人が `new_branch_from` を足しても何も起きない。
 //
 // **どれも無ければ ErrBaseUnknown を返す。base を推測しない。**
 //
-// **段2 のリンクは、正規化で名前が1文字でも変わるなら捨てて段3 へ倒す。**
+// **3と4 は remote の追跡 ref を指す。**手元の既定 branch は人間が pull しない限り進まないので、
+// そこから切ると、何週間も前の commit から作業が始まる。最新を取るのは呼び出し側である。
+//
+// **2 のリンクは、正規化で名前が1文字でも変わるなら捨てて次へ倒す。**
 // fetch に失敗したとき（ErrBaseUnknown と ErrRetryable で着手ごとやり直させる）とは
 // 扱いを変えている。**分けている理由は「やり直しで直るか」が逆だからである。**
 // fetch の失敗は回線や権限が戻れば次の巡回で通るので、やり直す価値がある。
 // **正規化で変わる名前は、人間が GitHub 側で branch を rename しない限り永久に変わらない。**
 // 毎回の巡回で同じ issue を失敗させ続けても、やり直しで直る見込みが1つも無い。
 // **代わりに WARN で branch の生の名前と正規化後の名前を並べて出す**（下の logger.Warn）。
-// 症状（リンクしたのに既定 branch から始まる）と対処は
+// 症状（リンクした branch から始まらない）と対処は
 // [docs/FAQ.md](../../docs/FAQ.md) に載せてある。
+// **4 の既定 branch は、同じ理由で使えなくても倒す先が無いので、名前を示して落とす。**
+// 3 は起動時の検査（internal/config の validateTrustRepositories）が先に断っている。
 //
-// **段2 に `origin/` を付ける理由。**戻り値は `git worktree add` の起点と、
-// 片付けの `git diff --quiet <base>...HEAD`（git.go の gitNoDiffFromBase）の
-// 両方へ渡る。**どちらもローカルに無い名前を解決できない。**リンクされた branch は
-// 手元の clone に同名のローカル branch を持たないので、リモート追跡 ref を指す。
+// **`origin/` を付ける理由。**name は片付けの `git diff --quiet <base>...HEAD`
+// （git.go の gitNoDiffFromBase）へも渡る。**手元に無い名前は解決できない。**
 //
 // issue: 対象の issue。
-// 戻り値の1つ目: 正規化を通った base の名前。
-// 戻り値の2つ目: リンクされた branch を採ったなら true（呼び出し側が fetch の要否を決める）。
-// 戻り値の3つ目: base を決められない場合の ErrBaseUnknown。
-func (m *Manager) resolveBase(issue IssueRef) (normalize.SafeName, bool, error) {
-	if configured := m.cfg.Herdr.Worktree.Base; configured != nil && *configured != "" {
+// 戻り値の1つ目: 決めた base。
+// 戻り値の2つ目: base を決められない場合の ErrBaseUnknown。
+func (m *Manager) resolveBase(issue IssueRef) (baseChoice, error) {
+	newBranchFrom := m.cfg.Trust.NewBranchFrom(issue.Owner, issue.Repo)
+	if configured := m.cfg.Herdr.Worktree.Base; newBranchFrom == "" && configured != nil && *configured != "" {
 		name, warnings := normalize.Normalize(*configured)
 		m.logWarnings(warnings)
-		return name, false, nil
+		return baseChoice{name: name}, nil
 	}
 	if issue.LinkedBranch != "" {
 		// normalize はスラッシュを通すので、`origin/work/issue-42` はそのまま残る。
@@ -540,52 +576,68 @@ func (m *Manager) resolveBase(issue IssueRef) (normalize.SafeName, bool, error) 
 		// 据えると、取ってきたばかりの ref を解決できずに `git worktree add` が落ちる。**
 		// git は refname に非 ASCII を許すが、normalize は許可した文字以外を "_" へ潰す。
 		if name.String() == want {
-			return name, true, nil
+			return baseChoice{name: name, linked: true}, nil
 		}
 		m.logger.Warn("リンクされた branch の名前が正規化で変わるので base に使いません",
 			"identifier", issue.Identifier, "linked_branch", issue.LinkedBranch,
 			"normalized", name.String())
 	}
-	raw, ok := issue.NativeRef[NativeRefDefaultBranch]
-	if !ok {
-		return "", false, i18n.Errorf(
-			i18n.KeyWorkspaceResolveBaseDefaultBranchMissing, ErrBaseUnknown, issue.Identifier)
+	branch := newBranchFrom
+	if branch == "" {
+		raw, ok := issue.NativeRef[NativeRefDefaultBranch]
+		if !ok {
+			return baseChoice{}, i18n.Errorf(
+				i18n.KeyWorkspaceResolveBaseDefaultBranchMissing,
+				ErrBaseUnknown, issue.Identifier, issue.Owner, issue.Repo)
+		}
+		s, ok := raw.(string)
+		if !ok || s == "" {
+			return baseChoice{}, i18n.Errorf(
+				i18n.KeyWorkspaceResolveBaseDefaultBranchNotString,
+				ErrBaseUnknown, NativeRefDefaultBranch, issue.Identifier, raw)
+		}
+		branch = s
 	}
-	s, ok := raw.(string)
-	if !ok || s == "" {
-		return "", false, i18n.Errorf(
-			i18n.KeyWorkspaceResolveBaseDefaultBranchNotString,
-			ErrBaseUnknown, NativeRefDefaultBranch, issue.Identifier, raw)
+	want := remoteTrackingPrefix + branch
+	name, warnings := normalize.Normalize(want)
+	if name.String() != want {
+		m.logWarnings(warnings)
+		return baseChoice{}, i18n.Errorf(
+			i18n.KeyWorkspaceResolveBaseUnsupportedName,
+			ErrBaseUnknown, branch, issue.Identifier, issue.Owner, issue.Repo)
 	}
-	name, warnings := normalize.Normalize(s)
-	m.logWarnings(warnings)
-	return name, false, nil
+	return baseChoice{name: name, fetch: branch}, nil
 }
 
-// resolveBaseFetched は resolveBase で base を決め、リンクされた branch を採った場合に
-// 限り、手元に無ければ1本だけ fetch する（3-22d）。
+// resolveBaseFetched は resolveBase で base を決め、要る branch を remote から取る（3-22d、issue #376）。
 //
-// **叩くのは3つがそろったときだけである。**リンクされた branch を base にしたとき・
-// `refs/remotes/origin/<名前>` が手元に無いとき・その1本だけ。
-// **巡回のたびに通信しない。**着手のたびに通信すると、遅い回線で巡回のループごと詰まる。
+//   - リンクされた branch: 手元に無ければ1本だけ取る（newBranch に関わらない）
+//   - `new_branch_from` と既定 branch: **branch を新しく切るときだけ、毎回最新を取る**
+//
+// **既に在る worktree か branch の続きでは、最新を取らない。**分岐元からは切らないので要らず、
+// 必須にすると、回線が切れているだけで作業の続きに入れなくなる。
 //
 // ctx: 実行に適用するコンテキスト。
 // repoPath: clone の作業ディレクトリ。
 // issue: 対象の issue。
-// 戻り値の1つ目: 正規化を通った base の名前。
+// newBranch: branch を新しく切るなら true。
+// 戻り値の1つ目: 決めた base。
 // 戻り値の2つ目: base を決められない（ErrBaseUnknown）・fetch に失敗した場合のエラー。
 func (m *Manager) resolveBaseFetched(
-	ctx context.Context, repoPath string, issue IssueRef,
-) (normalize.SafeName, error) {
-	base, fromLinked, err := m.resolveBase(issue)
+	ctx context.Context, repoPath string, issue IssueRef, newBranch bool,
+) (baseChoice, error) {
+	base, err := m.resolveBase(issue)
 	if err != nil {
-		return "", err
+		return baseChoice{}, err
 	}
-	if !fromLinked {
-		return base, nil
+	switch {
+	case base.linked:
+		err = gitEnsureRemoteBranch(ctx, repoPath, issue.LinkedBranch, m.logger)
+	case base.fetch != "" && newBranch:
+		err = gitFetchStartBranch(ctx, repoPath, base.fetch, m.logger)
 	}
-	if err := gitEnsureRemoteBranch(ctx, repoPath, issue.LinkedBranch, m.logger); err != nil {
-		return "", err
+	if err != nil {
+		return baseChoice{}, err
 	}
 	return base, nil
 }

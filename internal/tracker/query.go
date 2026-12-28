@@ -894,7 +894,7 @@ func containsFoldedStatus(states []string, target string) bool {
 // 指していても `nodes` には出ない。**件数を `len(nodes)` で数えると、窓の外を見落とす。**
 //
 // **捨てたときは理由も返す。**捨てた事実がどこにも出ないと、別のリポジトリの branch を
-// リンクした人は「リンクしたのに既定 branch から始まった」を、手掛かりが1つも無いまま
+// リンクした人は「リンクしたのに別の branch から始まった」を、手掛かりが1つも無いまま
 // 見ることになる。**呼び出し側（adapter.go）がこの理由をログへ出す。**
 // 症状と対処は [docs/FAQ.md](../../docs/FAQ.md) にも載せてある。
 //
@@ -924,7 +924,7 @@ func linkedBranchForBase(conn *rawLinkedBranchConn, issueNameWithOwner string) (
 		return nil, "リンクされた branch の名前が空です（provider 側の異常）"
 	}
 	// **リポジトリ名が取れなかったときも無視する。**「同じである」と言い切れない以上、
-	// 今までどおり（既定 branch を base にする）へ倒すほうが安全である。
+	// いつもの分岐元（設定か既定 branch）へ倒すほうが安全である。
 	if ref.Repository == nil {
 		return nil, "リンクされた branch がどのリポジトリのものか分からないので起点に使いません"
 	}
@@ -991,7 +991,7 @@ type mapItemResult struct {
 	// LinkedBranchIgnoredReason は、issue に branch がリンクされているのに、それを
 	// 起点として使わなかったときの理由である（設計 3-22d。linkedBranchForBase が決める）。
 	//
-	// **dispatch は止めない。**既定 branch へ倒して作業は進む。
+	// **dispatch は止めない。**いつもの分岐元（設定か既定 branch）へ倒して作業は進む。
 	// **だが黙って倒すと、リンクした人は手掛かりを1つも持てない。**だから理由を運ぶ。
 	// 空文字なら「リンクが無い」か「リンクをそのまま採った」のどちらかである。
 	LinkedBranchIgnoredReason string

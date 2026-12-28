@@ -803,11 +803,16 @@ var trustRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,3
 // **重複も弾く。**この一覧は人間が手で削る前提のもの（3-33）であり、同じ行が2つあるのは
 // 消し損ねか貼り付けの誤りである。黙って読み飛ばすと、消したつもりの行が残る。
 //
-// repos: trust.repositories に書かれた文字列の並び。
+// **大文字と小文字だけが違う2行は、分岐元が食い違うときだけ弾く**（issue #376）。GitHub は同じ
+// リポジトリとして扱うので、どちらの分岐元を使うかを決められない。食い違わなければ、今までどおり通す。
+//
+// repos: trust.repositories に書かれた行の並び。
 // 戻り値: 最初に見つかった不正な要素についてのエラー。すべて正しければ nil。
-func validateTrustRepositories(repos []string) error {
+func validateTrustRepositories(repos []TrustRepository) error {
 	seen := make(map[string]struct{}, len(repos))
-	for i, r := range repos {
+	branchFrom := make(map[string]string, len(repos))
+	for i, row := range repos {
+		r := row.Repository
 		if !trustRepositoryPattern.MatchString(r) {
 			return invalidValueError(
 				fmt.Sprintf("trust.repositories[%d]", i), r,
@@ -819,6 +824,17 @@ func validateTrustRepositories(repos []string) error {
 				"同じリポジトリが2回書かれている（重複した行を消すこと）")
 		}
 		seen[r] = struct{}{}
+
+		key := fmt.Sprintf("trust.repositories[%d].new_branch_from", i)
+		if value, problem := row.newBranchFromProblem(); problem != "" {
+			return invalidValueError(key, value, problem)
+		}
+		folded := strings.ToLower(r)
+		if other, dup := branchFrom[folded]; dup && other != row.NewBranchFrom {
+			return invalidValueError(key, row.NewBranchFrom,
+				i18n.T(i18n.KeyConfigValidateTrustNewBranchFromConflict, r))
+		}
+		branchFrom[folded] = row.NewBranchFrom
 	}
 	return nil
 }

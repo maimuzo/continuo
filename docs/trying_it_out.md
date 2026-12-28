@@ -659,7 +659,7 @@ trust:
 #### 何が「信頼済み」を決めるのか
 
 **issue を取るかどうかの判定は `trust.repositories` を読まない。**
-**`trust.repositories` を読むのは、`continuo trust` と、statusline取得に使う clone を選ぶときだけである。**
+**`trust.repositories` を読むのは、`continuo trust` と、statusline取得に使う clone を選ぶときと、worktree の分岐元（行の `new_branch_from`）を決めるときだけである。**
 
 | 誰が | 何を見るか |
 | --- | --- |

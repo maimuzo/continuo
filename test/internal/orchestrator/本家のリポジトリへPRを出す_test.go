@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "2b5d5ceadbb6b872b8b240265d2a3c06a4ec29363fdfcfbb84aff1e6039a82a9", "SOURCE": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.cfg.json"}
+// {"RUCM-CFG-SHA256": "989f95d032559f32cf855487d74a09a8afb84637c3af753f47d1dec332e9e55a", "SOURCE": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.cfg.json"}
 //
 // **ユースケース記述「本家のリポジトリへPRを出す」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。

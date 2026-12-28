@@ -1295,7 +1295,7 @@ func runTrust(d Deps, args []string, stdout, stderr io.Writer) int {
 	host := loaded.Config.Tracker.Provider.Host
 	// **`claude.config_dir` を書いていれば、その設定ディレクトリの `.claude.json` に書く**（issue #369）。
 	opts := trust.Options{
-		Repositories:    loaded.Config.Trust.Repositories,
+		Repositories:    loaded.Config.Trust.RepositoryNames(),
 		HomeDir:         homeDir,
 		Host:            host,
 		ClaudeConfigDir: loaded.Config.Claude.ConfigDir,

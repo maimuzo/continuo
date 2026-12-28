@@ -227,7 +227,7 @@ cd ~/continuo-work && continuo prompt --show --url https://github.com/octocat/he
 
 雛形の「テストの走らせ方」「pull request の決まり」「レビューを頼む subagent」の3つの節には、これらの文書を見るように書いた1文があります（`WORKFLOW.md` に書いた値があれば、そちらが優先されます）。
 **v0.3.2 までの `continuo init` で作った `WORKFLOW.md` には、この1文がありません。**continuo は書き換えないので、使うなら [upgrading.md](upgrading.md) の「v0.3.2 から v0.3.3 へ」の見本を貼ります。
-base は、pull request を向ける先です。worktree の分岐元（`herdr.worktree.base`。カンバンに1つ）とは別です。
+base は、pull request を向ける先です。worktree の分岐元（`trust.repositories` の行の `new_branch_from`。リポジトリごとに書けます。下の「worktree が古い commit から始まる・分岐元をリポジトリごとに変えたい」）とは別です。
 また、向け先を既定の branch 以外にすると、カンバンの自動化との組み合わせで run が止まることがあります（下の「エージェントが PR を作った直後に止まる（automated_state_rewrite）」）。
 
 **`CLAUDE.md` を直せないリポジトリと、draft の扱いをリポジトリごとに変えたいときは、本文の `{{if}}` で書き分けられます。**節の1文の下へ、次のような行を足します（節や見出しごと囲まないでください。囲むと、ほかのリポジトリの run で1文が消えます）。
@@ -3719,24 +3719,63 @@ v0.1.12 の雛形から「continuo が用意した worktree と branch のまま
 
 #### 着手が「`herdr.worktree.base` が空で、カンバンから引いた issue にも既定 branch の情報がありませんでした」で止まる
 
-**原因。**base を書いていないときはカンバンが返す既定 branch を使いますが、それが取れませんでした。
+**原因。**分岐元を書いていないときはカンバンが返す既定 branch を使いますが、それが取れませんでした。
 
-**直し方。**`WORKFLOW.md` に branch 名を書きます。
+**直し方。**`WORKFLOW.md` の `trust.repositories` で、そのリポジトリの行に分岐元を書き、continuo を立て直します。
 
 ```bash
-grep -n -A2 "worktree:" ~/continuo-work/WORKFLOW.md   # herdr.worktree.base の行を探す
+grep -n -A8 "repositories:" ~/continuo-work/WORKFLOW.md   # trust.repositories の行を探す
 ```
 
 ```yaml
-herdr:
-  worktree:
-    base: "main"
+trust:
+  repositories:
+    - repository: <owner>/<repo>
+      new_branch_from: main
 ```
 
-#### issue に branch をリンクしたのに、worktree が既定 branch から始まる
+#### worktree が古い commit から始まる・分岐元をリポジトリごとに変えたい
+
+**continuo は、新しい branch を切るときに、分岐元の最新を GitHub から取ってから worktree を作ります。**手元で `git pull` しておく必要はありません。
+**分岐元は、何も書かなければそのリポジトリの既定 branch です。**別の branch から切るリポジトリだけ、`trust.repositories` の行を書き換えます。
+
+```yaml
+trust:
+  repositories:
+    - <owner>/<repo>                 # 既定 branch の最新から切る
+    - repository: <owner>/<repo2>    # develop の最新から切る
+      new_branch_from: develop       # branch の名前だけを書く（origin/ は付けない）
+```
+
+書き換えたら continuo を立て直してください。走行中は読み直しません。
+
+**まだ古い commit から始まるときは、次を見ます。**
+
+| 何を見るか | どうするか |
+| --- | --- |
+| `herdr.worktree.base` に値が在る | このキーは書いた名前をそのまま使い、最新を取りません。**消して `null` にするか、行に `new_branch_from` を書いてください**（行の指定が勝ちます） |
+| issue に branch をリンクしている | リンクした branch が起点になります。手元に取ったことのある branch は、取り直しません |
+| `WORKFLOW.local.md` に `trust.repositories` を書いている | リストは丸ごと置き換わります。`new_branch_from` もそちらに書いてください |
+| worktree か branch が既に在る | 分岐元は branch を切るときに1度だけ決まります。やり直すなら、worktree と branch を片付けてから `Ready` へ戻します |
+
+#### 着手が「新しい branch の分岐元 … の最新を、remote から … 取れませんでした」で止まる
+
+**原因。**分岐元の `git fetch` が失敗しました。**continuo は、手元の古い branch からは始めません。**
+`agent.max_retries`（既定3回）までやり直し、それでも取れなければ `failure_state` へ落として issue に理由を書きます。
+
+**直し方。**文面に出ているコマンドを手で叩き、次を確かめます。
+
+- 回線と認証（SSH の鍵のパスフレーズや、認証の画面を出す道具が答えを待っていないか。**待っていると、1回の着手で最大10分かかります**）
+- 分岐元の branch が remote に在るか（`new_branch_from` の書き誤り・削除）
+- clone に `origin` が在るか（`git -C <clone のパス> remote -v`）
+
+`cannot lock ref` や `bad object` と出て手でも落ちるときは、clone の `refs/remotes/origin/` の記録が壊れています。clone を作り直すのが確実です（push していない branch が無いかを先に見てください）。
+
+#### issue に branch をリンクしたのに、worktree が別の branch から始まる
 
 **原因。**continuo は issue にリンクされた branch を worktree の起点にしますが、
-**次のどれかに当たると、そのリンクを使わずに既定 branch へ倒します。**
+**次のどれかに当たると、そのリンクを使わずに、いつもの分岐元（`herdr.worktree.base` か、行の `new_branch_from` か、既定 branch）へ倒します。**
+`herdr.worktree.base` を書いていて、そのリポジトリの行に `new_branch_from` が無いときも、リンクは使いません（下）。
 
 | どういうとき | なぜ使えないか |
 | --- | --- |
@@ -3751,7 +3790,7 @@ herdr:
 grep 'リンクされた branch' <ログの出力先>
 ```
 
-**「取ってこられなかった」ときは、既定 branch へ倒しません。**上の表は「リンクを使わないと
+**「取ってこられなかった」ときは、いつもの分岐元へ倒しません。**上の表は「リンクを使わないと
 決めた」場合です。**リンクは使えるのに `git fetch` が失敗した**（回線が切れた・権限が無い・
 その branch が remote から消えた）ときは、**別の起点で作業を始めてしまわないように、
 着手そのものをやり直します。**`agent.max_retries`（既定3回）まで待って試し直し、
@@ -3765,7 +3804,8 @@ grep 'リンクされた branch' <ログの出力先>
 **作り直したいときは、その issue の worktree を片付けてから `Ready` へ戻してください。**
 
 **起点をリンクで決めたくない場合は、`WORKFLOW.md` に固定の base を書きます。**
-書いてあるときは、リンクより設定のほうが必ず勝ちます。
+書いてあるときは、リンクより設定のほうが勝ちます（最新は取りません）。
+**ただし、`trust.repositories` の行に `new_branch_from` を書いたリポジトリでは、`base` は効かず、リンクが勝ちます。**
 
 ```yaml
 herdr:
@@ -4403,7 +4443,7 @@ jq -r .base <worktree のパス>/.continuo.json
 | 条件 | なぜ |
 | --- | --- |
 | **`workspace.identity_file`（記録ファイルの名前。既定 `.continuo.json`）を変えている** | 名前を変えていなければ、エージェントは段1 で当てられます |
-| **`herdr.worktree.base`（worktree を切る分岐元。既定 `null`）を指定している** | 指定していなければ、段3 と段4 が当たります |
+| **`herdr.worktree.base` か、`trust.repositories` の行の `new_branch_from`（どちらも worktree を切る分岐元）を指定している** | 指定していなければ、段3 と段4 が当たります |
 
 **両方に当てはまる人は、記録ファイルを見つけられなかったときに段3 か段4 へ落ち、
 `develop` から切った worktree に `main` が混ざります。**

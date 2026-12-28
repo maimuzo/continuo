@@ -73,7 +73,7 @@ func TestLoad_trust_repositoriesは書いた順のまま読み出せる(t *testi
 		t.Fatalf("正しい設定なのに読み込めなかった: %v", err)
 	}
 	want := []string{"octocat/hello-world", "acme/anvil", "acme/tool_kit.v2"}
-	got := loaded.Config.Trust.Repositories
+	got := loaded.Config.Trust.RepositoryNames()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("読み出した値が想定と違う: got %v, want %v", got, want)
 	}

@@ -242,14 +242,15 @@ func TestPrepare_worktree_addの失敗時に孤児branchを消す(t *testing.T) 
 // 目的: branch が作られる前に `git worktree add -b` が落ちた場合、孤児 branch の削除失敗
 // としてエラーを塗り替えないことを確認する（設計 3-22 の段5 が求めているのは
 // 「先に作られた孤児 branch を消す」ことだけであり、無いものの削除失敗は本当の原因を隠す）。
-// 与える情報: 存在しない base を default_branch に持つ issue。
+// 与える情報: 存在しない branch を書いた `herdr.worktree.base`（fetch せず、そのまま `git worktree add` へ渡る）。
 // 成功条件: Prepare が失敗し、そのエラー文に孤児 branch の話が出てこないこと。
 func TestPrepare_branchが作られる前の失敗を孤児branchの削除失敗にしない(t *testing.T) {
-	fx := newFixture(t, fixtureOptions{})
-	issue := sampleIssue(188)
-	issue.NativeRef = map[string]any{"default_branch": "存在しないbase"}
+	missing := "no-such-base"
+	fx := newFixture(t, fixtureOptions{
+		Mutate: func(cfg *config.Config) { cfg.Herdr.Worktree.Base = &missing },
+	})
 
-	_, err := fx.Manager.Prepare(context.Background(), issue)
+	_, err := fx.Manager.Prepare(context.Background(), sampleIssue(188))
 	if err == nil {
 		t.Fatal("base を解決できないのに Prepare が成功した")
 	}
@@ -276,7 +277,7 @@ func TestPrepare_baseがnullならdefault_branchを使う(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prepare に失敗した: %v", err)
 	}
-	if result.Base.String() != "main" {
+	if result.Base.String() != "origin/main" {
 		t.Fatalf("base が default_branch から取られていない: got %q", result.Base.String())
 	}
 	head := runGit(t, result.Path, "rev-parse", "HEAD")

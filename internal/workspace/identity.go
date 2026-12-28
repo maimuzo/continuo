@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/maimuzo/continuo/internal/i18n"
+	"github.com/maimuzo/continuo/internal/normalize"
 )
 
 // identityFilePerm は身元ファイルのパーミッションである。
@@ -435,7 +436,7 @@ func (m *Manager) registerExclude(ctx context.Context, worktreePath string) erro
 // | takeover_count | 既存の値を1つ増やす。新規なら 0 |
 // | created_at | 既存の値を保つ。新規のときだけ fresh の値を使う |
 // | cleanup_deferred_at | 消す（ゼロ値にする） |
-// | base | fresh が空なら既存の値を保つ（再利用のとき Prepare は base を決めない） |
+// | base | 既存の値を保つ。無い・正規化で変わる値なら fresh の値を使う（下の理由） |
 // | herdr_repo_workspace_id | fresh が空なら既存の値を保つ（下の理由） |
 // | それ以外 | 全部書き直す |
 //
@@ -443,6 +444,10 @@ func (m *Manager) registerExclude(ctx context.Context, worktreePath string) erro
 // 前の run で既に開いている。`Prepare` はそれを「自分より前からあった」と見て空を返すので、
 // 上書きすると **continuo が開かせた親 workspace を、continuo が自分で忘れる**
 // （閉じる相手が消え、issue #19 の溜まりがそのまま戻る）。
+//
+// **base を設定から決め直した値で上書きしない理由**（issue #376）。エージェントは身元ファイルの base を
+// 着手のたびに取り込む。作業の途中で設定やリンクが変わったときに上書きすると、`main` から切った作業に
+// 別の branch が混ざる。**実際にどこから切ったかは、切ったときの記録しか知らない。**
 //
 // **cleanup_deferred_at を消す理由。**再利用するということは、その issue が再び
 // dispatch されたということであり、そこから先は別の run である。前の run の記録を
@@ -461,10 +466,9 @@ func MergeForReuse(fresh Identity, existing *Identity) Identity {
 	if !existing.CreatedAt.IsZero() {
 		fresh.CreatedAt = existing.CreatedAt
 	}
-	if fresh.Base == "" {
-		// **再利用のときは base を作り直せない**（worktree は既にあるので、
-		// Prepare は base を決めずに戻る）。前の run が書いた値を落とすと、
-		// 片付けが「base が分からない」で永久に見送る（3-9 の手順2b）。
+	// **正規化で変わる値は continuo が書いたものではない**ので、fresh があればそちらを使う
+	// （片付けが身元ファイルを読むときの effectiveBase と同じ条件）。
+	if safe, _ := normalize.Normalize(existing.Base); fresh.Base == "" || safe.String() == existing.Base {
 		fresh.Base = existing.Base
 	}
 	if fresh.HerdrRepoWorkspaceID == "" {

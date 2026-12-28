@@ -132,6 +132,39 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 
 ---
 
+## v0.4.0 から次の版へ
+
+**`WORKFLOW.md` に足さないと動かなくなるものはありません。**今までの `trust.repositories` の書き方も、そのまま読めます。
+
+### 新しい branch が、分岐元の最新から切られるようになりました — **既定の動きが変わります**
+
+前は、clone の手元の既定 branch から worktree を切っていました。手元で `git pull` していないと、古い commit から作業が始まりました。
+**この版からは、新しい branch を切るときに GitHub から最新を取り、`origin/<分岐元>` から切ります。**
+
+| 変わること | どうするか |
+| --- | --- |
+| **分岐元の `git fetch` に失敗すると、着手しません**（やり直したあと、`failure_state` へ落とします） | continuo を動かす利用者で、clone の `git fetch origin` が答えを求めずに通ることを確かめてください |
+| **手元の既定 branch にだけ在る、push していない commit は入りません** | 入れたいものは push してください |
+| **`origin` の無い clone では着手できません** | `git remote add origin <URL>` を打つか、`herdr.worktree.base` を書いてください |
+| 身元ファイル（`.continuo.json`）の `base` が `origin/main` の形になります | 何もしなくてかまいません。前の版で作った worktree の `base` は、書き換えません |
+
+### 分岐元を、リポジトリごとに書けるようになりました
+
+既定 branch 以外から切るリポジトリだけ、`trust.repositories` の行を次の形に変えます。書いたら continuo を立て直してください。
+
+```yaml
+trust:
+  repositories:
+    - <owner>/<repo>                 # 今までの書き方。既定 branch の最新から切る
+    - repository: <owner>/<repo2>
+      new_branch_from: develop       # develop の最新から切る
+```
+
+**`herdr.worktree.base` を書いている人へ。**このキーの動きは変わりません。全部のリポジトリに効き、**最新を取りません。**`base: main` と書いていると、手元の `main` が古いままという症状が残ります。消して `null` にするか、行に `new_branch_from` を書いてください（行の指定が勝ちます）。
+**前の版へ戻すときは、`repository` / `new_branch_from` の行を `- <owner>/<repo>` へ戻してください。**前の版は新しい形を読めず、起動しません。
+
+---
+
 ## v0.3.4 から v0.4.0 へ
 
 **この版で、continuo の担当の持ち方と、状態の置き場所が変わります。既定の動きが変わります。**

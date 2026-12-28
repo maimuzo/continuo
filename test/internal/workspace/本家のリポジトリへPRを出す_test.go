@@ -1,4 +1,4 @@
-// {"RUCM-CFG-SHA256": "2b5d5ceadbb6b872b8b240265d2a3c06a4ec29363fdfcfbb84aff1e6039a82a9", "SOURCE": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.cfg.json"}
+// {"RUCM-CFG-SHA256": "989f95d032559f32cf855487d74a09a8afb84637c3af753f47d1dec332e9e55a", "SOURCE": "docs/spec/usecases/particular_case/本家のリポジトリへPRを出す.cfg.json"}
 //
 // **ユースケース記述「本家のリポジトリへPRを出す」の経路に対応づけたテストである。**
 // 関数名の `P001` などは、その記述の経路の番号である。経路の中身は 1行目の SOURCE の CFG に在る。
@@ -35,15 +35,15 @@ import (
 // **worktree のすぐ隣**に別のディレクトリを1つ置き、コードのリポジトリの clone に見立てる。
 // **隣に置くのは、片付けが親ごと消す形や兄弟を巻き込む形へ壊れたときに、この検査が落ちるようにするためである。**
 // 無関係な一時ディレクトリへ置くと、片付けをどう壊しても残ってしまい、検査が空振りする。
-// 成功条件: base が main になり、worktree と branch が消え、**隣のディレクトリが残ること。**
+// 成功条件: base が origin/main になり、worktree と branch が消え、**隣のディレクトリが残ること。**
 func Test_本家のリポジトリへPRを出す_P001_成果がworktreeの外にあっても片付けが通る(t *testing.T) {
 	cf := newCleanupFixtureWith(t, fixtureOptions{
 		Mutate: func(cfg *config.Config) { cfg.Herdr.Worktree.Base = nil },
 	})
 
-	if cf.Prepared.Base.String() != "main" {
+	if cf.Prepared.Base.String() != "origin/main" {
 		t.Fatalf("base が issue のリポジトリの既定 branch になっていない: got %q, want %q",
-			cf.Prepared.Base.String(), "main")
+			cf.Prepared.Base.String(), "origin/main")
 	}
 
 	// worktree のすぐ隣に置いた「コードのリポジトリの clone」に見立てたディレクトリ。

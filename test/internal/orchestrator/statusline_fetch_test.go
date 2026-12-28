@@ -44,7 +44,7 @@ func newFetchFixture(t *testing.T, mutate func(cfg *config.Config), extra map[st
 		GhqExtra: extra,
 		Mutate: func(cfg *config.Config) {
 			cfg.RateLimit.Source = ratelimit.SourceStatusline
-			cfg.Trust.Repositories = []string{"octocat/hello-world"}
+			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
 			if mutate != nil {
 				mutate(cfg)
 			}
@@ -343,7 +343,7 @@ func TestStatuslineFetch_idleでもdoneでも入力を受け付けるならhello
 func TestStatuslineFetch_trust_repositoriesを上から見てcloneが無いものと信頼されていないものを飛ばす(t *testing.T) {
 	other := newTestRepo(t)
 	fx := newFetchFixture(t, func(cfg *config.Config) {
-		cfg.Trust.Repositories = []string{"octocat/missing", "octocat/untrusted", "octocat/hello-world"}
+		cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/missing"}, {Repository: "octocat/untrusted"}, {Repository: "octocat/hello-world"}}
 	}, map[string]string{"octocat/missing": "", "octocat/untrusted": other.Dir})
 	deliverValueOnPrompt(fx)
 
@@ -362,7 +362,7 @@ func TestStatuslineFetch_trust_repositoriesを上から見てcloneが無いも�
 // 成功条件: workspace.create を呼ばず、「使える clone が無い」の WARN が1行出ること。
 func TestStatuslineFetch_使えるcloneが無ければworkspaceを作らずWARNを出す(t *testing.T) {
 	fx := newFetchFixture(t, func(cfg *config.Config) {
-		cfg.Trust.Repositories = []string{"octocat/missing"}
+		cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/missing"}}
 	}, map[string]string{"octocat/missing": ""})
 	fx.AllowLog("使える clone が無い")
 

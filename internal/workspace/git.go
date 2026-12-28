@@ -103,11 +103,28 @@ func runGitRaw(
 	stdoutLimit int,
 	args ...string,
 ) (string, bool, error) {
+	return runGitRawEnv(ctx, dir, nil, stdoutLimit, args...)
+}
+
+// runGitRawEnv は runGitRaw と同じだが、環境変数を足して実行する。
+//
+// env: いまの環境に足す `名前=値` の並び。nil なら何も足さない。
+// ほかの引数と戻り値は runGitRaw と同じである。
+func runGitRawEnv(
+	ctx context.Context,
+	dir string,
+	env []string,
+	stdoutLimit int,
+	args ...string,
+) (string, bool, error) {
 	full := args
 	if dir != "" {
 		full = append([]string{"-C", dir}, args...)
 	}
 	cmd := exec.CommandContext(ctx, gitBinary, full...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	stdout := newCappedBuffer(stdoutLimit)
 	stderr := newCappedBuffer(gitStderrLimit)
 	cmd.Stdout = stdout
@@ -156,9 +173,8 @@ const remoteTrackingPrefix = "origin/"
 
 // gitFetchTimeout は、リンクされた branch を1本取りに行くときの上限である（3-22d）。
 //
-// **上限が無いと、遅い回線で巡回のループごと止まる**（trust.go の trustCheckTimeout と
-// 同じ理由）。**設定のキーにはしていない。**着手のたびに1本取るだけで、
-// 巡回の間隔（既定30秒）に収まる作業だからである。
+// **上限が無いと、遅い回線で、同じ巡回で着手する後ろの issue がいつまでも待つ。**
+// 巡回そのものは止まらない（着手は別の goroutine で走る）。**設定のキーにはしていない。**
 const gitFetchTimeout = 30 * time.Second
 
 // gitFetchRetryDelay は fetch をやり直すまでの間隔である。やり直しは1回だけ行う。
@@ -167,7 +183,7 @@ const gitFetchRetryDelay = time.Second
 // gitEnsureRemoteBranch は、リンクされた branch のリモート追跡 ref が手元に無ければ、
 // **その1本だけ** fetch する（3-22d）。
 //
-// **手元にあるなら1バイトも通信しない。**着手のたびに通信すると、遅い回線で巡回が詰まる。
+// **手元にあるなら1バイトも通信しない。**
 //
 // **refspec を明示した形だけを叩く。**素の `git fetch origin <名前>` にすると、
 // `--single-branch` で作られた clone では FETCH_HEAD しか動かず、
@@ -235,6 +251,72 @@ func gitEnsureRemoteBranch(ctx context.Context, repoDir, branch string, logger *
 	}
 	return markRetryable(i18n.Errorf(
 		i18n.KeyWorkspaceGitFetchLinkedBranchFailed,
+		ErrBaseUnknown, branch, repoDir, repoDir, branch, branch, lastErr))
+}
+
+// startBranchFetchTimeout は、分岐元の最新を1回取りに行くときの上限である（issue #376）。
+//
+// **リンクされた branch の上限（gitFetchTimeout）より長い。**手元に在っても毎回取るので、長く取っていない
+// 大きなリポジトリでは差分が大きい。途中で切ると、次も最初からになり、いつまでも着手できない。
+const startBranchFetchTimeout = 10 * time.Minute
+
+// startBranchFetchAttempts は、分岐元の最新を取るのを試す回数である（最初の1回を含む）。
+//
+// **同じ clone への fetch が重なると、ref のロックの取り合いで落ちる。**実測（2026-12-28、git 2.54.0）では、
+// 4本同時で80回中60回が落ち、1秒おいてやり直すと2回目までに全部通った。
+const startBranchFetchAttempts = 5
+
+// gitFetchStartBranch は、新しい branch の分岐元を remote から取り、
+// `refs/remotes/origin/<branch>` を最新にする（issue #376）。
+//
+// **手元に在っても毎回取る。**在るかどうかで飛ばすと、古い commit から作業が始まる。
+//
+// **落ちたらエラーを返し、着手そのものを失敗させる。黙って手元の branch へ倒さない。**
+// エラーには ErrRetryable の印を付ける（理由は gitEnsureRemoteBranch と同じ）。
+//
+// **`fetch.hideRefs=refs/heads/` を付ける。**取ったものが揃ったかを git が確かめるとき、手元の branch を
+// 使わせないためである。付けないと、電源断などで中身が空になった branch が1本あるだけで、
+// 関係の無い branch の fetch まで落ちる（実測: 2026-12-28、git 2.54.0）。**何も消さない。**
+//
+// **`GIT_TERMINAL_PROMPT=0` を付ける。**認証が切れているときに、誰も見ていない端末で入力を待たせない。
+// 画面を出す認証の道具と、SSH の鍵のパスフレーズの問いは、これでは止まらない。
+//
+// ctx: 実行に適用するコンテキスト。
+// repoDir: clone の作業ディレクトリ。
+// branch: 分岐元の生の名前（`origin/` は付けない）。
+// logger: やり直しを知らせる先。nil でもよい。
+// 戻り値: 取れなかった場合のエラー（**ErrBaseUnknown と ErrRetryable の両方に一致する**）。
+func gitFetchStartBranch(ctx context.Context, repoDir, branch string, logger *slog.Logger) error {
+	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remoteTrackingPrefix + branch
+	var lastErr error
+	for attempt := 1; attempt <= startBranchFetchAttempts; attempt++ {
+		fetchCtx, cancel := context.WithTimeout(ctx, startBranchFetchTimeout)
+		_, _, lastErr = runGitRawEnv(fetchCtx, repoDir, []string{"GIT_TERMINAL_PROMPT=0"}, gitOutputLimit,
+			"-c", "fetch.hideRefs=refs/heads/", "fetch", "--no-tags", "origin", refspec)
+		timedOut := fetchCtx.Err() != nil
+		cancel()
+		if lastErr == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// **上限に当たったら、その場ではやり直さない。**もう10分待っても同じことになりやすい。
+		if timedOut || attempt == startBranchFetchAttempts {
+			break
+		}
+		if logger != nil {
+			logger.Warn("分岐元の branch の最新を取れなかったのでやり直します",
+				"repo", repoDir, "branch", branch, "attempt", attempt, "error", lastErr)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(gitFetchRetryDelay):
+		}
+	}
+	return markRetryable(i18n.Errorf(
+		i18n.KeyWorkspaceGitFetchStartBranchFailed,
 		ErrBaseUnknown, branch, repoDir, repoDir, branch, branch, lastErr))
 }
 
@@ -429,6 +511,17 @@ func gitBranchExists(ctx context.Context, repoDir string, branch normalize.SafeN
 	}
 }
 
+// worktreeStart は、branch を新しく切るときの起点である。
+type worktreeStart struct {
+	// ref は `git worktree add -b` に渡す起点である。
+	ref string
+	// noTrack は `--no-track` を付けるかである。
+	//
+	// **remote の分岐元から切るときに付けないと、作った branch の push 先として分岐元が記録され**、
+	// `push.default` の設定しだいで `git push` が分岐元へ直に出る（実測: 2026-12-28、git 2.54.0）。
+	noTrack bool
+}
+
 // gitWorktreeAdd は worktree を作る（3-22 の段4・段5・段5b）。
 //
 // **失敗したら壊れた ref を1回だけ始末して、もう一度だけ試す**（段5b。設計 3-22b）。
@@ -442,7 +535,7 @@ func gitBranchExists(ctx context.Context, repoDir string, branch normalize.SafeN
 // repoDir: リポジトリの作業ディレクトリ。
 // path: 作る worktree の絶対パス。
 // branch: worktree が指す branch 名。
-// base: branch を新しく作るときの派生元。branch が既にある場合は使わない。
+// start: branch を新しく作るときの起点。branch が既にある場合は使わない。
 // policy: 壊れた ref を消してよいかの判断に使う材料。
 // 戻り値: 作成に失敗した場合のエラー。孤児 branch の削除も試みた場合は、
 // その結果をエラー文に含める。
@@ -450,10 +543,10 @@ func gitWorktreeAdd(
 	ctx context.Context,
 	repoDir, path string,
 	branch normalize.SafeName,
-	base normalize.SafeName,
+	start worktreeStart,
 	policy brokenRefPolicy,
 ) error {
-	err := gitWorktreeAddOnce(ctx, repoDir, path, branch, base)
+	err := gitWorktreeAddOnce(ctx, repoDir, path, branch, start)
 	if err == nil {
 		return nil
 	}
@@ -479,7 +572,7 @@ func gitWorktreeAdd(
 		policy.log(slog.LevelInfo, "壊れた ref を消したので worktree の作成をやり直します",
 			"branch", branch.String(), "worktree", path, "repo", repoDir)
 	}
-	return gitWorktreeAddOnce(ctx, repoDir, path, branch, base)
+	return gitWorktreeAddOnce(ctx, repoDir, path, branch, start)
 }
 
 // gitWorktreeAddOnce は worktree を1回だけ作りに行く（3-22 の段4・段5）。
@@ -493,14 +586,14 @@ func gitWorktreeAdd(
 // repoDir: リポジトリの作業ディレクトリ。
 // path: 作る worktree の絶対パス。
 // branch: worktree が指す branch 名。
-// base: branch を新しく作るときの派生元。branch が既にある場合は使わない。
+// start: branch を新しく作るときの起点。branch が既にある場合は使わない。
 // 戻り値: 作成に失敗した場合のエラー。孤児 branch の削除も試みた場合は、
 // その結果をエラー文に含める。
 func gitWorktreeAddOnce(
 	ctx context.Context,
 	repoDir, path string,
 	branch normalize.SafeName,
-	base normalize.SafeName,
+	start worktreeStart,
 ) error {
 	exists, err := gitBranchExists(ctx, repoDir, branch)
 	if err != nil {
@@ -511,7 +604,12 @@ func gitWorktreeAddOnce(
 		return err
 	}
 
-	if _, err := runGit(ctx, repoDir, "worktree", "add", "-b", branch.String(), path, base.String()); err != nil {
+	args := []string{"worktree", "add"}
+	if start.noTrack {
+		args = append(args, "--no-track")
+	}
+	args = append(args, "-b", branch.String(), path, start.ref)
+	if _, err := runGit(ctx, repoDir, args...); err != nil {
 		// 段5: 先に作られてしまった孤児 branch をその場で消す。
 		//
 		// **消す前に存在を確かめる。**base を解決できない等で branch が作られる前に
