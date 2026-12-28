@@ -200,7 +200,8 @@ func TestTemplate_報告の前に受けた指示を読み直して分けさせ�
 
 	for _, want := range []string{
 		"### 段3. 受けた指示を読み直して分ける",
-		"「starting-run」の「issue を読む」と「紐づく pull request を読む」のコマンド（下に写してあります）をもう一度叩きます。",
+		"「starting-run」の「issue を読む」と「紐づく pull request を読む」のコマンドをもう一度叩きます。",
+		"CONTINUO_PLUGIN_DIR/skills/starting-run/references/read-commands.md",
 		"あなたへの指示を1件ずつ拾い、次のどれかに分けます。",
 		"記憶から拾わず、",
 		"    実行した\n",

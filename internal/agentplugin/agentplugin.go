@@ -202,9 +202,12 @@ func SkillNames() []string {
 // **SKILL.md を `prompt.Build` に通さない。**HTML のコメントを取り除く処理に、終わりの印を消されないためである。
 //
 // **plugin のディレクトリは、中の単引用符を `'\”` に置き換えて埋める。**スキルはこの語を
-// `sh 'CONTINUO_PLUGIN_DIR/…'` の形で単引用符の中にだけ書くので、`.continuo_state/` のパスに単引用符が入っていると、
+// `sh 'CONTINUO_PLUGIN_DIR/…'` の形で単引用符の中に書くので、`.continuo_state/` のパスに単引用符が入っていると、
 // そこで引用が切れて scripts を叩けない（マージンのパスの `marginstatus.ShellQuote` と同じ形。
 // あちらは config を import するので、ここでは同じ1行を書く）。
+//
+// **参照ファイル（`references/` の下）のパスだけは、引用の外に書く**（issue #375）。Read ツールへ渡すパスで、
+// シェルを通らない。`.continuo_state/` のパスに単引用符が入っていると、`'\”` のまま届いて開けない。
 //
 // data: 置き換える前の中身。
 // pluginDir: 書き出した plugin のディレクトリの絶対パス。

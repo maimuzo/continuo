@@ -9,8 +9,8 @@
 //
 // **ここに置くファイルの中身は、書き出すときに2つの語を置き換える。**
 //
-//	CONTINUO_PLUGIN_HASH  … plugin の中身のハッシュ12桁（各 SKILL.md の終わりの印に使う）
-//	CONTINUO_PLUGIN_DIR   … 書き出した plugin のディレクトリの絶対パス（scripts を叩くときに使う）
+//	CONTINUO_PLUGIN_HASH  … plugin の中身のハッシュ12桁（SKILL.md と references/ の各ファイルの終わりの印に使う）
+//	CONTINUO_PLUGIN_DIR   … 書き出した plugin のディレクトリの絶対パス（scripts を叩くときと、references/ のパスに使う）
 //
 // **ハッシュは、置き換える前の中身から計算する。**印にハッシュを書いてから計算すると、値が定まらない。
 package plugins

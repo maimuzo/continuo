@@ -638,7 +638,7 @@ pull request の本文の途中の目印（`<!-- continuo:pull-request-in-progre
 
 | 何 | 決まり |
 | --- | --- |
-| 読み直し方 | starting-run の「issue を読む」と「紐づく pull request を読む」のコマンド（finishing-run にも書き写してある）をもう一度叩く。記憶から拾わない |
+| 読み直し方 | starting-run の「issue を読む」と「紐づく pull request を読む」のコマンド（starting-run の `references/read-commands.md` にも書き写してある）をもう一度叩く。記憶から拾わない |
 | 拾う先 | `trusted_body` が true の本文と、`trusted_comment` が true のコメント（trusting-instructions）。pull request の側と、まとめて直す issue の側も含む |
 | 分け方 | 実行した / まだ実行していない（理由と、いつ実行するかを書く） / 後の指示で取り消された（どの指示で取り消されたかを書く） |
 | 報告に書くもの | 「実行した」以外を、報告の `### 詳細` へ1件ずつ書く。1件も無ければ「実行していない指示はありません」と1行書く |
