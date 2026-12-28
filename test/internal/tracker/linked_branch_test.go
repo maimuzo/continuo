@@ -34,7 +34,7 @@ func fetchOneIssue(t *testing.T, opts testIssueItemOpts) tracker.Issue {
 //
 // **捨てた記録が残っているかを見るためのものである。**リンクを捨てても dispatch は
 // 止めないので、**気づく手掛かりはこのログの1行しかない**（docs/FAQ.md の
-// 「issue に branch をリンクしたのに、worktree が既定 branch から始まる」）。
+// 「issue に branch をリンクしたのに、worktree が別の branch から始まる」）。
 //
 // t: テスト。
 // opts: 組み立てる project item のパラメータ。
@@ -208,7 +208,7 @@ func TestFetchIssuesByStates_リポジトリ名の無いリンクを無視する
 //
 // **捨てても dispatch は止めない**（既定 branch へ倒して作業は進む）。
 // **だから、リンクした人が気づく手掛かりはこの1行しかない。**
-// docs/FAQ.md の「issue に branch をリンクしたのに、worktree が既定 branch から始まる」は
+// docs/FAQ.md の「issue に branch をリンクしたのに、worktree が別の branch から始まる」は
 // `grep 'リンクされた branch' <ログの出力先>` を案内しているので、
 // **この行が消えると、そこに書いた手順がそのまま空振りする。**
 //

@@ -114,11 +114,11 @@ func setIdentityBranch(t *testing.T, cf *cleanupFixture, branch string) {
 // cleanupRequest は用意した worktree に対する片付けの入力を作る。
 //
 // cf: 片付けの検査に使う状態。
-// 戻り値: base に main を指定した CleanupRequest。
+// 戻り値: 着手のときに決まった base（既定の設定では `origin/main`）を渡す CleanupRequest。
 func cleanupRequest(cf *cleanupFixture) workspace.CleanupRequest {
 	return workspace.CleanupRequest{
 		WorktreePath: cf.Prepared.Path,
-		Base:         normalize.SafeName("main"),
+		Base:         cf.Prepared.Base,
 	}
 }
 

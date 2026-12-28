@@ -3724,7 +3724,7 @@ v0.1.12 の雛形から「continuo が用意した worktree と branch のまま
 **直し方。**`WORKFLOW.md` の `trust.repositories` で、そのリポジトリの行に分岐元を書き、continuo を立て直します。
 
 ```bash
-grep -n -A8 "repositories:" ~/continuo-work/WORKFLOW.md   # trust.repositories の行を探す
+grep -n -A40 "^trust:" ~/continuo-work/WORKFLOW.md   # trust.repositories の行を探す
 ```
 
 ```yaml
@@ -3748,6 +3748,7 @@ trust:
 ```
 
 書き換えたら continuo を立て直してください。走行中は読み直しません。
+**`WORKFLOW.md` を複数の機械で共有しているなら、先に全部の機械の continuo を、`new_branch_from` を読める版（v0.4.0 の次の版）へ上げてください。**古い版はこの形を読めず、起動しません。
 
 **まだ古い commit から始まるときは、次を見ます。**
 
@@ -3762,10 +3763,11 @@ trust:
 
 **原因。**分岐元の `git fetch` が失敗しました。**continuo は、手元の古い branch からは始めません。**
 `agent.max_retries`（既定3回）までやり直し、それでも取れなければ `failure_state` へ落として issue に理由を書きます。
+direct chat で新しく worktree を作るときも同じで、取れなければ pane は開きません。
 
 **直し方。**文面に出ているコマンドを手で叩き、次を確かめます。
 
-- 回線と認証（SSH の鍵のパスフレーズや、認証の画面を出す道具が答えを待っていないか。**待っていると、1回の着手で最大10分かかります**）
+- 回線と認証（SSH の鍵のパスフレーズや、認証の画面を出す道具が答えを待っていないか。**待っていると、1回の着手で最大10分、やり直しを含めると約40分かかり、同じ巡回で着手する後ろの issue も待ちます**）
 - 分岐元の branch が remote に在るか（`new_branch_from` の書き誤り・削除）
 - clone に `origin` が在るか（`git -C <clone のパス> remote -v`）
 

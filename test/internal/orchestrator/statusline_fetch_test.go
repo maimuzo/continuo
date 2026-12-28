@@ -33,6 +33,7 @@ const slFetchLabel = herdr.StatuslineFetchLabel
 //
 // **`trust.repositories` に fixture のリポジトリ（octocat/hello-world）を1つ書く。**
 // fixture の `~/.claude.json` はそのリポジトリを信頼済みと記録している。
+// **分岐元も書いた行にする。**clone 選びが新しい形の行でも動くことを、この fixture を使う全部の検査で見る（issue #376）。
 //
 // t: 呼び出し元のテスト。
 // mutate: 設定を書き換える関数。nil なら既定のまま。
@@ -44,7 +45,7 @@ func newFetchFixture(t *testing.T, mutate func(cfg *config.Config), extra map[st
 		GhqExtra: extra,
 		Mutate: func(cfg *config.Config) {
 			cfg.RateLimit.Source = ratelimit.SourceStatusline
-			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world"}}
+			cfg.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/hello-world", NewBranchFrom: "main"}}
 			if mutate != nil {
 				mutate(cfg)
 			}

@@ -437,3 +437,38 @@ func applyPatch(t *testing.T, path, diff string) {
 		t.Fatalf("patch が差分を当てられません: %v\n%s\n--- 差分 ---\n%s", err, out, diff)
 	}
 }
+
+// TestMissingKeys_分岐元を書いた行を足りない項目に数えない は、trust.repositories の新しい形の行を確かめる（issue #376）。
+//
+// 目的: 行に `repository` / `new_branch_from` を書いても、雛形との比べ方が崩れないこと。
+// 与える情報: 雛形のリポジトリの行を、分岐元を書いた形に変えた WORKFLOW.md。
+// 成功条件: 設定として読め、足りない項目が0件であること。
+func TestMissingKeys_分岐元を書いた行を足りない項目に数えない(t *testing.T) {
+	filled := scaffold.TemplateWithValues(scaffold.Values{
+		Owner: "octocat", ProjectNumber: 3, Repositories: []string{"octocat/spoon"},
+	})
+	if !strings.Contains(filled, "#       new_branch_from: develop") {
+		t.Error("埋めた雛形に、分岐元の書き方の説明が無い")
+	}
+	const row = `    - "octocat/spoon"`
+	content := strings.Replace(filled, row, "    - repository: octocat/spoon\n      new_branch_from: develop", 1)
+	if content == filled {
+		t.Fatalf("書き換える行が見つからない: %q", row)
+	}
+	path := writeWorkflowFile(t, content)
+
+	loaded, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("分岐元を書いた WORKFLOW.md を読めない: %v", err)
+	}
+	if got := loaded.Config.Trust.NewBranchFrom("octocat", "spoon"); got != "develop" {
+		t.Errorf("分岐元が違う: got %q, want develop", got)
+	}
+	res, err := scaffold.MissingKeys(path, content)
+	if err != nil {
+		t.Fatalf("足りない項目を調べられません: %v", err)
+	}
+	if len(res.Keys) != 0 {
+		t.Errorf("足りない項目に数えている: %v", res.Keys)
+	}
+}

@@ -143,9 +143,10 @@ diff /tmp/continuo-template/WORKFLOW.md ~/continuo-work/WORKFLOW.md
 
 | 変わること | どうするか |
 | --- | --- |
-| **分岐元の `git fetch` に失敗すると、着手しません**（やり直したあと、`failure_state` へ落とします） | continuo を動かす利用者で、clone の `git fetch origin` が答えを求めずに通ることを確かめてください |
+| **分岐元の `git fetch` に失敗すると、着手しません**（やり直したあと、`failure_state` へ落とします）。direct chat で新しく worktree を作るときも同じです | continuo を動かす利用者で、clone の `git fetch origin` が答えを求めずに通ることを確かめてください |
 | **手元の既定 branch にだけ在る、push していない commit は入りません** | 入れたいものは push してください |
 | **`origin` の無い clone では着手できません** | `git remote add origin <URL>` を打つか、`herdr.worktree.base` を書いてください |
+| **着手のあとで clone から `origin` を外すと、その worktree の片付けが見送られます**（成果が残っていないかを確かめられないため） | `git remote add origin <URL>` で戻し、`git fetch origin` を打ってください |
 | 身元ファイル（`.continuo.json`）の `base` が `origin/main` の形になります | 何もしなくてかまいません。前の版で作った worktree の `base` は、書き換えません |
 
 ### 分岐元を、リポジトリごとに書けるようになりました
@@ -161,6 +162,7 @@ trust:
 ```
 
 **`herdr.worktree.base` を書いている人へ。**このキーの動きは変わりません。全部のリポジトリに効き、**最新を取りません。**`base: main` と書いていると、手元の `main` が古いままという症状が残ります。消して `null` にするか、行に `new_branch_from` を書いてください（行の指定が勝ちます）。
+**`WORKFLOW.md` を複数の機械で共有している人へ。**全部の機械の continuo をこの版へ上げてから、`new_branch_from` を書いてください。前の版は新しい形を読めないので、上げていない機械の continuo は次の起動で止まります。
 **前の版へ戻すときは、`repository` / `new_branch_from` の行を `- <owner>/<repo>` へ戻してください。**前の版は新しい形を読めず、起動しません。
 
 ---

@@ -3,9 +3,12 @@ package workspace_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/maimuzo/continuo/internal/config"
@@ -226,5 +229,159 @@ func TestMergeForReuse_切った分岐元の記録を保つ(t *testing.T) {
 		if got.Base != want {
 			t.Errorf("記録 %q のときの base が違う: got %q, want %q", recorded, got.Base, want)
 		}
+	}
+}
+
+// wrapGit は、指定したサブコマンドの手前で好きなシェルの文を走らせる偽物の git を PATH の先頭に置く。
+//
+// **それ以外は本物の git へそのまま渡す。**
+//
+// t: 呼び出し元のテスト。
+// sub: 対象の git のサブコマンド（`fetch` など）。
+// script: そのときに走らせる文。`$REAL` が本物の git、`$LOG` が戻り値のファイルを指す。
+// 戻り値: script が書き込めるファイルのパス。
+func wrapGit(t *testing.T, sub, script string) string {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("git が見つからない: %v", err)
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	body := fmt.Sprintf("#!/bin/sh\nREAL='%s'\nLOG='%s'\ncase \" $* \" in *' %s '*)\n%s\n;; esac\nexec \"$REAL\" \"$@\"\n",
+		realGit, log, sub, script)
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(body), 0o700); err != nil {
+		t.Fatalf("偽物の git を書けない: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// 目的: 分岐元の fetch が1度落ちてもやり直すことと、fetch に渡す引数と環境変数を確認する（issue #376）。
+// 与える情報: 1回目の fetch だけを落とす git。
+// 成功条件: Prepare が成功して remote の先頭から始まり、fetch が2回走り、どちらにも
+// `GIT_TERMINAL_PROMPT=0` と `--no-recurse-submodules` が渡ること。
+func TestPrepare_分岐元のfetchが1度落ちてもやり直す(t *testing.T) {
+	repo := newTestRepo(t)
+	sha := advanceOrigin(t, repo, "main")
+	fx := newFixture(t, fixtureOptions{Repo: repo, Mutate: withNewBranchFrom("", nil)})
+	log := wrapGit(t, "fetch", `echo "prompt=$GIT_TERMINAL_PROMPT $*" >> "$LOG"
+if [ "$(wc -l < "$LOG")" -eq 1 ]; then echo "cannot lock ref" >&2; exit 1; fi`)
+
+	result, err := fx.Manager.Prepare(context.Background(), sampleIssue(42))
+	if err != nil {
+		t.Fatalf("1度落ちただけで着手をあきらめている: %v", err)
+	}
+	requireStart(t, result, "origin/main", sha)
+
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatalf("fetch の記録を読めない: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("fetch の回数が違う: got %d, want 2\n%s", len(lines), raw)
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "prompt=0 ") || !strings.Contains(line, " --no-recurse-submodules ") {
+			t.Errorf("fetch に渡すものが足りない: %s", line)
+		}
+	}
+}
+
+// 目的: fetch のあいだに別の continuo が同じ名前の branch を作ったとき、その branch を
+// 自分が作ったものとして控えないことを確認する（issue #376。控えると、あとの孤児の掃除で消えうる）。
+// 与える情報: fetch の最中に、同じ名前の branch を別の worktree で作る git。
+// 成功条件: Prepare が失敗し、控えにその branch が無いこと。
+func TestPrepare_fetchのあいだに他者が作ったbranchを控えない(t *testing.T) {
+	const branch = "continuo/octocat/hello-world/42"
+	repo := newTestRepo(t)
+	fx := newFixture(t, fixtureOptions{
+		Repo: repo, Mutate: withNewBranchFrom("", nil), BranchesPath: filepath.Join(t.TempDir(), "branches.json"),
+	})
+	wrapGit(t, "fetch", fmt.Sprintf(`"$REAL" -C '%s' worktree add -q -b '%s' '%s' main`,
+		repo.Dir, branch, filepath.Join(t.TempDir(), "other")))
+
+	if _, err := fx.Manager.Prepare(context.Background(), sampleIssue(42)); err == nil {
+		t.Fatal("別の worktree が使っている branch なのに Prepare が成功した")
+	}
+	recorded, err := fx.Manager.IsRecordedBranch(repo.Dir, branch)
+	if err != nil {
+		t.Fatalf("控えを読めない: %v", err)
+	}
+	if recorded {
+		t.Error("他者が作った branch を控えている")
+	}
+}
+
+// 目的: この issue 自身の branch の ref が壊れているときも、別の worktree が使う branch の ref が
+// 壊れているときも、分岐元の最新から始まることを確認する（issue #376）。
+// 与える情報: origin だけが進んだ clone と、中身が0バイトの ref。
+// 成功条件: どちらも Prepare が成功し、remote の先頭から始まること。
+func TestPrepare_壊れたbranchが在っても分岐元の最新から始める(t *testing.T) {
+	for name, broken := range map[string]int{"この issue 自身の branch": 42, "別の worktree が使う branch": 7} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t, fixtureOptions{Mutate: withNewBranchFrom("", nil)})
+			if broken != 42 {
+				if _, err := fx.Manager.Prepare(context.Background(), sampleIssue(broken)); err != nil {
+					t.Fatalf("別の issue の worktree を作れない: %v", err)
+				}
+			}
+			breakBranchRef(t, fx.Repo.Dir, fmt.Sprintf("continuo/octocat/hello-world/%d", broken))
+			sha := advanceOrigin(t, fx.Repo, "main")
+
+			result, err := fx.Manager.Prepare(context.Background(), sampleIssue(42))
+			if err != nil {
+				t.Fatalf("Prepare に失敗した: %v", err)
+			}
+			requireStart(t, result, "origin/main", sha)
+		})
+	}
+}
+
+// 目的: branch が在るかの確かめが一時的に失敗しても、手元の古い分岐元から始めないことを確認する（issue #376）。
+// 与える情報: origin だけが進んだ clone と、最初の `git show-ref` だけが 128 で終わる git。
+// 成功条件: Prepare が成功し、remote の先頭から始まること。
+func TestPrepare_branchの確かめが一時的に失敗しても分岐元を取る(t *testing.T) {
+	repo := newTestRepo(t)
+	sha := advanceOrigin(t, repo, "main")
+	fx := newFixture(t, fixtureOptions{Repo: repo, Mutate: withNewBranchFrom("", nil)})
+	log := wrapGit(t, "show-ref", `if [ ! -e "$LOG" ]; then : > "$LOG"; exit 128; fi`)
+
+	result, err := fx.Manager.Prepare(context.Background(), sampleIssue(42))
+	if err != nil {
+		t.Fatalf("Prepare に失敗した: %v", err)
+	}
+	if _, err := os.Stat(log); err != nil {
+		t.Fatalf("前提が崩れている（確かめを1度も失敗させていない）: %v", err)
+	}
+	requireStart(t, result, "origin/main", sha)
+}
+
+// 目的: 同じ clone で同時に着手しても、全部が分岐元の最新から始まることを確認する（issue #376）。
+// 与える情報: origin だけが進んだ clone と、同時に始める4件の issue。
+// 成功条件: 4件とも Prepare が成功し、remote の先頭から始まること。
+func TestPrepare_同じcloneで同時に着手しても分岐元の最新から始める(t *testing.T) {
+	repo := newTestRepo(t)
+	sha := advanceOrigin(t, repo, "main")
+	fx := newFixture(t, fixtureOptions{Repo: repo, Mutate: withNewBranchFrom("", nil)})
+
+	results := make([]*workspace.PrepareResult, 4)
+	errs := make([]error, len(results))
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i], errs[i] = fx.Manager.Prepare(context.Background(), sampleIssue(100+i))
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("%d件目の Prepare に失敗した: %v", i+1, err)
+			continue
+		}
+		requireStart(t, results[i], "origin/main", sha)
 	}
 }

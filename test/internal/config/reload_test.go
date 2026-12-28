@@ -262,3 +262,23 @@ func Test環境変数の値はログに出さない(t *testing.T) {
 		t.Errorf("claude.env が変わったことが出ていない: %v", changes)
 	}
 }
+
+// Test分岐元の書き換えは走行中に効かないと出る は、`new_branch_from` の変更が黙って無視されないことを確かめる（issue #376）。
+//
+// 目的: trust.repositories は起動のときだけ読むので、書き換えたことを「効かない項目」として知らせる。
+// 与える情報: 分岐元だけを書き足した新しい設定。
+// 成功条件: 差分に trust.repositories が出て、あとの値に分岐元の名前が入ること。
+func Test分岐元の書き換えは走行中に効かないと出る(t *testing.T) {
+	old := 走行中の設定(t)
+	old.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/spoon"}}
+	next := old
+	next.Trust.Repositories = []config.TrustRepository{{Repository: "octocat/spoon", NewBranchFrom: "develop"}}
+
+	changes, err := config.FrozenChanges(old, next)
+	if err != nil {
+		t.Fatalf("差分を作れなかった: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Key != "trust.repositories" || !strings.Contains(changes[0].To, "develop") {
+		t.Errorf("分岐元の変更を知らせていない: %+v", changes)
+	}
+}

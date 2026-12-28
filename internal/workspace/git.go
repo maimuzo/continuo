@@ -281,6 +281,9 @@ const startBranchFetchAttempts = 5
 // **`GIT_TERMINAL_PROMPT=0` を付ける。**認証が切れているときに、誰も見ていない端末で入力を待たせない。
 // 画面を出す認証の道具と、SSH の鍵のパスフレーズの問いは、これでは止まらない。
 //
+// **`--no-recurse-submodules` を付ける。**付けないと、clone に展開済みの submodule も取りに行き、
+// submodule の側に届かないだけで、分岐元は取れているのに失敗が返る（実測: 2026-12-29、git 2.54.0）。
+//
 // ctx: 実行に適用するコンテキスト。
 // repoDir: clone の作業ディレクトリ。
 // branch: 分岐元の生の名前（`origin/` は付けない）。
@@ -292,7 +295,7 @@ func gitFetchStartBranch(ctx context.Context, repoDir, branch string, logger *sl
 	for attempt := 1; attempt <= startBranchFetchAttempts; attempt++ {
 		fetchCtx, cancel := context.WithTimeout(ctx, startBranchFetchTimeout)
 		_, _, lastErr = runGitRawEnv(fetchCtx, repoDir, []string{"GIT_TERMINAL_PROMPT=0"}, gitOutputLimit,
-			"-c", "fetch.hideRefs=refs/heads/", "fetch", "--no-tags", "origin", refspec)
+			"-c", "fetch.hideRefs=refs/heads/", "fetch", "--no-tags", "--no-recurse-submodules", "origin", refspec)
 		timedOut := fetchCtx.Err() != nil
 		cancel()
 		if lastErr == nil {

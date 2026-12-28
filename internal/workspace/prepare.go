@@ -300,8 +300,8 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// 段4・段5。
 		//
 		// **branch が在るかを、base を取りに行く前に見る。**在れば分岐元からは切らないので、最新を取らない。
-		// 確かめられないとき（ref が壊れている）は、始末したあとに分岐元から切り直すことがあるので取る
-		// （gitWorktreeAdd の段5b）。取らずに進むと、手元の古い分岐元から始まる。
+		// 中身が空の壊れた ref は「無い」と出るので、取ってから、始末したあとに切り直す（gitWorktreeAdd の段5b）。
+		// 確かめが一時的に失敗したときも取る。取らずに進むと、次の確かめで「無い」と出て手元の古い分岐元から始まる。
 		branchExists, existsErr := gitBranchExists(ctx, repoPath, loc.Branch)
 		base, err := m.resolveBaseFetched(ctx, repoPath, issue, existsErr != nil || !branchExists)
 		if err != nil {
@@ -316,7 +316,14 @@ func (m *Manager) Prepare(ctx context.Context, issue IssueRef) (*PrepareResult, 
 		// **既に在る branch（別の continuo が作った・前の担当が push した branch を引き継ぐ）は、作れてから控える**
 		// （issue #369 実装レビュー2周目）。先に控えて add が失敗すると、他人の branch が控えに入り、孤児の掃除で消えうる。
 		// 在るかを確かめられないときも、在るものとして扱う（他人の branch を控えに入れない側）。
+		//
+		// **控える直前にもう一度見る。**上で見てからここまでに fetch が挟まり、そのあいだに別の continuo が
+		// 同じ名前の branch を作ることがある（issue #376）。
 		branchIsNew := existsErr == nil && !branchExists
+		if branchIsNew {
+			appeared, err := gitBranchExists(ctx, repoPath, loc.Branch)
+			branchIsNew = err == nil && !appeared
+		}
 		if branchIsNew {
 			m.recordPreparedBranch(repoPath, loc.Branch.String())
 		}
